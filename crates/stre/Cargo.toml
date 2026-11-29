@@ -1,0 +1,14 @@
+[package]
+name = "stre"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+engine = { path = "../engine" }
+pleasant-gpui = { path = "../pleasant-gpui" }
+
+gpui-kit = { workspace = true, features = ["gpui-fast"] }
+serde = { workspace = true, features = ["derive"] }
+rust-i18n = { workspace = true }
+
+sys-locale = "0.3.2"
