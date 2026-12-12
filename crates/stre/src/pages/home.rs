@@ -2,7 +2,7 @@ use gpui_kit::*;
 use rust_i18n::t;
 use pleasant_gpui::controls::button::{PleasantButton};
 use pleasant_gpui::theme::AppTheme;
-use crate::vectors::{APP_LOGO_ICON, APP_TITLE_ICON, SETTINGS_ICON, INFORMATION_ICON};
+use crate::vectors::{AppIcons};
 
 pub enum HomeEvent {
     OpenSettings,
@@ -21,6 +21,7 @@ impl HomePage {
 
 impl Render for HomePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let scale = window.scale_factor();
         let theme = cx.global::<AppTheme>();
 
         div()
@@ -37,11 +38,10 @@ impl Render for HomePage {
                     .gap_2()
                     .items_center()
                     .child(
-                        APP_LOGO_ICON.into_img()
-                            .size(px(50.0))
+                        AppIcons::APP_LOGO_ICON.view().size(px(50.0))
                     )
                     .child(
-                        APP_TITLE_ICON.into_colored_img(theme.colors.text_color_1())
+                        AppIcons::APP_TITLE_ICON.view()
                             .h_auto()
                             .w(px(200.0))
                     )
@@ -56,7 +56,7 @@ impl Render for HomePage {
                     .gap_1()
                     .child(
                         PleasantButton::new("btn-go-settings")
-                            .icon(SETTINGS_ICON)
+                            .icon(AppIcons::SETTINGS_ICON)
                             .label(t!("settings.title"))
                             .on_click(cx.listener(|_this, _event, _window, cx| {
                                 cx.emit(HomeEvent::OpenSettings);
@@ -64,7 +64,7 @@ impl Render for HomePage {
                     )
                     .child(
                         PleasantButton::new("btn-go-about")
-                            .icon(INFORMATION_ICON)
+                            .icon(AppIcons::INFORMATION_ICON)
                             .label(t!("about.title"))
                             .on_click(cx.listener(|_this, _event, _window, cx| {
                                 cx.emit(HomeEvent::OpenAbout);

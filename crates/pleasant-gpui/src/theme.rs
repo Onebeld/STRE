@@ -498,6 +498,7 @@ impl AppTheme {
         kit.border = theme.colors.control_border_color().into();
 
         cx.set_global(theme);
+        crate::icons::clear_tinted_icon_cache(cx);
         cx.refresh_windows();
     }
 

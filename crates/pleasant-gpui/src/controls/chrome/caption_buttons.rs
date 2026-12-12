@@ -1,4 +1,3 @@
-use gpui_kit::component::{Sizable, Size};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -7,7 +6,7 @@ use crate::icons::PleasantIcon;
 use crate::theme::AppTheme;
 
 const CAPTION_BUTTON_WIDTH: Pixels = px(45.0);
-const CAPTION_ICON_SIZE: Pixels = px(14.0);
+const CAPTION_ICON_SIZE: Pixels = px(12.0);
 
 #[derive(IntoElement)]
 pub struct PleasantCaptionButtons {

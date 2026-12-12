@@ -49,7 +49,7 @@ pub(crate) struct PleasantTitleBar {
     id: ElementId,
     title_bar_type: TitleBarType,
     extends_content: bool,
-    icon: Option<ImageSource>,
+    icon: Option<AnyElement>,
     title: Option<AnyElement>,
     subtitle: Option<SharedString>,
     left_content: Option<AnyElement>,
@@ -86,8 +86,8 @@ impl PleasantTitleBar {
         self
     }
 
-    pub fn icon(mut self, source: impl Into<ImageSource>) -> Self {
-        self.icon = Some(source.into());
+    pub fn icon(mut self, icon: impl IntoElement) -> Self {
+        self.icon = Some(icon.into_any_element());
         self
     }
 
@@ -205,12 +205,13 @@ impl RenderOnce for PleasantTitleBar {
                                 .gap(px(5.0))
                                 .when_some(self.icon, |row, icon_src| {
                                     row.child(
-                                        img(icon_src)
+                                        div()
                                             .w(px(16.0))
                                             .h(px(16.0))
                                             .ml(px(10.0))
                                             .mr(px(5.0))
-                                            .opacity(inactive_opacity),
+                                            .opacity(inactive_opacity)
+                                            .child(icon_src)
                                     )
                                 })
                                 .when_some(self.title, |row, title_el| {

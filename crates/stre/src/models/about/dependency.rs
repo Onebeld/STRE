@@ -14,6 +14,7 @@ pub struct Dependency {
 
 impl IntoView for Dependency {
     fn build_ui(&self, window: &mut Window, cx: &App) -> AnyElement {
+        let scale = window.scale_factor();
         let theme = cx.global::<AppTheme>();
 
         div()
@@ -25,7 +26,7 @@ impl IntoView for Dependency {
                     .gap_2()
                     .items_center()
                     .when_some(self.icon, |s, icon| {
-                        s.child(icon.into_img().size(px(35.0)))
+                        s.child(icon.view().size(px(35.0)))
                     })
                     .child(self.name.clone())
             )

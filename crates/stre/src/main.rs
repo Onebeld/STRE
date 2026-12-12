@@ -19,11 +19,10 @@ use gpui_kit::base::Root;
 use pleasant_gpui::controls::chrome::{open_pleasant_window, PleasantWindowOptions};
 use pleasant_gpui::controls::chrome::title_bar::TitleBarType;
 use pleasant_gpui::storage::{ConfigStorage, JsonFileStorage};
-use pleasant_gpui::theme::AppTheme;
 use crate::app_view::AppView;
 use crate::logging::{cleanup_old_logs, get_log_folder, init_logging};
 use crate::settings::AppSettings;
-use crate::vectors::{APP_LOGO_ICON, APP_TITLE_ICON};
+use crate::vectors::{AppIcons};
 
 rust_i18n::i18n!("../../locales", fallback = "en");
 
@@ -70,13 +69,11 @@ fn main() {
         let options = PleasantWindowOptions::centered(size(px(900.0), px(620.0)), cx)
             .title("STRE")
             .title_element(|_window, cx| {
-                let theme = cx.global::<AppTheme>();
-
-                APP_TITLE_ICON.into_colored_img(theme.colors.text_color_1())
+                AppIcons::APP_TITLE_ICON.view()
                     .h(px(10.0))
                     .into_any_element()
             })
-            .icon(APP_LOGO_ICON)
+            .icon(|_, _| AppIcons::APP_LOGO_ICON)
             .title_bar_type(TitleBarType::Classic);
 
         open_pleasant_window(options, cx, |window, cx| {

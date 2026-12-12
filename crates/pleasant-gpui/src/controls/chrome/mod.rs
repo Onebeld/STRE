@@ -22,7 +22,7 @@ pub struct PleasantWindowOptions {
     pub title: Option<SharedString>,
     pub title_builder: Option<ElementBuilder>,
     pub subtitle: Option<SharedString>,
-    pub icon: Option<ImageSource>,
+    pub icon: Option<ElementBuilder>,
     pub left_title_bar_content: Option<ElementBuilder>,
     pub center_title_bar_content: Option<ElementBuilder>,
     pub title_bar_type: TitleBarType,
@@ -88,8 +88,13 @@ impl PleasantWindowOptions {
         self
     }
 
-    pub fn icon(mut self, icon: impl Into<ImageSource>) -> Self {
-        self.icon = Some(icon.into());
+    pub fn icon<E: IntoElement>(
+        mut self,
+        builder: impl Fn(&mut Window, &mut App) -> E + 'static,
+    ) -> Self {
+        self.icon = Some(Rc::new(move |window, cx| {
+            builder(window, cx).into_any_element()
+        }));
         self
     }
 
@@ -142,7 +147,7 @@ pub struct PleasantWindow {
     title: Option<SharedString>,
     title_builder: Option<ElementBuilder>,
     subtitle: Option<SharedString>,
-    icon: Option<ImageSource>,
+    icon: Option<ElementBuilder>,
     left_title_bar_content: Option<ElementBuilder>,
     center_title_bar_content: Option<ElementBuilder>,
     title_bar_type: TitleBarType,
@@ -204,6 +209,18 @@ impl PleasantWindow {
             last_blur_enabled: Some(win_settings.enable_blur),
             _subscriptions: subscriptions,
         }
+    }
+
+    pub fn set_icon<E: IntoElement>(
+        &mut self,
+        builder: Option<impl Fn(&mut Window, &mut App) -> E + 'static>,
+        cx: &mut Context<Self>,
+    ) {
+        self.icon = builder.map(|b| {
+            Rc::new(move |window: &mut Window, cx: &mut App| b(window, cx).into_any_element())
+                as ElementBuilder
+        });
+        cx.notify();
     }
 
     pub fn set_title(&mut self, title: Option<SharedString>, cx: &mut Context<Self>) {
@@ -270,8 +287,8 @@ impl Render for PleasantWindow {
                 .show_maximize(self.show_maximize)
                 .show_close(self.show_close);
 
-            if let Some(icon) = self.icon.clone() {
-                bar = bar.icon(icon);
+            if let Some(icon) = &self.icon {
+                bar = bar.icon(icon(window, cx));
             }
 
             if let Some(builder) = &self.title_builder {

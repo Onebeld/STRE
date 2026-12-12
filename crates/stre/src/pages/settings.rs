@@ -1,7 +1,6 @@
 use gpui_kit::*;
 use gpui_kit::base::StyledExt;
 use gpui_kit::component::label::Label;
-use gpui_kit::component::separator::Separator;
 use rust_i18n::t;
 use pleasant_gpui::constants::CONTROL_CORNER_RADIUS;
 use pleasant_gpui::controls::button::{PleasantButton};
@@ -10,9 +9,9 @@ use pleasant_gpui::controls::options_display_item::OptionsDisplayItem;
 use pleasant_gpui::controls::scroll_viewer::PleasantScrollViewer;
 use pleasant_gpui::controls::tool_tip::TooltipExt;
 use pleasant_gpui::theme::{AppTheme, ThemeId, ThemeOption};
-use crate::vectors::{ARROW_LEFT_ICON, BRUSH_ICON, SETTINGS_ICON, LANGUAGES_ICON};
 use crate::localization::{available_languages, switch_app_locale};
 use crate::settings::AppSettings;
+use crate::vectors::AppIcons;
 
 pub enum SettingsEvent {
     GoBack
@@ -80,13 +79,13 @@ impl Render for SettingsPage {
                     .items_center()
                     .gap_2()
                     .child(PleasantButton::new("go-back")
-                        .icon(ARROW_LEFT_ICON)
+                        .icon(AppIcons::ARROW_LEFT_ICON)
                         .size(px(32.0))
                         .on_click(cx.listener(|_, _, _, cx| {
                             cx.emit(SettingsEvent::GoBack);
                         }))
                         .with_tooltip("go_back_tooltip", t!("common.back")))
-                    .child(SETTINGS_ICON
+                    .child(AppIcons::SETTINGS_ICON
                         .into_icon()
                         .size(px(24.0)))
                     .child(t!("settings.title"))
@@ -117,7 +116,7 @@ impl Render for SettingsPage {
                                     )
                                     .child(
                                         OptionsDisplayItem::new("opt-lang", t!("settings.language"))
-                                            .icon(LANGUAGES_ICON)
+                                            .icon(AppIcons::LANGUAGES_ICON)
                                             .action_button(PleasantComboBox::new("language-selector")
                                                                .selected_index(selected_language_index)
                                                                .items(languages.iter().map(|l| l.name.clone()))
@@ -137,7 +136,7 @@ impl Render for SettingsPage {
                                     )
                                     .child(
                                         OptionsDisplayItem::new("opt-theme", t!("settings.theme"))
-                                            .icon(BRUSH_ICON)
+                                            .icon(AppIcons::BRUSH_ICON)
                                             .action_button(PleasantComboBox::new("theme-selector")
                                                                .selected_index(selected_theme_index)
                                                                .items(labels)

@@ -3537,6 +3537,7 @@ dependencies = [
  "qoi",
  "ravif",
  "rayon",
+ "rgb",
  "tiff",
  "zune-core",
  "zune-jpeg",
@@ -5215,12 +5216,15 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "gpui-kit",
+ "image",
  "log",
  "objc2-app-kit 0.3.2",
  "raw-window-handle",
+ "resvg",
  "rust-i18n",
  "serde",
  "serde_json",
+ "smallvec",
  "windows 0.101.0",
 ]
 
