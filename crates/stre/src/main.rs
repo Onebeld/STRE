@@ -1,41 +1,87 @@
-mod pages;
-mod router;
-mod config;
-mod localization;
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod pages;
+mod routing;
+mod settings;
+mod localization;
+pub mod vectors;
+pub mod app_view;
+pub mod check;
+pub mod logging;
+pub mod helpers;
+pub mod models;
+
+use std::{env, io};
+use std::io::{Error, ErrorKind};
+use std::path::PathBuf;
 use gpui_kit::*;
 use gpui_kit::base::Root;
+use pleasant_gpui::controls::chrome::{open_pleasant_window, PleasantWindowOptions};
+use pleasant_gpui::controls::chrome::title_bar::TitleBarType;
+use pleasant_gpui::storage::{ConfigStorage, JsonFileStorage};
 use pleasant_gpui::theme::AppTheme;
-use crate::config::AppConfig;
-use crate::router::RouterApp;
+use crate::app_view::AppView;
+use crate::logging::{cleanup_old_logs, get_log_folder, init_logging};
+use crate::settings::AppSettings;
+use crate::vectors::{APP_LOGO_ICON, APP_TITLE_ICON};
 
 rust_i18n::i18n!("../../locales", fallback = "en");
 
+fn get_settings_dir() -> io::Result<PathBuf> {
+    let exe_path = env::current_exe()?;
+    let dir = exe_path
+        .parent()
+        .ok_or_else(|| Error::new(ErrorKind::NotFound, "Could not determine the parent directory"))?
+        .join("settings");
+    Ok(dir.to_path_buf())
+}
+
 fn main() {
+    rust_i18n::extend!(pleasant_gpui);
+
+    let log_dir = get_log_folder();
+
+    if let Err(e) = init_logging(&log_dir) {
+        eprintln!("Log initialization error: {e}");
+    }
+
+    cleanup_old_logs(&log_dir, 15);
+
+    #[cfg(windows)]
+    if !check::dx_check::is_dx11_supported() {
+        log::error!("Critical error: The graphics card does not support hardware DirectX 11 (Feature Level 11_0)");
+        check::dx_check::show_dx11_error_dialog();
+        std::process::exit(1);
+    }
+
     application().run(|cx| {
-        let bounds = Bounds::centered(None, size(px(500.), px(500.)), cx);
-
         init(cx);
+        
+        if let Ok(settings_dir) = get_settings_dir() {
+            let app_storage = JsonFileStorage::new(settings_dir.join("app.json"));
+            let app_config: AppSettings = app_storage.load().unwrap_or_default();
 
-        let config = AppConfig::default();
-        rust_i18n::set_locale(&config.locale);
+            pleasant_gpui::apply(cx, settings_dir.join("pleasant_gpui.json"));
+            rust_i18n::set_locale(&app_config.locale);
 
-        let active_theme = config.resolve_active_theme();
-        cx.set_global(config);
-        AppTheme::apply(active_theme, cx);
+            cx.set_global(app_config);
+        }
 
-        open_window(WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_background: WindowBackgroundAppearance::Transparent,
-            titlebar: Some(TitlebarOptions {
-                title: Some(SharedString::new("STRE")),
-                ..Default::default()
-            }),
-            ..WindowOptions::default()
-        }, cx, |window, cx| {
-            let router = cx.new(RouterApp::new);
-            cx.new(|cx| Root::new(router, window, cx))
-        })
-        .expect("failed to open window");
+        let options = PleasantWindowOptions::centered(size(px(900.0), px(620.0)), cx)
+            .title("STRE")
+            .title_element(|_window, cx| {
+                let theme = cx.global::<AppTheme>();
+
+                APP_TITLE_ICON.into_colored_img(theme.colors.text_color_1())
+                    .h(px(10.0))
+                    .into_any_element()
+            })
+            .icon(APP_LOGO_ICON)
+            .title_bar_type(TitleBarType::Classic);
+
+        open_pleasant_window(options, cx, |window, cx| {
+            let app = cx.new(|cx| AppView::new(window, cx));
+            cx.new(|cx| Root::new(app, window, cx))
+        }).detach_and_log_err(cx);
     });
 }

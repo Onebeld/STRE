@@ -1,4 +1,43 @@
-_version: 2
-language_name: "English"
+language-name: "English"
 settings:
-  language: "Interface language"
+  title: "Settings"
+  language: "Language"
+  theme: "Theme"
+  group:
+    base: "Base"
+    appearance: "Appearance"
+about:
+  title: "About"
+  version: "Version: %{version}"
+  author: "Author: %{author}"
+  license: "License: %{license}"
+  used-libraries: "Used libraries"
+  description:
+    title: "Description"
+    content: "Content"
+  links: "Links"
+  license-content: "Warning"
+system:
+  graphics:
+    error:
+      title: "Graphics initialization error"
+      message: "The program requires a graphics card with hardware support for DirectX 11, as well as installed graphics drivers.\n\nPlease update your graphics card drivers and try again."
+pleasant_gpui:
+  theme:
+    system: "System"
+    light: "Light"
+    dark: "Dark"
+    mint: "Mint"
+    strawberry: "Strawberry"
+    ice: "Ice"
+    sunny: "Sunny"
+    spruce: "Spruce"
+    cherry: "Cherry"
+    cave: "Cave"
+    lunar: "Lunar"
+    custom: "Custom"
+  common:
+    on: "On"
+    off: "Off"
+    back: "Back"
+    no-elements: "No elements"

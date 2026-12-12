@@ -1,8 +1,12 @@
 use gpui_kit::*;
 use rust_i18n::t;
+use pleasant_gpui::controls::button::{PleasantButton};
+use pleasant_gpui::theme::AppTheme;
+use crate::vectors::{APP_LOGO_ICON, APP_TITLE_ICON, SETTINGS_ICON, INFORMATION_ICON};
 
 pub enum HomeEvent {
-    OpenDetails { title: SharedString },
+    OpenSettings,
+    OpenAbout,
 }
 
 pub struct HomePage;
@@ -17,7 +21,10 @@ impl HomePage {
 
 impl Render for HomePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.global::<AppTheme>();
+
         div()
+            .relative()
             .flex()
             .flex_col()
             .items_center()
@@ -26,33 +33,43 @@ impl Render for HomePage {
             .gap_4()
             .child(
                 div()
-                    .text_xl()
-                    .font_weight(FontWeight::BOLD)
-                    .child("Главная страница"),
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        APP_LOGO_ICON.into_img()
+                            .size(px(50.0))
+                    )
+                    .child(
+                        APP_TITLE_ICON.into_colored_img(theme.colors.text_color_1())
+                            .h_auto()
+                            .w(px(200.0))
+                    )
             )
             .child(
                 div()
-                    .text_sm()
-                    .text_color(rgb(0x666666))
-                    .child(t!("settings.language")),
-            )
-            .child(
-                div()
-                    .id("btn-go-details")
-                    .px_4()
-                    .py_2()
-                    .bg(rgb(0x2563eb))
-                    .text_color(rgb(0xffffff))
-                    .rounded_md()
-                    .cursor_pointer()
-                    .hover(|style| style.bg(rgb(0x1d4ed8)))
-                    .child("Перейти к деталям →")
-                    .on_click(cx.listener(|_this, _event, _window, cx| {
-                        // Сообщаем роутеру о желании перейти на другой экран
-                        cx.emit(HomeEvent::OpenDetails {
-                            title: "Карточка проекта #42".into(),
-                        });
-                    })),
+                    .absolute()
+                    .bottom_1()
+                    .right_1()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        PleasantButton::new("btn-go-settings")
+                            .icon(SETTINGS_ICON)
+                            .label(t!("settings.title"))
+                            .on_click(cx.listener(|_this, _event, _window, cx| {
+                                cx.emit(HomeEvent::OpenSettings);
+                            })),
+                    )
+                    .child(
+                        PleasantButton::new("btn-go-about")
+                            .icon(INFORMATION_ICON)
+                            .label(t!("about.title"))
+                            .on_click(cx.listener(|_this, _event, _window, cx| {
+                                cx.emit(HomeEvent::OpenAbout);
+                            })),
+                    )
             )
     }
 }

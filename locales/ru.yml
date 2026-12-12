@@ -1,4 +1,43 @@
-_version: 2
-language_name: "Русский (Russian)"
+language-name: "Русский (Russian)"
 settings:
-  language: "Язык интерфейса"
+  title: "Настройки"
+  language: "Язык"
+  theme: "Тема оформления"
+  group:
+    base: "Основное"
+    appearance: "Внешний вид"
+about:
+  title: "О программе"
+  version: "Версия: %{version}"
+  author: "Автор: %{author}"
+  license: "Лицензия: %{license}"
+  used-libraries: "Используемые библиотеки"
+  description:
+    title: "Описание"
+    content: "Содержание"
+  links: "Ссылки"
+  license-content: "Предупреждение"
+system:
+  graphics:
+    error:
+      title: "Ошибка инициализации графики"
+      message: "Для работы программы требуется видеокарта с аппаратной поддержкой DirectX 11, а также установленные графические драйверы.\n\nПожалуйста, обновите драйверы вашей видеокарты и повторите попытку."
+pleasant_gpui:
+  theme:
+    system: "Системная"
+    light: "Светлая"
+    dark: "Темная"
+    mint: "Мятная"
+    strawberry: "Клубничная"
+    ice: "Ледяная"
+    sunny: "Солнечная"
+    spruce: "Лесная"
+    cherry: "Вишневая"
+    cave: "Пещерная"
+    lunar: "Лунная"
+    custom: "Пользовательская"
+  common:
+    on: "Вкл"
+    off: "Выкл"
+    back: "Назад"
+    no-elements: "Нет элементов"
