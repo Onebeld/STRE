@@ -1,7 +1,14 @@
-use gpui_kit::*;
+use gpui::*;
 use rust_i18n::t;
 use pleasant_gpui::controls::button::{PleasantButton};
+use pleasant_gpui::controls::overlay::message_box::MessageBox;
+use pleasant_gpui::controls::overlay::snackbar::PleasantSnackbar;
+use pleasant_gpui::controls::progress_bar::PleasantProgressBar;
+use pleasant_gpui::controls::progress_ring::PleasantProgressRing;
+use pleasant_gpui::controls::selectable_text::PleasantSelectableText;
+use pleasant_gpui::images::PleasantImage;
 use pleasant_gpui::theme::AppTheme;
+use pleasant_gpui::utils::rem_scale::spx;
 use crate::vectors::{AppIcons};
 
 pub enum HomeEvent {
@@ -21,9 +28,6 @@ impl HomePage {
 
 impl Render for HomePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let scale = window.scale_factor();
-        let theme = cx.global::<AppTheme>();
-
         div()
             .relative()
             .flex()
@@ -43,8 +47,18 @@ impl Render for HomePage {
                     .child(
                         AppIcons::APP_TITLE_ICON.view()
                             .h_auto()
-                            .w(px(200.0))
+                            .w(spx(200.0))
                     )
+            )
+            .child(
+                PleasantButton::new("btn-message")
+                    .icon(AppIcons::SETTINGS_ICON)
+                    .label("Тест")
+                    .on_click(cx.listener(|_this, _event, window, cx| {
+                        PleasantSnackbar::new("Настройки успешно сохранены")
+                            .success()
+                            .show(window, cx);
+                    }))
             )
             .child(
                 div()

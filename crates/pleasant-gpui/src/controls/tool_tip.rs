@@ -1,15 +1,18 @@
 use std::time::Duration;
 
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
-use crate::controls::popup::{track_bounds, PopupAlign, PopupPlacement, PleasantPopup};
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use crate::constants::CONTROL_CORNER_RADIUS;
+use crate::controls::popup::{PopupAlign, PopupPlacement, PleasantPopup, use_anchor_bounds};
 use crate::effects::shadow::ShadowPreset;
+use crate::{impl_corner_radius, impl_styled};
 use crate::theme::AppTheme;
+use crate::utils::elements::ElementIdExt;
+use crate::utils::rem_scale::spx;
 
 const TOOLTIP_FADE_DURATION: Duration = Duration::from_millis(200);
 const DEFAULT_SHOW_DELAY: Duration = Duration::from_millis(400);
 const DEFAULT_MAX_WIDTH: Pixels = px(450.0);
-const DEFAULT_CORNER_RADIUS: Pixels = px(8.0);
 const TOOLTIP_PRIORITY: usize = 10;
 
 pub struct PleasantToolTip {
@@ -20,20 +23,20 @@ pub struct PleasantToolTip {
     show_delay: Duration,
     max_width: Pixels,
     corner_radius: Pixels,
-    shadow: ShadowPreset,
+    shadow: ShadowPreset
 }
 
 impl Default for PleasantToolTip {
     fn default() -> Self {
         Self {
             content: None,
-            placement: PopupPlacement::Pointer,
+            placement: PopupPlacement::PointerFixed,
             align: PopupAlign::Center,
             gap: px(6.0),
             show_delay: DEFAULT_SHOW_DELAY,
             max_width: DEFAULT_MAX_WIDTH,
-            corner_radius: DEFAULT_CORNER_RADIUS,
-            shadow: ShadowPreset::SMALL,
+            corner_radius: CONTROL_CORNER_RADIUS,
+            shadow: ShadowPreset::SMALL
         }
     }
 }
@@ -73,23 +76,32 @@ impl PleasantToolTip {
         self
     }
 
-    pub fn corner_radius(mut self, radius: Pixels) -> Self {
-        self.corner_radius = radius;
-        self
-    }
-
     pub fn shadow(mut self, shadow: ShadowPreset) -> Self {
         self.shadow = shadow;
         self
     }
 }
 
+impl_corner_radius!(PleasantToolTip);
+
+#[derive(Default)]
 struct TooltipState {
     hovered: bool,
     open: bool,
     generation: u64,
-    anchor_bounds: Option<Bounds<Pixels>>,
     pointer_pos: Option<Point<Pixels>>,
+}
+
+impl TooltipState {
+    fn dismiss(&mut self, clear_hover: bool, cx: &mut Context<Self>) {
+        if clear_hover {
+            self.hovered = false;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        if std::mem::replace(&mut self.open, false) {
+            cx.notify();
+        }
+    }
 }
 
 #[derive(IntoElement)]
@@ -98,49 +110,36 @@ pub struct TooltipHost {
     child: AnyElement,
     tooltip: PleasantToolTip,
     style: StyleRefinement,
+    disable: bool,
 }
 
-impl Styled for TooltipHost {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_styled!(TooltipHost);
 
 impl RenderOnce for TooltipHost {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = window.use_keyed_state(
-            (self.id.clone(), "tooltip-state"),
-            cx,
-            |_, _| TooltipState {
-                hovered: false,
-                open: false,
-                generation: 0,
-                anchor_bounds: None,
-                pointer_pos: None,
-            },
-        );
+        if self.disable {
+            return div().child(self.child).into_any_element();
+        }
 
-        let (is_open, anchor_bounds, pointer_pos) = {
-            let s = state.read(cx);
-            (s.open, s.anchor_bounds, s.pointer_pos)
-        };
-
-        let theme = cx.global::<AppTheme>();
-        let text_color = theme.colors.text_color_1();
-
-        let show_delay = self.tooltip.show_delay;
-        let track_pointer = self.tooltip.placement == PopupPlacement::Pointer;
-
-        let bounds_tracker = track_bounds({
-            let state = state.clone();
-            move |bounds, _, cx| {
-                if state.read(cx).anchor_bounds != Some(bounds) {
-                    state.update(cx, |s, _| s.anchor_bounds = Some(bounds));
-                }
-            }
+        let state = window.use_keyed_state(self.id.with_suffix("state"), cx, |_, _| {
+            TooltipState::default()
         });
 
-        let popup = PleasantPopup::new((self.id.clone(), "tooltip-popup"))
+        let (anchor_bounds, bounds_tracker) =
+            use_anchor_bounds(self.id.with_suffix("bounds"), window, cx);
+
+        let (is_open, pointer_pos) = {
+            let s = state.read(cx);
+            (s.open, s.pointer_pos)
+        };
+
+        let text_color = cx.global::<AppTheme>().colors.text_color_1();
+        let show_delay = self.tooltip.show_delay;
+
+        let follow_pointer = self.tooltip.placement == PopupPlacement::Pointer;
+        let capture_pointer_on_open = matches!(self.tooltip.placement, PopupPlacement::Pointer | PopupPlacement::PointerFixed);
+
+        let popup = PleasantPopup::new(self.id.with_suffix("popup"))
             .open(is_open)
             .anchor_bounds(anchor_bounds)
             .pointer_position(pointer_pos)
@@ -154,77 +153,70 @@ impl RenderOnce for TooltipHost {
             .slide_distance(0.0)
             .interactive(false)
             .priority(TOOLTIP_PRIORITY)
-            .px(px(8.0))
-            .py(px(6.0))
+            .px(spx(8.0))
+            .py(spx(6.0))
             .max_w(self.tooltip.max_width)
-            .text_size(px(12.0))
+            .text_size(spx(12.0))
             .font_weight(FontWeight::NORMAL)
             .text_color(text_color)
             .when_some(self.tooltip.content, |this, content| this.child(content));
 
+        let hover_state = state.clone();
+        let down_state = state.clone();
+
         let mut host = div()
             .id(self.id)
             .relative()
-            .on_hover({
-                let state = state.clone();
-                move |hovered, window, cx| {
-                    if *hovered {
-                        let generation = state.update(cx, |s, cx| {
-                            s.hovered = true;
-                            s.generation = s.generation.wrapping_add(1);
-                            if show_delay.is_zero() {
-                                s.open = true;
-                                cx.notify();
-                            }
-                            s.generation
-                        });
-
-                        if !show_delay.is_zero() {
-                            let state = state.clone();
-                            window
-                                .spawn(cx, async move |cx| {
-                                    cx.background_executor().timer(show_delay).await;
-                                    let _ = cx.update(|window, cx| {
-                                        state.update(cx, |s, cx| {
-                                            if s.hovered && s.generation == generation {
-                                                s.open = true;
-                                                cx.notify();
-                                                true
-                                            } else {
-                                                false
-                                            }
-                                        });
-                                    });
-                                })
-                                .detach();
-                        }
-                    } else {
-                        state.update(cx, |s, cx| {
-                            s.hovered = false;
-                            s.generation = s.generation.wrapping_add(1);
-                            cx.notify();
-                            std::mem::replace(&mut s.open, false)
-                        });
-                    }
-                }
-            })
-            .on_mouse_down(MouseButton::Left, {
-                let state = state.clone();
-                move |_, window, cx| {
-                    state.update(cx, |s, cx| {
+            .on_hover(move |&hovered, window, cx| {
+                if hovered {
+                    let cursor_pos = capture_pointer_on_open.then(|| window.mouse_position());
+                    let generation = hover_state.update(cx, |s, cx| {
+                        s.hovered = true;
                         s.generation = s.generation.wrapping_add(1);
-                        cx.notify();
-                        std::mem::replace(&mut s.open, false)
+                        if show_delay.is_zero() && !s.open {
+                            if let Some(pos) = cursor_pos {
+                                s.pointer_pos = Some(pos);
+                            }
+                            s.open = true;
+                            cx.notify();
+                        }
+                        s.generation
                     });
+
+                    if !show_delay.is_zero() {
+                        let timer_state = hover_state.clone();
+                        window
+                            .spawn(cx, async move |cx| {
+                                cx.background_executor().timer(show_delay).await;
+                                let _ = cx.update(|window, cx| {
+                                    let pos = capture_pointer_on_open.then(|| window.mouse_position());
+                                    timer_state.update(cx, |s, cx| {
+                                        if s.hovered && s.generation == generation && !s.open {
+                                            if let Some(pos) = pos {
+                                                s.pointer_pos = Some(pos);
+                                            }
+                                            s.open = true;
+                                            cx.notify();
+                                        }
+                                    });
+                                });
+                            })
+                            .detach();
+                    }
+                } else {
+                    hover_state.update(cx, |s, cx| s.dismiss(true, cx));
                 }
             })
-            .when(track_pointer, |this| {
-                let state = state.clone();
-                this.on_mouse_move(move |event, window, cx| {
+            .on_mouse_down(MouseButton::Left, move |_, _window, cx| {
+                down_state.update(cx, |s, cx| s.dismiss(false, cx));
+            })
+            .when(follow_pointer, |this| {
+                this.on_mouse_move(move |event, _window, cx| {
                     state.update(cx, |s, cx| {
                         s.pointer_pos = Some(event.position);
-                        cx.notify();
-                        s.open
+                        if s.open {
+                            cx.notify();
+                        }
                     });
                 })
             })
@@ -233,7 +225,7 @@ impl RenderOnce for TooltipHost {
             .child(popup);
 
         host.style().refine(&self.style);
-        host
+        host.into_any_element()
     }
 }
 
@@ -242,12 +234,14 @@ pub trait TooltipExt: IntoElement + Sized {
         self,
         id: impl Into<ElementId>,
         tip: impl Into<SharedString>,
+        disable: bool,
     ) -> TooltipHost {
         TooltipHost {
             id: id.into(),
             child: self.into_any_element(),
             tooltip: PleasantToolTip::text(tip),
             style: StyleRefinement::default(),
+            disable
         }
     }
 
@@ -255,12 +249,14 @@ pub trait TooltipExt: IntoElement + Sized {
         self,
         id: impl Into<ElementId>,
         configure: impl FnOnce(PleasantToolTip) -> PleasantToolTip,
+        disable: bool,
     ) -> TooltipHost {
         TooltipHost {
             id: id.into(),
             child: self.into_any_element(),
             tooltip: configure(PleasantToolTip::default()),
             style: StyleRefinement::default(),
+            disable
         }
     }
 }

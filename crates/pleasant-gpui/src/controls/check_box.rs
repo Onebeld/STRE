@@ -1,15 +1,20 @@
-use std::range::Range;
 use std::rc::Rc;
 use std::time::Duration;
-use gpui_kit::*;
-use gpui_kit::prelude::FluentBuilder;
+use gpui::*;
+use gpui::prelude::FluentBuilder;
+use crate::constants::CONTROL_CORNER_RADIUS;
 use crate::icons::PleasantIcon;
+use crate::{impl_corner_radius, impl_disableable, impl_styled};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
-use crate::utils::transition::{Lerp, PleasantTransition};
+use crate::utils::elements::ElementIdExt;
+use crate::utils::interactive::{use_pointer_state, PointerState, StatefulInteractiveExt};
+use crate::utils::layout::{center, h_stack};
+use crate::utils::rem_scale::spx;
+use crate::utils::style::PleasantStyledExt;
+use crate::utils::transition::{use_transition, Lerp};
 
 const TRANSITION_DURATION: Duration = Duration::from_millis(100);
-const CONTROL_CORNER_RADIUS: Pixels = px(8.0);
 const CHECK_GLYPH_SIZE: f32 = 16.0;
 const INDET_GLYPH_W: f32 = 10.0;
 const INDET_GLYPH_H: f32 = 2.0;
@@ -40,30 +45,27 @@ impl Lerp for CheckBoxVisual {
 impl CheckBoxVisual {
     fn target(
         checked: Option<bool>,
-        hovered: bool,
-        pressed: bool,
+        pointer: PointerState,
         theme: &AppTheme,
         accent: &SystemAccent,
     ) -> Self {
         let is_active = !matches!(checked, Some(false));
 
         let (bg, border, box_opacity, glyph_opacity) = if is_active {
-            let bg = if pressed || hovered {
+            let bg = if pointer.is_hot() {
                 accent.light_1
             } else {
                 accent.light_2
             };
-            let opacity = if pressed { 0.6 } else { 1.0 };
+            let opacity = if pointer.pressed { 0.6 } else { 1.0 };
             (bg, accent.color, opacity, opacity)
         } else {
-            let bg = if pressed {
-                theme.colors.control_color_3()
-            } else if hovered {
-                theme.colors.control_color_2()
-            } else {
-                theme.colors.control_color_1()
-            };
-            (bg, theme.colors.control_border_color(), 1.0, 1.0)
+            (
+                theme.colors.control_bg(pointer),
+                theme.colors.control_border_color(),
+                1.0,
+                1.0,
+            )
         };
 
         Self {
@@ -77,12 +79,6 @@ impl CheckBoxVisual {
     }
 }
 
-struct CheckBoxState {
-    hovered: bool,
-    pressed: bool,
-    transition: PleasantTransition<CheckBoxVisual>,
-}
-
 type ChangeHandler = Rc<dyn Fn(&Option<bool>, &mut Window, &mut App) + 'static>;
 
 #[derive(IntoElement)]
@@ -94,6 +90,7 @@ pub struct PleasantCheckBox {
     corner_radius: Pixels,
     content: Option<AnyElement>,
     on_change: Option<ChangeHandler>,
+    style: StyleRefinement,
 }
 
 impl PleasantCheckBox {
@@ -106,6 +103,7 @@ impl PleasantCheckBox {
             corner_radius: CONTROL_CORNER_RADIUS,
             content: None,
             on_change: None,
+            style: StyleRefinement::default(),
         }
     }
 
@@ -121,11 +119,6 @@ impl PleasantCheckBox {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
-        self
-    }
-
-    pub fn corner_radius(mut self, radius: Pixels) -> Self {
-        self.corner_radius = radius;
         self
     }
 
@@ -155,69 +148,61 @@ impl PleasantCheckBox {
     }
 }
 
+impl_styled!(PleasantCheckBox);
+impl_disableable!(PleasantCheckBox);
+impl_corner_radius!(PleasantCheckBox);
+
 impl RenderOnce for PleasantCheckBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
-        let accent = *cx.global::<SystemAccent>();
-
-        let initial_target = CheckBoxVisual::target(self.checked, false, false, &theme, &accent);
-
-        let state = window.use_keyed_state(
-            self.id.clone(),
+        let (pointer_state, pointer) = use_pointer_state(
+            self.id.with_suffix("ptr"),
+            self.disabled,
+            window,
             cx,
-            |_, _| CheckBoxState {
-                hovered: false,
-                pressed: false,
-                transition: PleasantTransition::new(initial_target, TRANSITION_DURATION),
-            },
         );
 
-        let visual = state.update(cx, |s, _| {
-            if self.disabled {
-                s.hovered = false;
-                s.pressed = false;
-            }
-            let target =
-                CheckBoxVisual::target(self.checked, s.hovered, s.pressed, &theme, &accent);
-            s.transition.evaluate(target, window)
-        });
+        let (target, text_color, glyph_color) = {
+            let theme = cx.global::<AppTheme>();
+            let accent = cx.global::<SystemAccent>();
+            (
+                CheckBoxVisual::target(self.checked, pointer, theme, accent),
+                theme.colors.text_color_1(),
+                accent.light_2_foreground,
+            )
+        };
 
-        let glyph_color = accent.light_2_foreground;
+        let visual = use_transition(
+            self.id.with_suffix("visual"),
+            target,
+            TRANSITION_DURATION,
+            window,
+            cx,
+        );
 
-        let indicator = div()
-            .w(px(24.0))
-            .h(px(32.0))
-            .flex()
-            .items_center()
-            .justify_center()
+        let indicator = center()
+            .w(spx(24.0))
+            .h(spx(32.0))
             .flex_shrink_0()
             .child(
-                div()
+                center()
                     .relative()
-                    .size(px(24.0))
+                    .size(spx(24.0))
                     .rounded(self.corner_radius)
                     .border_1()
                     .bg(visual.bg)
                     .border_color(visual.border)
                     .opacity(visual.box_opacity)
-                    .flex()
-                    .items_center()
-                    .justify_center()
                     .when(visual.check_progress > 0.001, |this| {
                         let scale = 0.7 + 0.3 * visual.check_progress;
-                        let size = px(CHECK_GLYPH_SIZE * scale);
                         this.child(
-                            div()
+                            center()
                                 .absolute()
                                 .inset_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
                                 .opacity(visual.check_progress * visual.glyph_opacity)
                                 .child(
                                     PleasantIcon::CHECK
-                                        .into_icon()
-                                        .size(size)
+                                        .view()
+                                        .size(spx(CHECK_GLYPH_SIZE * scale))
                                         .text_color(glyph_color),
                                 ),
                         )
@@ -225,85 +210,43 @@ impl RenderOnce for PleasantCheckBox {
                     .when(visual.indet_progress > 0.001, |this| {
                         let scale = 0.7 + 0.3 * visual.indet_progress;
                         this.child(
-                            div()
+                            center()
                                 .absolute()
                                 .inset_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
                                 .opacity(visual.indet_progress * visual.glyph_opacity)
                                 .child(
                                     div()
-                                        .w(px(INDET_GLYPH_W * scale))
-                                        .h(px(INDET_GLYPH_H * scale))
+                                        .w(spx(INDET_GLYPH_W * scale))
+                                        .h(spx(INDET_GLYPH_H * scale))
                                         .bg(glyph_color),
                                 ),
                         )
                     }),
             );
 
-        let mut root = div()
+        let mut root = h_stack()
             .id(self.id)
-            .min_w(px(120.0))
-            .flex()
-            .flex_row()
-            .items_center()
-            .text_color(theme.colors.text_color_1())
-            .when(self.disabled, |this| this.opacity(0.5))
+            .min_w(spx(120.0))
+            .text_color(text_color)
+            .disabled_style(self.disabled)
             .when(!self.disabled, |this| {
-                let state_hover = state.clone();
-                let state_down = state.clone();
-                let state_up = state.clone();
-                let state_up_out = state.clone();
                 let on_change = self.on_change;
                 let next = Self::next_state(self.checked, self.three_state);
 
                 this.cursor_pointer()
-                    .on_hover(move |hovered, window, cx| {
-                        state_hover.update(cx, |s, cx| {
-                            if s.hovered != *hovered {
-                                s.hovered = *hovered;
-                                cx.notify();
-                            }
-                        });
-                    })
-                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                        state_down.update(cx, |s, cx| {
-                            s.pressed = true;
-                            cx.notify();
-                        });
-                    })
-                    .on_mouse_up(MouseButton::Left, move |_, window, cx| {
-                        state_up.update(cx, |s, cx| {
-                            s.pressed = false;
-                            cx.notify();
-                        });
-                    })
-                    .on_mouse_up_out(MouseButton::Left, move |_, window, cx| {
-                        state_up_out.update(cx, |s, cx| {
-                            s.pressed = false;
-                            cx.notify();
-                        });
-                    })
+                    .track_pointer(&pointer_state)
                     .on_click(move |_, window, cx| {
                         if let Some(handler) = &on_change {
                             handler(&next, window, cx);
                         }
                     })
             })
-            .child(indicator);
+            .child(indicator)
+            .when_some(self.content, |this, content| {
+                this.child(h_stack().flex_1().pl(spx(8.0)).child(content))
+            });
 
-        if let Some(content) = self.content {
-            root = root.child(
-                div()
-                    .flex_1()
-                    .pl(px(8.0))
-                    .flex()
-                    .items_center()
-                    .child(content),
-            );
-        }
-
+        root.style().refine(&self.style);
         root
     }
 }

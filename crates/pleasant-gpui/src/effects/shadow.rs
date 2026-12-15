@@ -1,4 +1,4 @@
-use gpui_kit::{hsla, point, px, BoxShadow};
+use gpui::{hsla, point, px, BoxShadow};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShadowLayer {
@@ -28,6 +28,14 @@ impl ShadowPreset {
         offset_x: 0.0,
         offset_y: 4.0,
         blur_radius: 16.0,
+        spread_radius: 0.0,
+    }]);
+
+    pub const MODAL: Self = Self(&[ShadowLayer {
+        alpha: 0x6E as f32 / 255.0,
+        offset_x: 0.0,
+        offset_y: 6.0,
+        blur_radius: 60.0,
         spread_radius: 0.0,
     }]);
 

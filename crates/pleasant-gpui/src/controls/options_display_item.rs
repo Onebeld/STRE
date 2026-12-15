@@ -1,15 +1,18 @@
 use std::f32::consts::PI;
 use std::time::Duration;
 
-use gpui_kit::component::Icon;
-use gpui_kit::*;
-use gpui_kit::base::StyledExt;
-use gpui_kit::prelude::FluentBuilder;
+use gpui::*;
+use gpui_base::StyledExt;
+use gpui::prelude::FluentBuilder;
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::effects::smooth::SmoothCollapse;
-use crate::icons::PleasantIcon;
+use crate::icons::{PleasantIcon, PleasantIconView};
 use crate::theme::AppTheme;
+use crate::utils::callbacks::{ClickHandler, ToggleHandler};
 use crate::utils::elements::ElementIdExt;
+use crate::utils::interactive::{use_pointer_state, InteractiveExt, StatefulInteractiveExt};
+use crate::utils::layout::{center, h_stack, v_stack};
+use crate::utils::rem_scale::spx;
 use crate::utils::style::SurfaceStyle;
 use crate::utils::transition::{use_bool_transition, TransitionSpec, use_transition, PleasantEasing};
 
@@ -18,21 +21,12 @@ const EXPAND_DURATION: Duration = Duration::from_millis(175);
 const COLLAPSE_DURATION: Duration = Duration::from_millis(75);
 const DEFAULT_CORNER_RADIUS: f32 = 8.0;
 
-type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
-type ToggleHandler = Box<dyn Fn(bool, &mut Window, &mut App) + 'static>;
-
-#[derive(Default)]
-struct OptionsItemState {
-    is_hovered: bool,
-    is_expanded: bool,
-}
-
 #[derive(IntoElement)]
 pub struct OptionsDisplayItem {
     id: ElementId,
     header: SharedString,
     description: Option<SharedString>,
-    icon: Option<Icon>,
+    icon: Option<PleasantIconView>,
     action_button: Option<AnyElement>,
     content: Option<AnyElement>,
     navigates: bool,
@@ -71,7 +65,7 @@ impl OptionsDisplayItem {
         self
     }
 
-    pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
+    pub fn icon(mut self, icon: impl Into<PleasantIconView>) -> Self {
         self.icon = Some(icon.into());
         self
     }
@@ -142,32 +136,31 @@ impl RenderOnce for OptionsDisplayItem {
         let surface_style = SurfaceStyle::take_keeping_root_corners(&mut root_style, self.corner_radius);
         let header_min_h = root_style.min_size.height.take();
 
-        let default_expanded = self.default_expanded;
-        let state = window.use_keyed_state((self.id.clone(), "options-item-state"), cx, |_, _| {
-            OptionsItemState {
-                is_hovered: false,
-                is_expanded: default_expanded,
-            }
-        });
+        let (pointer_state, pointer) =
+            use_pointer_state(self.id.with_suffix("ptr"), false, window, cx);
 
-        let (is_hovered, is_expanded) = {
-            let s = state.read(cx);
-            (s.is_hovered, self.expands && s.is_expanded)
-        };
+        let default_expanded = self.default_expanded;
+        let expanded_state =
+            window.use_keyed_state(self.id.with_suffix("expanded"), cx, |_, _| default_expanded);
+        let is_expanded = self.expands && *expanded_state.read(cx);
 
         let header_bg = use_transition(
-            (self.id.clone(), "options-hover"),
-            if is_hovered { bg_hover } else { bg_normal },
+            self.id.with_suffix("hover"),
+            if pointer.is_hot() { bg_hover } else { bg_normal },
             (HOVER_DURATION, PleasantEasing::EaseOut),
             window,
             cx,
         );
 
+        let expand_spec = TransitionSpec::new(EXPAND_DURATION)
+            .with_easing(PleasantEasing::EaseOutExpo)
+            .with_reverse((COLLAPSE_DURATION, PleasantEasing::EaseOut));
+
         let expand_progress = if self.expands {
             use_bool_transition(
-                (self.id.clone(), "options-expand"),
+                self.id.with_suffix("expand"),
                 is_expanded,
-                (EXPAND_DURATION, PleasantEasing::EaseOut),
+                expand_spec,
                 window,
                 cx,
             )
@@ -178,38 +171,25 @@ impl RenderOnce for OptionsDisplayItem {
         let show_expanded = self.expands && self.content.is_some() && expand_progress > 0.01;
         let is_interactive = self.navigates || self.expands || self.on_click.is_some();
 
-        let hover_state = state.clone();
-        let click_state = state.clone();
         let expands = self.expands;
         let on_click = self.on_click;
         let on_toggle = self.on_toggle;
 
-        let mut header_row = div()
-            .id((self.id.clone(), "header"))
-            .flex()
-            .items_center()
+        let mut header_row = h_stack()
+            .id(self.id.with_suffix("header"))
             .w_full()
-            .min_h(px(69.0))
-            .px(px(12.0))
-            .py(px(5.0))
+            .min_h(spx(69.0))
+            .px(spx(12.0))
+            .py(spx(5.0))
             .bg(header_bg)
-            .when(show_expanded, |this| this.rounded_t(self.corner_radius))
-            .when(!show_expanded, |this| this.rounded(self.corner_radius))
             .when(is_interactive, |this| this.cursor_pointer())
-            .on_hover(move |&hovered, _window, cx| {
-                hover_state.update(cx, |s, cx| {
-                    if s.is_hovered != hovered {
-                        s.is_hovered = hovered;
-                        cx.notify();
-                    }
-                });
-            })
+            .track_pointer(&pointer_state)
             .on_click(move |ev, window, cx| {
                 if expands {
-                    let next = click_state.update(cx, |s, cx| {
-                        s.is_expanded = !s.is_expanded;
+                    let next = expanded_state.update(cx, |open, cx| {
+                        *open = !*open;
                         cx.notify();
-                        s.is_expanded
+                        *open
                     });
                     if let Some(ref cb) = on_toggle {
                         cb(next, window, cx);
@@ -221,30 +201,23 @@ impl RenderOnce for OptionsDisplayItem {
             })
             .when_some(self.icon, |this, icon| {
                 this.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .w(px(24.0))
-                        .h(px(24.0))
-                        .ml(px(8.0))
-                        .mr(px(14.0))
-                        .my(px(4.0))
+                    center()
+                        .size(spx(24.0))
+                        .ml(spx(8.0))
+                        .mr(spx(14.0))
+                        .my(spx(4.0))
                         .text_color(text_primary)
-                        .child(icon.size(px(24.0))),
+                        .child(icon.size(spx(24.0))),
                 )
             })
             .child(
-                div()
-                    .flex()
-                    .flex_col()
+                v_stack()
                     .justify_center()
                     .flex_1()
-                    .min_w_0()
-                    .ml(px(6.0))
+                    .ml(spx(6.0))
                     .child(
                         div()
-                            .text_size(px(14.0))
+                            .text_size(spx(14.0))
                             .font_medium()
                             .text_color(text_primary)
                             .child(self.header),
@@ -252,7 +225,7 @@ impl RenderOnce for OptionsDisplayItem {
                     .when_some(self.description, |this, desc| {
                         this.child(
                             div()
-                                .text_size(px(12.0))
+                                .text_size(spx(12.0))
                                 .text_color(text_secondary)
                                 .child(desc),
                         )
@@ -260,39 +233,24 @@ impl RenderOnce for OptionsDisplayItem {
             )
             .when_some(self.action_button, |this, action| {
                 this.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .m(px(4.0))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    h_stack()
+                        .m(spx(4.0))
+                        .stop_click_propagation()
                         .child(action),
                 )
             })
             .when(self.expands || self.navigates, |this| {
                 let angle_rad = if self.expands {
-                    let expand_progress = use_bool_transition(
-                        self.id.with_suffix("expand"),
-                        is_expanded,
-                        TransitionSpec::new(EXPAND_DURATION)
-                            .with_easing(PleasantEasing::EaseOut)
-                            .with_reverse((COLLAPSE_DURATION, PleasantEasing::EaseOut)),
-                        window,
-                        cx,
-                    );
                     expand_progress * PI
                 } else {
                     -PI * 0.5
                 };
 
                 this.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .w(px(16.0))
-                        .h(px(16.0))
-                        .ml(px(11.0))
-                        .mr(px(8.0))
+                    center()
+                        .size(spx(16.0))
+                        .ml(spx(11.0))
+                        .mr(spx(8.0))
                         .child(chevron_icon(angle_rad, text_secondary)),
                 )
             });
@@ -308,15 +266,13 @@ impl RenderOnce for OptionsDisplayItem {
         }
 
         header_row = header_row.with_ripple(
-            (self.id.clone(), "ripple"),
+            self.id.with_suffix("ripple"),
             RippleConfig::new(ripple_color),
             window,
             cx,
         );
 
-        let mut root = div()
-            .flex()
-            .flex_col()
+        let mut root = v_stack()
             .w_full()
             .child(header_row)
             .when(self.expands, |this| {
@@ -324,18 +280,15 @@ impl RenderOnce for OptionsDisplayItem {
                     let bottom_corners = surface_style.corners.bottom_only();
                     let mut inner = div()
                         .w_full()
-                        .p(px(12.0))
+                        .p(spx(12.0))
                         .bg(bg_normal)
                         .child(content);
                     surface_style.apply_with_corners(&mut inner, bottom_corners);
 
-                    let mut collapse = SmoothCollapse::new((self.id.clone(), "collapse"), is_expanded)
-                        .transition(
-                            TransitionSpec::new(EXPAND_DURATION)
-                                .with_easing(PleasantEasing::EaseOut)
-                                .with_reverse((COLLAPSE_DURATION, PleasantEasing::EaseOut)),
-                        )
-                        .child(div().pt(px(2.0)).w_full().child(inner));
+                    let mut collapse =
+                        SmoothCollapse::new(self.id.with_suffix("collapse"), is_expanded)
+                            .transition(expand_spec)
+                            .child(div().pt(spx(2.0)).w_full().child(inner));
                     bottom_corners.apply_to(&mut collapse);
 
                     this.child(collapse)
@@ -349,8 +302,8 @@ impl RenderOnce for OptionsDisplayItem {
 
 fn chevron_icon(angle_rad: f32, color: Hsla) -> impl IntoElement {
     PleasantIcon::CHEVRON_DOWN
-        .into_icon()
-        .size(px(18.0))
+        .view()
+        .size(spx(18.0))
         .text_color(color)
         .rotate(radians(angle_rad))
 }

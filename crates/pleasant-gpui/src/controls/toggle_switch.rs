@@ -1,15 +1,19 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::component::Disableable;
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
 
 use crate::constants::NORMAL_TRANSITION;
+use crate::{impl_disableable, impl_styled};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
-use crate::utils::transition::{Lerp, PleasantTransition};
+use crate::utils::interactive::{use_pointer_state, PointerState, StatefulInteractiveExt};
+use crate::utils::layout::{center, h_stack, v_stack};
+use crate::utils::rem_scale::spx;
+use crate::utils::style::PleasantStyledExt;
+use crate::utils::transition::{use_transition, Lerp, use_bool_transition, PleasantEasing};
 
 const KNOB_TRANSITION_DURATION: Duration = Duration::from_millis(200);
 const TRACK_WIDTH: f32 = 40.0;
@@ -40,15 +44,14 @@ impl Lerp for ToggleVisual {
 impl ToggleVisual {
     fn target(
         checked: bool,
-        hovered: bool,
-        pressed: bool,
+        pointer: PointerState,
         theme: &AppTheme,
         accent: &SystemAccent,
     ) -> Self {
         if checked {
-            let (track_bg, track_opacity) = if pressed {
+            let (track_bg, track_opacity) = if pointer.pressed {
                 (accent.color, 0.8)
-            } else if hovered {
+            } else if pointer.hovered {
                 (accent.light_1, 1.0)
             } else {
                 (accent.light_2, 1.0)
@@ -61,29 +64,14 @@ impl ToggleVisual {
                 knob_fill: accent.light_2_foreground,
             }
         } else {
-            let track_bg = if pressed {
-                theme.colors.control_color_3()
-            } else if hovered {
-                theme.colors.control_color_2()
-            } else {
-                theme.colors.control_color_1()
-            };
-
             Self {
-                track_bg,
+                track_bg: theme.colors.control_bg(pointer),
                 track_border: theme.colors.control_dark_color_1(),
                 track_opacity: 1.0,
                 knob_fill: theme.colors.control_border_color(),
             }
         }
     }
-}
-
-struct ToggleSwitchState {
-    hovered: bool,
-    pressed: bool,
-    color_transition: PleasantTransition<ToggleVisual>,
-    knob_transition: PleasantTransition<f32>,
 }
 
 type ChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
@@ -161,83 +149,65 @@ impl PleasantToggleSwitch {
     }
 }
 
-impl Disableable for PleasantToggleSwitch {
-    fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-}
-
-impl Styled for PleasantToggleSwitch {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_disableable!(PleasantToggleSwitch);
+impl_styled!(PleasantToggleSwitch);
 
 impl RenderOnce for PleasantToggleSwitch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
-        let accent = *cx.global::<SystemAccent>();
+        let (pointer_state, pointer) =
+            use_pointer_state(self.id.with_suffix("ptr"), self.disabled, window, cx);
 
-        let initial_visual = ToggleVisual::target(self.checked, false, false, &theme, &accent);
-        let initial_knob = if self.checked { 1.0_f32 } else { 0.0_f32 };
+        let (target_visual, text_color) = {
+            let theme = cx.global::<AppTheme>();
+            let accent = cx.global::<SystemAccent>();
+            (
+                ToggleVisual::target(self.checked, pointer, theme, accent),
+                theme.colors.text_color_1(),
+            )
+        };
 
-        let state = window.use_keyed_state(
-            self.id.with_suffix("toggle-state"),
+        let visual = use_transition(
+            self.id.with_suffix("visual"),
+            target_visual,
+            NORMAL_TRANSITION,
+            window,
             cx,
-            |_, _| ToggleSwitchState {
-                hovered: false,
-                pressed: false,
-                color_transition: PleasantTransition::new(initial_visual, NORMAL_TRANSITION),
-                knob_transition: PleasantTransition::new(initial_knob, KNOB_TRANSITION_DURATION),
-            },
         );
 
-        let (visual, knob_progress) = state.update(cx, |s, _| {
-            if self.disabled {
-                s.hovered = false;
-                s.pressed = false;
-            }
-            let target_visual =
-                ToggleVisual::target(self.checked, s.hovered, s.pressed, &theme, &accent);
-            let target_knob = if self.checked { 1.0_f32 } else { 0.0_f32 };
-            (
-                s.color_transition.evaluate(target_visual, window),
-                s.knob_transition.evaluate(target_knob, window),
-            )
-        });
-
-        let knob_left = px(KNOB_TRAVEL * knob_progress);
+        let knob_progress = use_bool_transition(
+            self.id.with_suffix("knob"),
+            self.checked,
+            (KNOB_TRANSITION_DURATION, PleasantEasing::EaseOutCubic),
+            window,
+            cx,
+        );
 
         let switch_track = div()
-            .py(px(6.0))
+            .py(spx(6.0))
             .flex_shrink_0()
             .child(
                 div()
                     .relative()
-                    .w(px(TRACK_WIDTH))
-                    .h(px(TRACK_HEIGHT))
+                    .w(spx(TRACK_WIDTH))
+                    .h(spx(TRACK_HEIGHT))
                     .child(
                         div()
                             .size_full()
-                            .rounded(px(10.0))
+                            .rounded(spx(10.0))
                             .border_1()
                             .bg(visual.track_bg)
                             .border_color(visual.track_border)
                             .opacity(visual.track_opacity),
                     )
                     .child(
-                        div()
+                        center()
                             .absolute()
                             .top_0()
-                            .left(knob_left)
-                            .size(px(KNOB_SLOT_SIZE))
-                            .flex()
-                            .items_center()
-                            .justify_center()
+                            .left(spx(KNOB_TRAVEL * knob_progress))
+                            .size(spx(KNOB_SLOT_SIZE))
                             .child(
                                 div()
-                                    .size(px(KNOB_SIZE))
+                                    .size(spx(KNOB_SIZE))
                                     .rounded_full()
                                     .bg(visual.knob_fill),
                             ),
@@ -254,76 +224,33 @@ impl RenderOnce for PleasantToggleSwitch {
             None
         };
 
-        let mut row = div()
-            .flex()
-            .items_center()
+        let row = h_stack()
             .when(self.right_toggle, |this| this.flex_row_reverse())
-            .when(!self.right_toggle, |this| this.flex_row())
-            .when(state_content.is_some(), |this| this.gap(px(12.0)))
-            .child(switch_track);
+            .when(state_content.is_some(), |this| this.gap(spx(12.0)))
+            .child(switch_track)
+            .when_some(state_content, |this, content| {
+                this.child(h_stack().child(content))
+            });
 
-        if let Some(content) = state_content {
-            row = row.child(div().flex().items_center().child(content));
-        }
-
-        let mut root = div()
+        let mut root = v_stack()
             .id(self.id)
-            .flex()
-            .flex_col()
             .items_start()
-            .text_color(theme.colors.text_color_1())
-            .when(self.disabled, |this| {
-                this.opacity(0.5).cursor_not_allowed()
-            })
+            .text_color(text_color)
+            .disabled_style(self.disabled)
             .when(!self.disabled, |this| {
-                let s_hover = state.clone();
-                let s_down = state.clone();
-                let s_up = state.clone();
-                let s_up_out = state.clone();
                 let on_change = self.on_change;
                 let next = !self.checked;
 
                 this.cursor_pointer()
-                    .on_hover(move |&hovered, _window, cx| {
-                        s_hover.update(cx, |s, cx| {
-                            if s.hovered != hovered {
-                                s.hovered = hovered;
-                                cx.notify();
-                            }
-                        });
-                    })
-                    .on_mouse_down(MouseButton::Left, move |_, _window, cx| {
-                        s_down.update(cx, |s, cx| {
-                            if !s.pressed {
-                                s.pressed = true;
-                                cx.notify();
-                            }
-                        });
-                    })
-                    .on_mouse_up(MouseButton::Left, move |_, _window, cx| {
-                        s_up.update(cx, |s, cx| {
-                            if s.pressed {
-                                s.pressed = false;
-                                cx.notify();
-                            }
-                        });
-                    })
-                    .on_mouse_up_out(MouseButton::Left, move |_, _window, cx| {
-                        s_up_out.update(cx, |s, cx| {
-                            if s.pressed {
-                                s.pressed = false;
-                                cx.notify();
-                            }
-                        });
-                    })
+                    .track_pointer(&pointer_state)
                     .on_click(move |_, window, cx| {
-                        if let Some(handler) = &on_change {
+                        if let Some(ref handler) = on_change {
                             handler(&next, window, cx);
                         }
                     })
             })
             .when_some(self.header, |this, header| {
-                this.child(div().mb(px(4.0)).child(header))
+                this.child(div().mb(spx(4.0)).child(header))
             })
             .child(row);
 

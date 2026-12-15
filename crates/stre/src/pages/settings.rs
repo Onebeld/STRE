@@ -1,6 +1,5 @@
-use gpui_kit::*;
-use gpui_kit::base::StyledExt;
-use gpui_kit::component::label::Label;
+use gpui::*;
+use gpui_base::StyledExt;
 use rust_i18n::t;
 use pleasant_gpui::constants::CONTROL_CORNER_RADIUS;
 use pleasant_gpui::controls::button::{PleasantButton};
@@ -24,7 +23,7 @@ pub struct SettingsPage {
 impl EventEmitter<SettingsEvent> for SettingsPage { }
 
 impl SettingsPage {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(_window: &mut Window, _cx: &mut Context<Self>) -> Self {
         Self {
             selecting_custom_theme: false,
         }
@@ -84,9 +83,9 @@ impl Render for SettingsPage {
                         .on_click(cx.listener(|_, _, _, cx| {
                             cx.emit(SettingsEvent::GoBack);
                         }))
-                        .with_tooltip("go_back_tooltip", t!("common.back")))
+                        .with_tooltip("go_back_tooltip", t!("common.back"), false))
                     .child(AppIcons::SETTINGS_ICON
-                        .into_icon()
+                        .view()
                         .size(px(24.0)))
                     .child(t!("settings.title"))
                     .font_semibold()
@@ -109,10 +108,11 @@ impl Render for SettingsPage {
                                     .flex_col()
                                     .gap_1()
                                     .child(
-                                        Label::new(t!("settings.group.base"))
+                                        div()
                                             .text_color(theme.colors.text_color_2())
                                             .font_semibold()
                                             .text_sm()
+                                            .child(t!("settings.group.base"))
                                     )
                                     .child(
                                         OptionsDisplayItem::new("opt-lang", t!("settings.language"))
@@ -128,11 +128,12 @@ impl Render for SettingsPage {
                                             )
                                     )
                                     .child(
-                                        Label::new(t!("settings.group.appearance"))
+                                        div()
                                             .text_color(theme.colors.text_color_2())
                                             .font_semibold()
                                             .text_sm()
                                             .mt_2()
+                                            .child(t!("settings.group.appearance"))
                                     )
                                     .child(
                                         OptionsDisplayItem::new("opt-theme", t!("settings.theme"))

@@ -1,5 +1,5 @@
 use std::time::{Duration, Instant};
-use gpui_kit::*;
+use gpui::*;
 use crate::controls::scroll_bar::ScrollableHandle;
 
 const SMOOTH_SCROLL_SPEED: f64 = 16.0;

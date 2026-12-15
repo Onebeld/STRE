@@ -1,4 +1,4 @@
-use gpui_kit::{App, BorrowAppContext, Global, Rgba};
+use gpui::{App, BorrowAppContext, Global, Rgba};
 use log::error;
 use serde::{Deserialize, Serialize};
 use crate::storage::ConfigStorage;
@@ -16,7 +16,7 @@ impl Default for WindowSettings {
     fn default() -> Self {
         Self {
             enable_custom_title_bar: true,
-            enable_blur: false,
+            enable_blur: true,
             opacity_level: 0.85
         }
     }

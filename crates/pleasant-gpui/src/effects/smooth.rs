@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
 use crate::utils::transition::{use_bool_transition, DirectionalSpec, PleasantEasing};
 
 const DEFAULT_DURATION: Duration = Duration::from_millis(200);

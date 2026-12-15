@@ -1,18 +1,21 @@
 use std::time::Duration;
 
-use gpui_kit::*;
-use gpui_kit::prelude::FluentBuilder;
+use gpui::*;
+use gpui::prelude::FluentBuilder;
+use crate::constants::CONTROL_CORNER_RADIUS;
 use crate::effects::shadow::ShadowPreset;
+use crate::{impl_corner_radius, impl_styled};
 use crate::theme::AppTheme;
-use crate::utils::transition::PleasantTransition;
+use crate::utils::callbacks::ActionHandler;
+use crate::utils::elements::ElementIdExt;
+use crate::utils::interactive::InteractiveExt;
+use crate::utils::transition::{use_bool_transition_from, TransitionSpec};
 
 const DEFAULT_OPEN_DURATION: Duration = Duration::from_millis(150);
 const DEFAULT_CLOSE_DURATION: Duration = Duration::from_millis(55);
 const DEFAULT_SLIDE_DISTANCE: f32 = 15.0;
-const DEFAULT_CORNER_RADIUS: f32 = 8.0;
 const POINTER_CURSOR_OFFSET: f32 = 16.0;
 
-type DismissHandler = Box<dyn Fn(&mut Window, &mut App) + 'static>;
 type PopupContent = Box<dyn FnOnce(Pixels, &mut Window, &mut App) -> AnyElement>;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -24,6 +27,7 @@ pub enum PopupPlacement {
     Left,
     Right,
     Pointer,
+    PointerFixed,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -32,11 +36,6 @@ pub enum PopupAlign {
     Start,
     Center,
     End,
-}
-
-struct PopupState {
-    open_transition: PleasantTransition<f32>,
-    bounds: Option<Bounds<Pixels>>,
 }
 
 #[derive(IntoElement)]
@@ -59,7 +58,8 @@ pub struct PleasantPopup {
     slide_distance: f32,
     interactive: bool,
     priority: usize,
-    on_dismiss: Option<DismissHandler>,
+    max_width: Option<Pixels>,
+    on_dismiss: Option<ActionHandler>,
     content: Option<PopupContent>,
     style: StyleRefinement,
 }
@@ -78,13 +78,14 @@ impl PleasantPopup {
             max_height: None,
             preferred_height: None,
             match_anchor_width: true,
-            corner_radius: px(DEFAULT_CORNER_RADIUS),
+            corner_radius: CONTROL_CORNER_RADIUS,
             shadow: ShadowPreset::MEDIUM,
             open_duration: DEFAULT_OPEN_DURATION,
             close_duration: DEFAULT_CLOSE_DURATION,
             slide_distance: DEFAULT_SLIDE_DISTANCE,
             interactive: true,
             priority: 1,
+            max_width: None,
             on_dismiss: None,
             content: None,
             style: StyleRefinement::default(),
@@ -141,11 +142,6 @@ impl PleasantPopup {
         self
     }
 
-    pub fn corner_radius(mut self, radius: Pixels) -> Self {
-        self.corner_radius = radius;
-        self
-    }
-
     pub fn shadow(mut self, shadow: ShadowPreset) -> Self {
         self.shadow = shadow;
         self
@@ -180,6 +176,11 @@ impl PleasantPopup {
         self
     }
 
+    pub fn max_width(mut self, width: Pixels) -> Self {
+        self.max_width = Some(width);
+        self
+    }
+
     pub fn on_dismiss(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_dismiss = Some(Box::new(handler));
         self
@@ -209,33 +210,22 @@ impl PleasantPopup {
     }
 }
 
-impl Styled for PleasantPopup {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_styled!(PleasantPopup);
+impl_corner_radius!(PleasantPopup);
 
 impl RenderOnce for PleasantPopup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let popup_state = window.use_keyed_state(
-            (self.id.clone(), "popup-state"),
+        let progress = use_bool_transition_from(
+            self.id.with_suffix("open"),
+            false,
+            self.open,
+            TransitionSpec::new(self.open_duration).with_reverse(self.close_duration),
+            window,
             cx,
-            |_, _| PopupState {
-                open_transition: PleasantTransition::new(0.0_f32, self.open_duration),
-                bounds: None,
-            },
         );
 
-        let (target, duration) = if self.open {
-            (1.0_f32, self.open_duration)
-        } else {
-            (0.0_f32, self.close_duration)
-        };
-
-        let (progress, measured) = popup_state.update(cx, |s, _| {
-            let p = s.open_transition.evaluate_with_duration(target, duration, window);
-            (p, s.bounds)
-        });
+        let (bounds_state, bounds_tracker) =
+            use_bounds_state(self.id.with_suffix("bounds"), true, window, cx);
 
         let Some(anchor) = self.anchor_bounds else {
             return Empty.into_any_element();
@@ -245,6 +235,7 @@ impl RenderOnce for PleasantPopup {
             return Empty.into_any_element();
         }
 
+        let measured = *bounds_state.read(cx);
         let theme = cx.global::<AppTheme>();
         let popup_bg: Hsla = theme.colors.background_color_1().into();
         let border_color: Hsla = theme.colors.control_color_2().into();
@@ -284,6 +275,12 @@ impl RenderOnce for PleasantPopup {
             available_height = available_height.min(max_h);
         }
 
+        let max_window_width = (viewport.width - self.window_margin * 2.0).max(px(64.0));
+        let effective_max_width = self
+            .max_width
+            .map(|w| w.min(max_window_width))
+            .unwrap_or(max_window_width);
+
         let popup_width = measured.map(|b| b.size.width).unwrap_or(anchor.size.width);
         let popup_height = measured.map(|b| b.size.height).unwrap_or_else(|| {
             self.preferred_height
@@ -316,7 +313,7 @@ impl RenderOnce for PleasantPopup {
                     Self::align_axis(anchor.top(), anchor.size.height, popup_height, self.align);
                 (point(x, y), px(-slide), px(0.0))
             }
-            PopupPlacement::Pointer => {
+            PopupPlacement::Pointer | PopupPlacement::PointerFixed => {
                 let pos = self
                     .pointer_position
                     .unwrap_or_else(|| point(anchor.center().x, anchor.bottom()));
@@ -328,29 +325,14 @@ impl RenderOnce for PleasantPopup {
             }
         };
 
-        let bounds_tracker = track_bounds({
-            let state = popup_state.clone();
-            move |bounds, window, cx| {
-                let prev = state.read(cx).bounds;
-                if prev != Some(bounds) {
-                    let size_changed = prev.map(|b| b.size) != Some(bounds.size);
-                    state.update(cx, |s, _| s.bounds = Some(bounds));
-                    if size_changed {
-                        window.refresh();
-                    }
-                }
-            }
-        });
-
         let body = self
             .content
             .map(|render| render(available_height, window, cx));
 
         let on_dismiss = self.on_dismiss;
-        let dismiss_state = popup_state.clone();
 
         let mut surface = div()
-            .id((self.id.clone(), "popup-surface"))
+            .id(self.id.with_suffix("surface"))
             .relative()
             .left(slide_x)
             .top(slide_y)
@@ -365,26 +347,25 @@ impl RenderOnce for PleasantPopup {
             .shadow(self.shadow.into_box_shadows(progress))
             .child(bounds_tracker)
             .when(self.interactive, |this| {
-                this.on_mouse_down(MouseButton::Left, |_, _, cx| {
-                    cx.stop_propagation();
-                })
-                    .when(self.open, |this| {
-                        this.on_mouse_down_out(move |event, window, cx| {
-                            let inside_anchor = anchor.contains(&event.position);
-                            let inside_popup = dismiss_state
-                                .read(cx)
-                                .bounds
-                                .is_some_and(|pb| pb.contains(&event.position));
+                this.stop_click_propagation().when(self.open, |this| {
+                    this.on_mouse_down_out(move |event, window, cx| {
+                        let inside_anchor = anchor.contains(&event.position);
+                        let inside_popup = bounds_state
+                            .read(cx)
+                            .is_some_and(|pb| pb.contains(&event.position));
 
-                            if !inside_anchor && !inside_popup {
-                                if let Some(ref cb) = on_dismiss {
-                                    cb(window, cx);
-                                }
-                                window.refresh();
+                        if !inside_anchor && !inside_popup {
+                            if let Some(ref cb) = on_dismiss {
+                                cb(window, cx);
                             }
-                        })
+                        }
                     })
+                })
             })
+            .when(self.match_anchor_width, |this| {
+                this.min_w(anchor.size.width)
+            })
+            .max_w(effective_max_width)
             .children(body);
 
         surface.style().refine(&self.style);
@@ -407,4 +388,39 @@ pub fn track_bounds(
         .absolute()
         .inset_0()
         .size_full()
+}
+
+pub fn use_bounds_state(
+    id: impl Into<ElementId>,
+    notify_on_resize: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Entity<Option<Bounds<Pixels>>>, AnyElement) {
+    let state = window.use_keyed_state(id.into(), cx, |_, _| Option::<Bounds<Pixels>>::None);
+    let track_state = state.clone();
+
+    let tracker = track_bounds(move |bounds, _window, cx| {
+        let prev = *track_state.read(cx);
+        if prev != Some(bounds) {
+            let size_changed = prev.map(|b| b.size) != Some(bounds.size);
+            track_state.update(cx, |s, cx| {
+                *s = Some(bounds);
+                if notify_on_resize && size_changed {
+                    cx.notify();
+                }
+            });
+        }
+    })
+        .into_any_element();
+
+    (state, tracker)
+}
+
+pub fn use_anchor_bounds(
+    id: impl Into<ElementId>,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Option<Bounds<Pixels>>, AnyElement) {
+    let (state, tracker) = use_bounds_state(id, false, window, cx);
+    (*state.read(cx), tracker)
 }

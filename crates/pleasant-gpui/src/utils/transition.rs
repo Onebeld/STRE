@@ -1,6 +1,6 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::time::{Duration, Instant};
-use gpui_kit::{App, ElementId, Hsla, Rgba, Window};
+use gpui::{App, ElementId, Hsla, Rgba, Window};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PleasantEasing {
@@ -12,6 +12,7 @@ pub enum PleasantEasing {
     EaseOutSine,
     EaseInOutSine,
     EaseOutCubic,
+    EaseOutExpo,
 }
 
 impl PleasantEasing {
@@ -32,6 +33,10 @@ impl PleasantEasing {
             Self::EaseOutSine => (t * FRAC_PI_2).sin(),
             Self::EaseInOutSine => -((PI * t).cos() - 1.0) / 2.0,
             Self::EaseOutCubic => 1.0 - (1.0 - t).powi(3),
+            Self::EaseOutExpo => {
+                const K: f32 = 7.0;
+                (1.0 - (-K * t).exp()) / (1.0 - (-K).exp())
+            }
         }
     }
 }
@@ -261,4 +266,26 @@ pub fn use_bool_transition(
         window,
         cx,
     )
+}
+
+pub fn use_bool_transition_from(
+    id: impl Into<ElementId>,
+    initial: bool,
+    active: bool,
+    spec: impl Into<DirectionalSpec>,
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
+    let spec = spec.into();
+    let current = if active { spec.enter } else { spec.exit };
+    let initial_val = if initial { 1.0_f32 } else { 0.0_f32 };
+    let target_val = if active { 1.0_f32 } else { 0.0_f32 };
+
+    let state = window.use_keyed_state(id.into(), cx, |_, _| {
+        PleasantTransition::new(initial_val, current.duration).with_easing(current.easing)
+    });
+
+    state.update(cx, |transition, _| {
+        transition.evaluate_with(target_val, current.duration, current.easing, window)
+    })
 }

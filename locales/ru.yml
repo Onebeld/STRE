@@ -18,6 +18,8 @@ about:
   links: "Ссылки"
   license-content: "Предупреждение"
 system:
+  commands:
+    copy: "Копировать"
   graphics:
     error:
       title: "Ошибка инициализации графики"

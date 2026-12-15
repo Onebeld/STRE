@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use gpui_kit::{ElementId, SharedString};
+use gpui::{ElementId, SharedString};
 
 pub trait ElementIdExt {
     fn with_suffix(&self, suffix: impl Into<SharedString>) -> ElementId;

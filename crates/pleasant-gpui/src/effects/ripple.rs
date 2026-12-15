@@ -1,6 +1,6 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::time::{Duration, Instant};
-use gpui_kit::*;
+use gpui::*;
 
 const CIRCLE_SEGMENTS: usize = 48;
 const CORNER_STEPS: usize = 8;
@@ -212,7 +212,6 @@ where
                 release_ripples(&up_out_state, cx);
             });
 
-        // Монтируем canvas только пока есть активные волны
         if has_ripples {
             let paint_state = state;
             let ripple_layer = canvas(
@@ -316,7 +315,7 @@ where
     }
 }
 
-fn release_ripples(state: &gpui_kit::Entity<RippleState>, cx: &mut App) {
+fn release_ripples(state: &gpui::Entity<RippleState>, cx: &mut App) {
     let has_unreleased = state
         .read(cx)
         .ripples

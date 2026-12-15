@@ -1,4 +1,4 @@
-use gpui_kit::{rgb, App, Global, Rgba, Hsla};
+use gpui::{rgb, App, Global, Rgba, Hsla};
 use crate::theme::AppTheme;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -11,6 +11,7 @@ pub struct SystemAccent {
     pub hover: Rgba,
     pub foreground: Rgba,         // ForegroundBased AccentColor
     pub light_2_foreground: Rgba, // ForegroundBased AccentLightColor2
+    pub light_3_foreground: Rgba, // ForegroundBased AccentLightColor3
 }
 
 impl Global for SystemAccent {}
@@ -44,7 +45,18 @@ impl SystemAccent {
             hover: rgb(hover_hex),
             foreground: contrast(hex),
             light_2_foreground: contrast(light_2_hex),
+            light_3_foreground: contrast(light_3_hex),
         }
+    }
+
+    pub fn selection(&self) -> Hsla {
+        let mut selection: Hsla = self.color.into();
+        selection.a = if AppTheme::is_light_color(self.raw) {
+            0.38
+        } else {
+            0.28
+        };
+        selection
     }
 
     pub fn sync(cx: &mut App) -> bool {
@@ -56,15 +68,6 @@ impl SystemAccent {
             .unwrap_or(true);
 
         if is_changed {
-            let mut selection: Hsla = next.color.into();
-            selection.a = if AppTheme::is_light_color(next.raw) {
-                0.38
-            } else {
-                0.28
-            };
-
-            gpui_kit::component::Theme::global_mut(cx).selection = selection;
-
             cx.set_global(next);
             cx.refresh_windows();
         }

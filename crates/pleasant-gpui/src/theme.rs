@@ -1,5 +1,4 @@
-use gpui_kit::{rgba, Rgba, Global, App, WindowAppearance, SharedString, Window};
-use gpui_kit::component::{Theme, ThemeMode};
+use gpui::{rgba, Rgba, Global, App, WindowAppearance, SharedString, Window};
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use crate::utils::color::{pack_rgb, unpack_rgb};
@@ -483,20 +482,6 @@ impl AppTheme {
     }
 
     pub fn apply(theme: AppTheme, cx: &mut App) {
-        let kit = Theme::global_mut(cx);
-
-        kit.mode = if theme.is_dark {
-            ThemeMode::Dark
-        } else {
-            ThemeMode::Light
-        };
-
-        kit.background = theme.colors.background_color_1().into();
-        kit.foreground = theme.colors.text_color_1().into();
-        kit.muted_foreground = theme.colors.text_color_3().into();
-        kit.caret = theme.colors.text_color_1().into();
-        kit.border = theme.colors.control_border_color().into();
-
         cx.set_global(theme);
         crate::icons::clear_tinted_icon_cache(cx);
         cx.refresh_windows();

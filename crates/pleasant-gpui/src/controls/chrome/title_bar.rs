@@ -1,5 +1,5 @@
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
 use crate::theme::AppTheme;
 use crate::controls::chrome::caption_buttons::PleasantCaptionButtons;
 use crate::native::menu::show_windows_system_menu;
@@ -136,6 +136,7 @@ impl RenderOnce for PleasantTitleBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<AppTheme>();
         let is_active = window.is_window_active();
+        
         let height = self.title_bar_type.height();
         let has_title_panel =
             self.icon.is_some() || self.title.is_some() || self.subtitle.is_some();
@@ -182,7 +183,7 @@ impl RenderOnce for PleasantTitleBar {
                                     window.titlebar_double_click();
                                 }
                             })
-                            .on_mouse_down(MouseButton::Right, |event, window, cx| {
+                            .on_mouse_down(MouseButton::Right, move |event, window, cx| {
                                 #[cfg(target_os = "windows")]
                                 show_windows_system_menu(window, event.position, cx);
 

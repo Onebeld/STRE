@@ -1,18 +1,30 @@
 use std::time::Duration;
 
-use gpui_kit::base::motion::{transition, Easing, Transition};
-use gpui_kit::component::{Disableable, Icon, Sizable, Size};
-use gpui_kit::*;
-use gpui_kit::prelude::FluentBuilder;
+use gpui_base::motion::{transition, Easing, Transition};
+use gpui::*;
+use gpui::prelude::FluentBuilder;
 use crate::effects::ripple::{RippleConfig, RippleExt};
+use crate::icons::{PleasantIconView};
+use crate::{impl_disableable, impl_on_click, impl_styled};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
+use crate::utils::callbacks::ClickHandler;
 use crate::utils::color::lerp_color;
+use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
+use crate::utils::layout::center;
+use crate::utils::rem_scale::{px_to_spx, spx};
 
 const HOVER_DURATION: Duration = Duration::from_millis(150);
 const CONTROL_CORNER_RADIUS: Pixels = px(8.0);
 
-type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PleasantButtonSize {
+    XSmall,
+    #[default]
+    Small,
+    Medium,
+    Large,
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PleasantButtonKind {
@@ -39,8 +51,8 @@ pub struct PleasantButton {
     id: ElementId,
     kind: PleasantButtonKind,
     label: Option<SharedString>,
-    icon: Option<Icon>,
-    size: Size,
+    icon: Option<PleasantIconView>,
+    size: PleasantButtonSize,
     disabled: bool,
     on_click: Option<ClickHandler>,
     style: StyleRefinement,
@@ -53,7 +65,7 @@ impl PleasantButton {
             kind: PleasantButtonKind::Primary,
             label: None,
             icon: None,
-            size: Size::Small,
+            size: PleasantButtonSize::Small,
             disabled: false,
             on_click: None,
             style: StyleRefinement::default(),
@@ -86,17 +98,30 @@ impl PleasantButton {
         self
     }
 
-    pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
+    pub fn icon(mut self, icon: impl Into<PleasantIconView>) -> Self {
         self.icon = Some(icon.into());
         self
     }
 
-    pub fn on_click(
-        mut self,
-        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.on_click = Some(Box::new(handler));
+    pub fn with_size(mut self, size: PleasantButtonSize) -> Self {
+        self.size = size;
         self
+    }
+
+    pub fn xsmall(self) -> Self {
+        self.with_size(PleasantButtonSize::XSmall)
+    }
+
+    pub fn small(self) -> Self {
+        self.with_size(PleasantButtonSize::Small)
+    }
+
+    pub fn medium(self) -> Self {
+        self.with_size(PleasantButtonSize::Medium)
+    }
+
+    pub fn large(self) -> Self {
+        self.with_size(PleasantButtonSize::Large)
     }
 
     fn resolve_spec(&self, cx: &App) -> ButtonSpec {
@@ -171,52 +196,35 @@ impl PleasantButton {
         }
     }
 
-    fn size_metrics(&self) -> (Pixels, Pixels, Pixels) {
+    fn size_metrics(&self) -> (Rems, Rems, Rems) {
         match self.size {
-            Size::XSmall => (px(24.0), px(10.0), px(12.0)),
-            Size::Small => (px(28.0), px(12.0), px(13.0)),
-            Size::Medium => (px(36.0), px(16.0), px(14.0)),
-            Size::Large => (px(44.0), px(20.0), px(16.0)),
-            _ => (px(36.0), px(16.0), px(14.0)),
+            PleasantButtonSize::XSmall => (spx(24.0), spx(10.0), spx(12.0)),
+            PleasantButtonSize::Small => (spx(28.0), spx(12.0), spx(13.0)),
+            PleasantButtonSize::Medium => (spx(36.0), spx(16.0), spx(14.0)),
+            PleasantButtonSize::Large => (spx(44.0), spx(20.0), spx(16.0)),
         }
     }
 }
 
-impl Sizable for PleasantButton {
-    fn with_size(mut self, size: impl Into<Size>) -> Self {
-        self.size = size.into();
-        self
-    }
-}
-
-impl Disableable for PleasantButton {
-    fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-}
-
-impl Styled for PleasantButton {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_disableable!(PleasantButton);
+impl_on_click!(PleasantButton);
+impl_styled!(PleasantButton);
 
 impl RenderOnce for PleasantButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let spec = self.resolve_spec(cx);
         let (height, pad_x, text_size) = self.size_metrics();
 
-        let hover_state = window.use_keyed_state(
-            (self.id.clone(), "pleasant-hover-state"),
+        let (pointer_state, pointer) = use_pointer_state(
+            (self.id.clone(), "pleasant-pointer"),
+            self.disabled,
+            window,
             cx,
-            |_, _| false,
         );
-        let is_hovered = !self.disabled && *hover_state.read(cx);
 
         let progress = transition(
             (self.id.clone(), "pleasant-hover"),
-            if is_hovered { 1.0_f32 } else { 0.0_f32 },
+            if pointer.is_hot() { 1.0_f32 } else { 0.0_f32 },
             Transition::new(HOVER_DURATION).easing(Easing::EaseInOut),
             window,
             cx,
@@ -230,16 +238,13 @@ impl RenderOnce for PleasantButton {
         };
 
         let corner_radius = if spec.pill {
-            px(f32::MAX)
+            spx(f32::MAX)
         } else {
-            CONTROL_CORNER_RADIUS
+            px_to_spx(CONTROL_CORNER_RADIUS)
         };
 
-        let mut root = div()
+        let mut root = center()
             .id(self.id.clone())
-            .flex()
-            .items_center()
-            .justify_center()
             .gap_2()
             .h(height)
             .px(pad_x)
@@ -252,10 +257,14 @@ impl RenderOnce for PleasantButton {
                 this.opacity(0.5).cursor_not_allowed()
             })
             .when_some(self.icon, |this, mut icon| {
-                let has_size = icon.style().size.width.is_some() || icon.style().size.height.is_some();
+                let s = icon.style();
+                let has_size = s.size.width.is_some()
+                    || s.size.height.is_some()
+                    || s.max_size.width.is_some()
+                    || s.max_size.height.is_some();
 
                 if !has_size {
-                    icon = icon.size(px(16.0));
+                    icon = icon.size(spx(16.0));
                 }
 
                 this.child(icon)
@@ -263,14 +272,7 @@ impl RenderOnce for PleasantButton {
             .when_some(self.label, |this, label| this.child(label))
             .when(!self.disabled, |this| {
                 this.cursor_pointer()
-                    .on_hover(move |&hovered, _window, cx| {
-                        hover_state.update(cx, |s, cx| {
-                            if *s != hovered {
-                                *s = hovered;
-                                cx.notify();
-                            }
-                        });
-                    })
+                    .track_pointer(&pointer_state)
                     .when_some(self.on_click, |this, handler| {
                         this.on_click(move |ev, window, cx| handler(ev, window, cx))
                     })

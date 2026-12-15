@@ -2,23 +2,21 @@ use std::path::Path;
 use cargo_lock::Lockfile;
 
 const WANTED_DEPS: &[&str] = &[
-    "gpui-kit",
+    "gpui",
+    "gpui-base",
     "pleasant-gpui"
 ];
 
 fn main() {
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
-        insert_icon();
+        let mut res = winresource::WindowsResource::new();
+
+        res.set_icon("assets/stre.ico");
+
+        res.compile().expect("Failed to compile Windows resources");
     }
 
     get_dependencies();
-}
-
-fn insert_icon() {
-    let mut res = winresource::WindowsResource::new();
-
-    res.set_icon("assets/stre.ico");
-    res.compile().expect("Failed to embed the icon into the .exe file")
 }
 
 fn get_dependencies() {

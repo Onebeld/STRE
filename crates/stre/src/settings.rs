@@ -1,4 +1,4 @@
-use gpui_kit::Global;
+use gpui::Global;
 use pleasant_gpui::theme::{AppTheme, ThemeId};
 use serde::{Deserialize, Serialize};
 use crate::localization::detect_system_locale;

@@ -1,4 +1,4 @@
-use gpui_kit::*;
+use gpui::*;
 use pleasant_gpui::controls::navigation::router::PleasantRouter;
 use pleasant_gpui::theme::AppTheme;
 use crate::routing::{create_app_router, Route};
@@ -21,7 +21,6 @@ impl Render for AppView {
 
         div()
             .size_full()
-            .bg(theme.colors.background_color_1())
             .p_2()
             .child(self.router.clone())
     }

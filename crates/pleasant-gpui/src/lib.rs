@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use gpui_kit::App;
+use gpui::App;
 use crate::settings::PleasantSettingsManager;
 use crate::storage::JsonFileStorage;
 use crate::system_accent::SystemAccent;
@@ -14,6 +14,7 @@ pub mod icons;
 pub mod utils;
 pub mod constants;
 mod native;
+pub mod images;
 
 rust_i18n::i18n!();
 

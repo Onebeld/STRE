@@ -1,4 +1,4 @@
-use gpui_kit::*;
+use gpui::*;
 use pleasant_gpui::controls::navigation::router::{BuiltRoute, PageTransition, PleasantRouter};
 use crate::pages::about::{AboutEvent, AboutPage};
 use crate::pages::home::{HomeEvent, HomePage};

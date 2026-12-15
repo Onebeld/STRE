@@ -12,3 +12,8 @@ pub mod text_box;
 pub mod toggle_switch;
 pub mod navigation;
 pub mod chrome;
+pub mod overlay;
+pub mod progress_bar;
+pub mod progress_ring;
+pub mod panels;
+pub mod selectable_text;

@@ -12,7 +12,7 @@ pub fn get_log_folder() -> PathBuf {
     exe_dir.join("logs")
 }
 
-pub fn init_logging(log_dir: &Path) -> gpui_kit::Result<(), fern::InitError> {
+pub fn init_logging(log_dir: &Path) -> gpui::Result<(), fern::InitError> {
     fs::create_dir_all(&log_dir)?;
 
     let app_name = env!("CARGO_PKG_NAME");

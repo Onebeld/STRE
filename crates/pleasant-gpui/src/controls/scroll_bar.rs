@@ -3,17 +3,18 @@ use std::f32::consts::PI;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::base::input::{EditorScrollbarContext, EditorScrollbarRenderer, TextareaState};
-use gpui_kit::base::{ScrollbarAxis, ScrollbarHandle as BaseScrollbarHandle};
+use gpui_base::input::{EditorScrollbarContext, EditorScrollbarRenderer, TextareaState};
+use gpui_base::{ScrollbarAxis, ScrollbarHandle as BaseScrollbarHandle};
 
-use gpui_kit::base::motion::{transition, Easing, Transition};
-use gpui_kit::component::{Disableable, Icon, Sizable};
-use gpui_kit::*;
-use gpui_kit::prelude::FluentBuilder;
+use gpui_base::motion::{transition, Easing, Transition};
+use gpui_base::{Disableable};
+use gpui::*;
+use gpui::prelude::FluentBuilder;
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIcon;
 use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
+use crate::utils::rem_scale::spx;
 
 const EXPAND_DURATION: Duration = Duration::from_millis(100);
 const BAR_THICKNESS: f32 = 12.0;
@@ -628,7 +629,7 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
         let mut thumb = div()
             .id(thumb_id)
             .absolute()
-            .rounded(px(4.0))
+            .rounded(spx(4.0))
             .bg(thumb_color)
             .when(!self.disabled, |this| {
                 this.cursor_pointer()
@@ -667,17 +668,17 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
         if is_vertical {
             let right_inset = (BAR_THICKNESS - THUMB_MAX_THICKNESS) * 0.5;
             thumb = thumb
-                .top(px(thumb_pos as f32))
-                .right(px(right_inset))
-                .w(px(thumb_thickness))
-                .h(px(thumb_len as f32));
+                .top(spx(thumb_pos as f32))
+                .right(spx(right_inset))
+                .w(spx(thumb_thickness))
+                .h(spx(thumb_len as f32));
         } else {
             let bottom_inset = (BAR_THICKNESS - THUMB_MAX_THICKNESS) * 0.5;
             thumb = thumb
-                .left(px(thumb_pos as f32))
-                .bottom(px(bottom_inset))
-                .h(px(thumb_thickness))
-                .w(px(thumb_len as f32));
+                .left(spx(thumb_pos as f32))
+                .bottom(spx(bottom_inset))
+                .h(spx(thumb_thickness))
+                .w(spx(thumb_len as f32));
         }
 
         let page_scroll = scroll_by;
@@ -721,10 +722,10 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
             .relative()
             .flex()
             .when(is_vertical, |this| {
-                this.flex_col().w(px(BAR_THICKNESS)).h_full()
+                this.flex_col().w(spx(BAR_THICKNESS)).h_full()
             })
             .when(!is_vertical, |this| {
-                this.flex_row().h(px(BAR_THICKNESS)).w_full()
+                this.flex_row().h(spx(BAR_THICKNESS)).w_full()
             })
             .when(self.disabled, |this| this.opacity(0.5))
             .when(!self.disabled, |this| {
@@ -742,7 +743,7 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
                     div()
                         .absolute()
                         .inset_0()
-                        .rounded(px(6.0))
+                        .rounded(spx(6.0))
                         .bg(track_bg)
                         .opacity(expand_progress),
                 )
@@ -790,7 +791,7 @@ pub fn pleasant_textarea_scrollbar(
                         .absolute()
                         .top_0()
                         .right_0()
-                        .when(show_horizontal, |d| d.bottom(px(BAR_THICKNESS)))
+                        .when(show_horizontal, |d| d.bottom(spx(BAR_THICKNESS)))
                         .when(!show_horizontal, |d| d.bottom_0())
                         .child(
                             PleasantScrollBar::vertical(base_id.with_suffix("v-bar"), ctx.clone())
@@ -804,7 +805,7 @@ pub fn pleasant_textarea_scrollbar(
                         .absolute()
                         .left_0()
                         .bottom_0()
-                        .when(show_vertical, |d| d.right(px(BAR_THICKNESS)))
+                        .when(show_vertical, |d| d.right(spx(BAR_THICKNESS)))
                         .when(!show_vertical, |d| d.right_0())
                         .child(
                             PleasantScrollBar::horizontal(base_id.with_suffix("h-bar"), ctx)
@@ -836,17 +837,18 @@ fn render_line_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(99.0))
+        .rounded(spx(99.0))
         .when(is_vertical, |this| {
-            this.w(px(BAR_THICKNESS)).h(px(LINE_BUTTON_SIZE))
+            this.w(spx(BAR_THICKNESS)).h(spx(LINE_BUTTON_SIZE))
         })
         .when(!is_vertical, |this| {
-            this.w(px(LINE_BUTTON_SIZE)).h(px(BAR_THICKNESS))
+            this.w(spx(LINE_BUTTON_SIZE)).h(spx(BAR_THICKNESS))
         })
         .when(opacity > 0.01, |this| {
             this.opacity(opacity).child(
-                Icon::from(PleasantIcon::CHEVRON_DOWN)
-                    .with_size(px(10.0))
+                PleasantIcon::CHEVRON_DOWN
+                    .view()
+                    .size(px(10.0))
                     .text_color(icon_color)
                     .rotate(radians(angle_rad)),
             )

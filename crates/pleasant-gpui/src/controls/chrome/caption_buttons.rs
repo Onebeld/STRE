@@ -1,5 +1,5 @@
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
 
 use crate::controls::button::PleasantButton;
 use crate::icons::PleasantIcon;
@@ -79,7 +79,7 @@ impl RenderOnce for PleasantCaptionButtons {
             .when(self.show_minimize, |this| {
                 let btn = PleasantButton::new((self.id.clone(), "min-btn"))
                     .app_bar()
-                    .icon(PleasantIcon::MINUS.into_icon().size(CAPTION_ICON_SIZE))
+                    .icon(PleasantIcon::MINUS.view().size(CAPTION_ICON_SIZE))
                     .w(CAPTION_BUTTON_WIDTH)
                     .h_full()
                     .px_0()
@@ -92,7 +92,7 @@ impl RenderOnce for PleasantCaptionButtons {
             .when(self.show_maximize, |this| {
                 let btn = PleasantButton::new((self.id.clone(), "max-btn"))
                     .app_bar()
-                    .icon(maximize_icon.into_icon().size(CAPTION_ICON_SIZE))
+                    .icon(maximize_icon.view().size(CAPTION_ICON_SIZE))
                     .w(CAPTION_BUTTON_WIDTH)
                     .h_full()
                     .px_0()
@@ -105,7 +105,7 @@ impl RenderOnce for PleasantCaptionButtons {
             .when(self.show_close, |this| {
                 let btn = PleasantButton::new((self.id.clone(), "close-btn"))
                     .close()
-                    .icon(PleasantIcon::CLOSE.into_icon().size(CAPTION_ICON_SIZE))
+                    .icon(PleasantIcon::CLOSE.view().size(CAPTION_ICON_SIZE))
                     .w(CAPTION_BUTTON_WIDTH)
                     .h_full()
                     .px_0()

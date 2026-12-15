@@ -6,13 +6,19 @@ use crate::icons::PleasantIcon;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
-use crate::utils::transition::{Lerp, PleasantTransition};
-use gpui_kit::base::input::EditorScrollbarContext;
-use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use crate::utils::transition::{use_transition, Lerp};
+use gpui_base::input::{EditorScrollbarContext, InputAccessibility, InputEditorStyle};
+use gpui_base::input::{Input, InputState, Textarea, TextareaState};
+use gpui::prelude::FluentBuilder;
+use gpui::*;
 use std::cell::RefCell;
 use std::rc::Rc;
+use crate::{impl_disableable, impl_styled};
+use crate::utils::color::ColorExt;
+use crate::utils::interactive::{use_pointer_state, InteractiveExt, StatefulInteractiveExt};
+use crate::utils::layout::{center, h_stack, v_stack};
+use crate::utils::rem_scale::{px_to_spx, spx};
+use crate::utils::style::PleasantStyledExt;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PleasantTextBoxKind {
@@ -71,13 +77,12 @@ impl Lerp for TextBoxVisual {
     }
 }
 
+#[derive(Default)]
 struct TextBoxChromeState {
-    hovered: bool,
     revealed: bool,
     mask_initialized: bool,
     scrollbar_ctx: Rc<RefCell<Option<EditorScrollbarContext>>>,
     scroll_physics: PleasantScrollPhysics,
-    transition: PleasantTransition<TextBoxVisual>,
 }
 
 #[derive(IntoElement)]
@@ -95,6 +100,7 @@ pub struct PleasantTextBox {
     inner_right: Option<AnyElement>,
     style: StyleRefinement,
 }
+
 impl PleasantTextBox {
     pub fn new(id: impl Into<ElementId>, state: &Entity<InputState>) -> Self {
         Self::with_backend(
@@ -186,22 +192,19 @@ impl PleasantTextBox {
         self
     }
 
-    fn corner_radius(&self) -> Pixels {
+    fn corner_radius(&self) -> Rems {
         match self.kind {
-            PleasantTextBoxKind::Default => ROUNDED_CONTROL_CORNER_RADIUS,
+            PleasantTextBoxKind::Default => px_to_spx(ROUNDED_CONTROL_CORNER_RADIUS),
             PleasantTextBoxKind::TextField | PleasantTextBoxKind::Multiline => {
-                CONTROL_CORNER_RADIUS
+                px_to_spx(CONTROL_CORNER_RADIUS)
             }
-            PleasantTextBoxKind::MultilineFlat => px(0.0),
+            PleasantTextBoxKind::MultilineFlat => spx(0.0),
         }
     }
 }
 
-impl Styled for PleasantTextBox {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_styled!(PleasantTextBox);
+impl_disableable!(PleasantTextBox);
 
 impl RenderOnce for PleasantTextBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -210,60 +213,66 @@ impl RenderOnce for PleasantTextBox {
         let is_focused = !self.disabled && self.backend.is_focused(window, cx);
         let corner_radius = self.corner_radius();
 
-        let theme = cx.global::<AppTheme>().clone();
-        let accent = *cx.global::<SystemAccent>();
+        let (pointer_state, pointer) =
+            use_pointer_state(self.id.with_suffix("ptr"), self.disabled, window, cx);
 
-        let transparent_border = Rgba {
-            r: accent.light_3.r,
-            g: accent.light_3.g,
-            b: accent.light_3.b,
-            a: 0.0,
+        let (editor_style, target_visual, text_primary, text_secondary, hover_bg, danger_color) = {
+            let theme = cx.global::<AppTheme>();
+            let accent = cx.global::<SystemAccent>();
+
+            let editor_style = InputEditorStyle {
+                foreground: theme.colors.text_color_1().into(),
+                muted_foreground: theme.colors.text_color_3().into(),
+                background: theme.colors.background_color_1().into(),
+                border: theme.colors.control_border_color().into(),
+                selection: accent.selection(),
+                caret: theme.colors.text_color_1().into(),
+                ..InputEditorStyle::default()
+            };
+
+            let target = TextBoxVisual {
+                bg: if is_focused || pointer.hovered {
+                    theme.colors.control_color_2()
+                } else {
+                    theme.colors.control_color_1()
+                },
+                border: if self.error.is_some() {
+                    theme.colors.danger_color()
+                } else if is_focused {
+                    accent.light_3
+                } else {
+                    accent.light_3.with_alpha(0.0)
+                },
+            };
+
+            (
+                editor_style,
+                target,
+                theme.colors.text_color_1(),
+                theme.colors.text_color_2(),
+                Hsla::from(theme.colors.control_color_2()),
+                theme.colors.danger_color(),
+            )
         };
 
-        let compute_visual = |hovered: bool| {
-            let bg = if is_focused || hovered {
-                theme.colors.control_color_2()
-            } else {
-                theme.colors.control_color_1()
-            };
-            let border = if self.error.is_some() {
-                theme.colors.danger_color()
-            } else if is_focused {
-                accent.light_3
-            } else {
-                transparent_border
-            };
-            TextBoxVisual { bg, border }
-        };
-
-        let chrome = window.use_keyed_state(
-            self.id.with_suffix("chrome"),
+        let visual = use_transition(
+            self.id.with_suffix("visual"),
+            target_visual,
+            NORMAL_TRANSITION,
+            window,
             cx,
-            |_, _| TextBoxChromeState {
-                hovered: false,
-                revealed: false,
-                mask_initialized: false,
-                scrollbar_ctx: Rc::new(RefCell::new(None)),
-                scroll_physics: PleasantScrollPhysics::default(),
-                transition: PleasantTransition::new(compute_visual(false), NORMAL_TRANSITION),
-            },
         );
 
-        let (visual, revealed, needs_mask_init, scrollbar_ctx_slot) = chrome.update(cx, |c, _| {
-            if self.disabled {
-                c.hovered = false;
-            }
+        let chrome = window.use_keyed_state(self.id.with_suffix("chrome"), cx, |_, _| {
+            TextBoxChromeState::default()
+        });
+
+        let (revealed, needs_mask_init, scrollbar_ctx_slot) = chrome.update(cx, |c, _| {
             let init_mask = self.password && !c.mask_initialized;
             if init_mask {
                 c.mask_initialized = true;
             }
-            let target = compute_visual(c.hovered);
-            (
-                c.transition.evaluate(target, window),
-                c.revealed,
-                init_mask,
-                c.scrollbar_ctx.clone(),
-            )
+            (c.revealed, init_mask, c.scrollbar_ctx.clone())
         });
 
         if needs_mask_init {
@@ -298,21 +307,26 @@ impl RenderOnce for PleasantTextBox {
         let show_reveal = self.password && !is_multiline && !self.disabled && !is_empty;
 
         let inner_input: AnyElement = match &self.backend {
-            TextBoxBackend::SingleLine(state) => Input::new(state)
-                .id(self.id.with_suffix("inner"))
-                .appearance(false)
-                .bordered(false)
-                .focus_bordered(false)
-                .disabled(self.disabled)
-                .readonly(self.read_only)
-                .when_some(self.label.clone(), |this, label| this.aria_label(label))
-                .p_0()
-                .h_auto()
-                .text_color(theme.colors.text_color_1())
-                .into_any_element(),
+            TextBoxBackend::SingleLine(state) => {
+                state.update(cx, |s, cx| {
+                    s.set_editor_style(editor_style);
+                    s.set_disabled(self.disabled, cx);
+                    s.set_readonly(self.read_only, cx);
+                    if let Some(label) = self.label.clone() {
+                        s.set_accessibility(InputAccessibility::new(None).with_label(Some(label)));
+                    }
+                });
+                Input::new(state).into_any_element()
+            }
             TextBoxBackend::MultiLine(state) => {
                 let sb_id = self.id.with_suffix("scrollbar");
-                state.update(cx, |s, _| {
+                state.update(cx, |s, cx| {
+                    s.set_editor_style(editor_style);
+                    s.set_disabled(self.disabled, cx);
+                    s.set_readonly(self.read_only, cx);
+                    if let Some(label) = self.label.clone() {
+                        s.set_accessibility(InputAccessibility::new(None).with_label(Some(label)));
+                    }
                     s.set_scrollbar_renderer(Some(pleasant_textarea_scrollbar(
                         sb_id,
                         state.clone(),
@@ -320,17 +334,7 @@ impl RenderOnce for PleasantTextBox {
                         true,
                     )));
                 });
-
-                Textarea::new(state)
-                    .appearance(false)
-                    .bordered(false)
-                    .disabled(self.disabled)
-                    .readonly(self.read_only)
-                    .when_some(self.label.clone(), |this, label| this.aria_label(label))
-                    .p_0()
-                    .h(relative(1.0))
-                    .text_color(theme.colors.text_color_1())
-                    .into_any_element()
+                Textarea::new(state).into_any_element()
             }
         };
 
@@ -348,7 +352,7 @@ impl RenderOnce for PleasantTextBox {
                             let textarea_wheel = textarea_wheel.clone();
                             let ctx_slot = ctx_slot.clone();
 
-                            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                            window.on_mouse_event(move |event: &ScrollEvent, phase, _window, cx| {
                                 if phase != DispatchPhase::Capture
                                     || !bounds.contains(&event.position)
                                 {
@@ -361,19 +365,22 @@ impl RenderOnce for PleasantTextBox {
                                     return;
                                 }
 
-                                let changed = chrome_wheel.update(cx, |c, cx| {
-                                    if c.scroll_physics
-                                        .apply_scroll_delta(event.delta, &ctx, physics_cfg)
-                                    {
+                                let (changed, animating) = chrome_wheel.update(cx, |c, cx| {
+                                    let changed = c
+                                        .scroll_physics
+                                        .apply_scroll_delta(event.delta, &ctx, physics_cfg);
+                                    if changed {
                                         cx.notify();
-                                        true
-                                    } else {
-                                        false
                                     }
+                                    let animating =
+                                        c.scroll_physics.needs_step(&ctx, physics_cfg);
+                                    (changed, animating)
                                 });
 
                                 if changed {
                                     textarea_wheel.update(cx, |_, cx| cx.notify());
+                                }
+                                if changed || animating {
                                     cx.stop_propagation();
                                 }
                             });
@@ -387,35 +394,22 @@ impl RenderOnce for PleasantTextBox {
             _ => None,
         };
 
-        let mut field = div()
+        let mut field = h_stack()
             .id(self.id.clone())
             .relative()
-            .min_w(px(64.0))
-            .min_h(px(32.0))
-            .flex()
-            .flex_row()
-            .when(!is_multiline, |this| this.items_center())
+            .min_w(spx(64.0))
+            .min_h(spx(32.0))
             .when(is_multiline, |this| this.items_start())
             .rounded(corner_radius)
             .bg(visual.bg)
             .border_1()
             .border_color(visual.border)
-            .text_color(theme.colors.text_color_1())
-            .when(self.disabled, |this| {
-                this.opacity(0.5).cursor_not_allowed()
-            })
+            .text_color(text_primary)
+            .disabled_style(self.disabled)
             .when(!self.disabled, |this| {
-                let chrome_hover = chrome.clone();
                 let focus_backend = self.backend.clone();
 
-                this.on_hover(move |&hovered, window, cx| {
-                    chrome_hover.update(cx, |c, cx| {
-                        if c.hovered != hovered {
-                            c.hovered = hovered;
-                            cx.notify();
-                        }
-                    });
-                })
+                this.track_pointer(&pointer_state)
                     .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                         if !window.default_prevented() {
                             focus_backend.focus(window, cx);
@@ -424,14 +418,11 @@ impl RenderOnce for PleasantTextBox {
             })
             .when_some(self.inner_left, |this, left| this.child(left))
             .child(
-                div()
+                h_stack()
                     .flex_1()
-                    .min_w_0()
                     .when(is_multiline, |this| this.h_full())
-                    .px(px(10.0))
-                    .py(px(5.0))
-                    .flex()
-                    .items_center()
+                    .px(spx(10.0))
+                    .py(spx(5.0))
                     .child(inner_input),
             )
             .when(show_clear, |this| {
@@ -441,11 +432,12 @@ impl RenderOnce for PleasantTextBox {
                         action_icon_button(
                             self.id.with_suffix("clear"),
                             PleasantIcon::CLOSE,
-                            px(14.0),
-                            px(6.0),
-                            &theme,
+                            spx(14.0),
+                            spx(6.0),
+                            text_primary,
+                            hover_bg,
                         )
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .stop_click_propagation()
                             .on_click(move |_, window, cx| {
                                 state.update(cx, |s, cx| s.set_value("", window, cx));
                                 state.focus_handle(cx).focus(window, cx);
@@ -468,11 +460,12 @@ impl RenderOnce for PleasantTextBox {
                         action_icon_button(
                             self.id.with_suffix("reveal"),
                             icon,
-                            px(14.0),
-                            px(4.0),
-                            &theme,
+                            spx(14.0),
+                            spx(4.0),
+                            text_primary,
+                            hover_bg,
                         )
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .stop_click_propagation()
                             .on_click(move |_, window, cx| {
                                 let next_revealed = chrome_toggle.update(cx, |c, cx| {
                                     c.revealed = !c.revealed;
@@ -488,19 +481,16 @@ impl RenderOnce for PleasantTextBox {
             })
             .when_some(self.error, |this, err_msg| {
                 this.child(
-                    div()
-                        .mr(px(6.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    center()
+                        .mr(spx(6.0))
+                        .stop_click_propagation()
                         .child(
                             PleasantIcon::ALERT_CIRCLE
-                                .into_icon()
-                                .size(px(16.0))
-                                .text_color(theme.colors.danger_color()),
+                                .view()
+                                .size(spx(16.0))
+                                .text_color(danger_color),
                         )
-                        .with_tooltip(self.id.with_suffix("error-tip"), err_msg),
+                        .with_tooltip(self.id.with_suffix("error-tip"), err_msg, false),
                 )
             })
             .when_some(self.inner_right, |this, right| this.child(right))
@@ -512,16 +502,14 @@ impl RenderOnce for PleasantTextBox {
         };
 
         let label_focus = self.backend.clone();
-        let mut container = div()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
+        let mut container = v_stack()
+            .gap(spx(4.0))
             .child(
                 div()
-                    .pl(px(2.0))
-                    .text_size(px(12.0))
+                    .pl(spx(2.0))
+                    .text_size(spx(12.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.colors.text_color_2())
+                    .text_color(text_secondary)
                     .when(self.disabled, |this| this.opacity(0.5))
                     .when(!self.disabled, |this| {
                         this.cursor_default()
@@ -541,24 +529,17 @@ impl RenderOnce for PleasantTextBox {
 fn action_icon_button(
     id: impl Into<ElementId>,
     icon: PleasantIcon,
-    icon_size: Pixels,
-    padding: Pixels,
-    theme: &AppTheme,
+    icon_size: Rems,
+    padding: Rems,
+    fg: Rgba,
+    hover_bg: Hsla,
 ) -> Stateful<Div> {
-    let hover_bg: Hsla = theme.colors.control_color_2().into();
-    div()
+    center()
         .id(id)
-        .m(px(5.0))
+        .m(spx(5.0))
         .p(padding)
-        .rounded(ROUNDED_CONTROL_CORNER_RADIUS)
-        .flex()
-        .items_center()
-        .justify_center()
+        .rounded(px_to_spx(ROUNDED_CONTROL_CORNER_RADIUS))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg))
-        .child(
-            icon.into_icon()
-                .size(icon_size)
-                .text_color(theme.colors.text_color_1()),
-        )
+        .child(icon.view().size(icon_size).text_color(fg))
 }

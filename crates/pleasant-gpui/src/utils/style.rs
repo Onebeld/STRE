@@ -1,4 +1,5 @@
-use gpui_kit::*;
+use gpui::*;
+use crate::constants::DISABLED_OPACITY;
 
 #[derive(Debug, Clone, Copy)]
 pub struct ResolvedCorners {
@@ -123,3 +124,15 @@ impl SurfaceStyle {
         }
     }
 }
+
+pub trait PleasantStyledExt: Styled + Sized {
+    fn disabled_style(self, disabled: bool) -> Self {
+        if disabled {
+            self.opacity(DISABLED_OPACITY).cursor_not_allowed()
+        } else {
+            self
+        }
+    }
+}
+
+impl<E: Styled> PleasantStyledExt for E {}

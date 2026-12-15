@@ -1,4 +1,41 @@
-use gpui_kit::{Hsla, Rgba};
+use gpui::{rgb, Hsla, Rgba};
+use crate::theme::ThemeColors;
+use crate::utils::interactive::PointerState;
+
+impl ThemeColors {
+    pub fn control_bg(&self, pointer: PointerState) -> Rgba {
+        if pointer.pressed {
+            self.control_color_3()
+        } else if pointer.hovered {
+            self.control_color_2()
+        } else {
+            self.control_color_1()
+        }
+    }
+}
+
+pub trait ColorExt {
+    fn with_alpha(self, alpha: f32) -> Self;
+    fn contrast_foreground(self) -> Hsla;
+}
+
+impl ColorExt for Rgba {
+    #[inline]
+    fn with_alpha(mut self, alpha: f32) -> Self {
+        self.a = alpha;
+        self
+    }
+
+    #[inline]
+    fn contrast_foreground(self) -> Hsla {
+        let luminance = 0.2126 * self.r + 0.7152 * self.g + 0.0722 * self.b;
+        if luminance > 155.0 / 255.0 {
+            rgb(0x111827).into()
+        } else {
+            rgb(0xffffff).into()
+        }
+    }
+}
 
 pub fn unpack_rgb(hex: u32) -> (f32, f32, f32) {
     (

@@ -1,8 +1,10 @@
 use crate::controls::scroll_bar::PleasantScrollBar;
 use crate::effects::scroll_physics::{PleasantScrollPhysics, PleasantScrollPhysicsConfig};
 use crate::utils::elements::ElementIdExt;
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use crate::{impl_parent_element, impl_styled};
+use crate::utils::rem_scale::spx;
 
 const DEFAULT_SCROLL_STEP: f32 = 15.0;
 const SCROLL_EPSILON: f32 = 2.0;
@@ -111,17 +113,8 @@ impl PleasantScrollViewer {
     }
 }
 
-impl ParentElement for PleasantScrollViewer {
-    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
-        self.children.extend(elements);
-    }
-}
-
-impl Styled for PleasantScrollViewer {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_parent_element!(PleasantScrollViewer);
+impl_styled!(PleasantScrollViewer);
 
 impl RenderOnce for PleasantScrollViewer {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -157,16 +150,19 @@ impl RenderOnce for PleasantScrollViewer {
             .when(!can_scroll_x, |this| this.w_full())
             .when(can_scroll_x, |this| this.min_w_full())
             .min_h_full()
-            .on_scroll(move |event, _window, cx| {
-                let changed = wheel_state.update(cx, |s, cx| {
-                    if s.physics.apply_scroll_delta(event.delta, &wheel_handle, physics_cfg) {
+            .on_scroll(move |event, window, cx| {
+                let (changed, animating) = wheel_state.update(cx, |s, cx| {
+                    let changed = s
+                        .physics
+                        .apply_scroll_delta(event.delta, &wheel_handle, physics_cfg);
+                    if changed {
                         cx.notify();
-                        true
-                    } else {
-                        false
                     }
+                    let animating = s.physics.needs_step(&wheel_handle, physics_cfg);
+                    (changed, animating)
                 });
-                if changed {
+
+                if changed || animating {
                     cx.stop_propagation();
                 }
             })
@@ -292,7 +288,7 @@ impl RenderOnce for PleasantScrollViewer {
                         .absolute()
                         .top_0()
                         .right_0()
-                        .when(show_horizontal, |d| d.bottom(px(12.0)))
+                        .when(show_horizontal, |d| d.bottom(spx(12.0)))
                         .when(!show_horizontal, |d| d.bottom_0())
                         .child(
                             PleasantScrollBar::vertical(
@@ -310,7 +306,7 @@ impl RenderOnce for PleasantScrollViewer {
                         .absolute()
                         .left_0()
                         .bottom_0()
-                        .when(show_vertical, |d| d.right(px(12.0)))
+                        .when(show_vertical, |d| d.right(spx(12.0)))
                         .when(!show_vertical, |d| d.right_0())
                         .child(
                             PleasantScrollBar::horizontal(

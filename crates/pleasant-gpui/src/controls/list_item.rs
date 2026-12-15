@@ -1,21 +1,21 @@
 use std::time::Duration;
 
-use gpui_kit::base::motion::{transition, Easing, Transition};
-use gpui_kit::component::Disableable;
-use gpui_kit::*;
-use gpui_kit::prelude::FluentBuilder;
+use gpui_base::motion::{transition, Easing, Transition};
+use gpui_base::Disableable;
+use gpui::*;
+use gpui::prelude::FluentBuilder;
+use crate::constants::CONTROL_CORNER_RADIUS;
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
+use crate::utils::callbacks::SelectHandler;
 use crate::utils::color::lerp_color;
 use crate::utils::elements::ElementIdExt;
+use crate::utils::rem_scale::spx;
 use crate::utils::style::SurfaceStyle;
 
 const BG_DURATION: Duration = Duration::from_millis(100);
 const INDICATOR_DURATION: Duration = Duration::from_millis(75);
-const DEFAULT_CORNER_RADIUS: f32 = 8.0;
-
-type SelectHandler = Box<dyn Fn(&mut Window, &mut App) + 'static>;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ListItemOrientation {
@@ -83,7 +83,7 @@ impl PleasantListItem {
             selected: false,
             disabled: false,
             select_on_mouse_down: false,
-            corner_radius: px(DEFAULT_CORNER_RADIUS),
+            corner_radius: CONTROL_CORNER_RADIUS,
             content: None,
             on_select: None,
             style: StyleRefinement::default(),
@@ -241,9 +241,9 @@ impl RenderOnce for PleasantListItem {
             .size_full()
             .bg(bg_color)
             .map(|this| match self.preset {
-                ListItemPreset::ListBox => this.px(px(12.0)),
-                ListItemPreset::HorizontalListBox => this.justify_center().p(px(5.0)),
-                ListItemPreset::ComboBox => this.px(px(10.0)),
+                ListItemPreset::ListBox => this.px(spx(12.0)),
+                ListItemPreset::HorizontalListBox => this.justify_center().p(spx(5.0)),
+                ListItemPreset::ComboBox => this.px(spx(10.0)),
             })
             .children(self.content);
 
@@ -334,14 +334,14 @@ impl RenderOnce for PleasantListItem {
                             .left(left_offset)
                             .top_0()
                             .h_full()
-                            .w(px(3.0))
+                            .w(spx(3.0))
                             .flex()
                             .items_center()
                             .child(
                                 div()
-                                    .w(px(3.0))
-                                    .h(px(16.0 * indicator_scale))
-                                    .rounded(px(4.0))
+                                    .w(spx(3.0))
+                                    .h(spx(16.0 * indicator_scale))
+                                    .rounded(spx(4.0))
                                     .bg(accent_indicator),
                             )
                             .into_any_element(),
@@ -350,17 +350,17 @@ impl RenderOnce for PleasantListItem {
                 ListItemOrientation::Horizontal => Some(
                     div()
                         .absolute()
-                        .top(px(0.0))
-                        .left(px(20.0))
-                        .right(px(20.0))
-                        .h(px(3.0))
+                        .top(spx(0.0))
+                        .left(spx(20.0))
+                        .right(spx(20.0))
+                        .h(spx(3.0))
                         .flex()
                         .justify_center()
                         .child(
                             div()
-                                .h(px(3.0))
+                                .h(spx(3.0))
                                 .w(relative(indicator_scale))
-                                .rounded(px(4.0))
+                                .rounded(spx(4.0))
                                 .bg(accent_indicator),
                         )
                         .into_any_element(),
@@ -374,12 +374,12 @@ impl RenderOnce for PleasantListItem {
             .relative()
             .flex()
             .items_center()
-            .text_size(px(14.0))
+            .text_size(spx(14.0))
             .text_color(text_primary)
             .map(|this| match self.preset {
-                ListItemPreset::ListBox => this.min_w(px(88.0)).min_h(px(40.0)).p(px(2.0)),
-                ListItemPreset::HorizontalListBox => this.min_h(px(32.0)),
-                ListItemPreset::ComboBox => this.w_full().min_h(px(32.0)).px(px(4.0)).py(px(1.0)),
+                ListItemPreset::ListBox => this.min_w(spx(88.0)).min_h(spx(40.0)).p(spx(2.0)),
+                ListItemPreset::HorizontalListBox => this.min_h(spx(32.0)),
+                ListItemPreset::ComboBox => this.w_full().min_h(spx(32.0)).px(spx(4.0)).py(spx(1.0)),
             })
             .when(self.disabled, |this| {
                 this.opacity(0.5).cursor_not_allowed()

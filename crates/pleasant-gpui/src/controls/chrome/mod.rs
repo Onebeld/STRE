@@ -4,13 +4,16 @@ pub mod title_bar;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
-use gpui_kit::base::Root;
-use gpui_kit::private::anyhow;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use gpui::private::anyhow;
+use gpui_base::Root;
 use crate::controls::chrome::title_bar::{PleasantTitleBar, TitleBarType};
+use crate::controls::overlay::PleasantOverlayHost;
+use crate::native::menu::apply_windows_menu_theme;
 use crate::settings::{PleasantSettingsManager, WindowSettings};
 use crate::theme::{AppTheme, ThemeId};
+use crate::utils::rem_scale::spx;
 use crate::utils::transition::PleasantTransition;
 
 const BACKGROUND_OPACITY_DURATION: Duration = Duration::from_millis(200);
@@ -155,10 +158,12 @@ pub struct PleasantWindow {
     show_minimize: bool,
     show_maximize: bool,
     show_close: bool,
+    overlay_host: Entity<PleasantOverlayHost>,
     splash_layer: Option<AnyView>,
     overlays: Vec<AnyView>,
     bg_opacity: PleasantTransition<f32>,
     last_blur_enabled: Option<bool>,
+    last_is_dark: Option<bool>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -171,6 +176,9 @@ impl PleasantWindow {
     ) -> Self {
         let win_settings = current_window_settings(cx);
         let initial_opacity = compute_bg_opacity(&win_settings, window.is_window_active());
+        let overlay_host = cx.new(|cx| PleasantOverlayHost::new(window, cx));
+
+        apply_window_blur(window, win_settings.enable_blur);
 
         let mut subscriptions = Vec::new();
 
@@ -203,12 +211,18 @@ impl PleasantWindow {
             show_minimize: options.show_minimize,
             show_maximize: options.show_maximize,
             show_close: options.show_close,
+            overlay_host,
             splash_layer: None,
             overlays: Vec::new(),
             bg_opacity: PleasantTransition::new(initial_opacity, BACKGROUND_OPACITY_DURATION),
-            last_blur_enabled: Some(win_settings.enable_blur),
+            last_blur_enabled: None,
+            last_is_dark: None,
             _subscriptions: subscriptions,
         }
+    }
+
+    pub fn overlay_host(&self) -> &Entity<PleasantOverlayHost> {
+        &self.overlay_host
     }
 
     pub fn set_icon<E: IntoElement>(
@@ -266,17 +280,23 @@ impl PleasantWindow {
 
 impl Render for PleasantWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.global::<AppTheme>().clone();
         let win_settings = current_window_settings(cx);
+
+        #[cfg(target_os = "windows")]
+        if self.last_is_dark != Some(theme.is_dark) {
+            self.last_is_dark = Some(theme.is_dark);
+            apply_windows_dark_mode(window, theme.is_dark);
+        }
 
         if self.last_blur_enabled != Some(win_settings.enable_blur) {
             self.last_blur_enabled = Some(win_settings.enable_blur);
-            window.set_background_appearance(background_appearance(win_settings.enable_blur));
+            apply_window_blur(window, win_settings.enable_blur);
         }
 
         let target_opacity = compute_bg_opacity(&win_settings, window.is_window_active());
         let bg_opacity = self.bg_opacity.evaluate(target_opacity, window);
 
-        let theme = cx.global::<AppTheme>().clone();
         let show_title_bar = win_settings.enable_custom_title_bar && !window.is_fullscreen();
 
         let title_bar = show_title_bar.then(|| {
@@ -318,7 +338,7 @@ impl Render for PleasantWindow {
             .id("pleasant-window-root")
             .relative()
             .size_full()
-            .text_size(px(14.0))
+            .text_size(spx(14.0))
             .text_color(theme.colors.text_color_1())
             .child(
                 div()
@@ -350,6 +370,7 @@ impl Render for PleasantWindow {
                             .child(self.content.clone()),
                     )
             })
+            .child(self.overlay_host.clone())
             .when(has_splash_or_overlays, |this| {
                 this.child(
                     div()
@@ -414,17 +435,84 @@ fn current_window_settings(cx: &App) -> WindowSettings {
 }
 
 fn compute_bg_opacity(settings: &WindowSettings, is_active: bool) -> f32 {
-    if !settings.enable_blur || !is_active {
-        1.0
-    } else {
+    if !settings.enable_blur {
+        return 1.0;
+    }
+
+    if cfg!(target_os = "windows") || is_active {
         settings.opacity_level.clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
+}
+
+fn apply_window_blur(window: &mut Window, enable_blur: bool) {
+    window.set_background_appearance(background_appearance(enable_blur));
+
+    #[cfg(target_os = "windows")]
+    if enable_blur {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::Graphics::Dwm::{
+            DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+        };
+
+        let Ok(handle) = HasWindowHandle::window_handle(window) else {
+            return;
+        };
+        let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+            return;
+        };
+        let hwnd = HWND(win32.hwnd.get() as *mut _);
+
+        unsafe {
+            let backdrop = DWMSBT_TRANSIENTWINDOW;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_SYSTEMBACKDROP_TYPE,
+                &backdrop as *const _ as *const _,
+                std::mem::size_of_val(&backdrop) as u32,
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn apply_windows_dark_mode(window: &Window, is_dark: bool) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::{HWND};
+    use windows::core::BOOL;
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+        return;
+    };
+    let hwnd = HWND(win32.hwnd.get() as *mut _);
+
+    unsafe {
+        apply_windows_menu_theme(is_dark);
+
+        let dark = BOOL::from(is_dark);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &dark as *const _ as *const _,
+            std::mem::size_of_val(&dark) as u32,
+        );
     }
 }
 
 fn background_appearance(enable_blur: bool) -> WindowBackgroundAppearance {
-    if enable_blur {
-        WindowBackgroundAppearance::Blurred
+    if !enable_blur {
+        return WindowBackgroundAppearance::Opaque;
+    }
+
+    if cfg!(target_os = "windows") {
+        WindowBackgroundAppearance::MicaBackdrop
     } else {
-        WindowBackgroundAppearance::Opaque
+        WindowBackgroundAppearance::Blurred
     }
 }

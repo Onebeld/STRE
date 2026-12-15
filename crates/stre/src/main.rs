@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+extern crate core;
 
 mod pages;
 mod routing;
@@ -10,12 +11,14 @@ pub mod check;
 pub mod logging;
 pub mod helpers;
 pub mod models;
+pub mod modals;
 
 use std::{env, io};
 use std::io::{Error, ErrorKind};
 use std::path::PathBuf;
-use gpui_kit::*;
-use gpui_kit::base::Root;
+use gpui::*;
+use gpui_base::{init, Root};
+use gpui_platform::application;
 use pleasant_gpui::controls::chrome::{open_pleasant_window, PleasantWindowOptions};
 use pleasant_gpui::controls::chrome::title_bar::TitleBarType;
 use pleasant_gpui::storage::{ConfigStorage, JsonFileStorage};

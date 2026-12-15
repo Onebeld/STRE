@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::sync::OnceLock;
-use gpui_kit::*;
+use gpui::*;
 use rust_i18n::t;
 use sys_locale::get_locale;
 use pleasant_gpui::storage::{ConfigStorage, JsonFileStorage};

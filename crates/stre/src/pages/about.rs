@@ -1,10 +1,11 @@
-use gpui_kit::*;
-use gpui_kit::base::StyledExt;
+use gpui::*;
+use gpui_base::StyledExt;
 use rust_i18n::t;
 use pleasant_gpui::constants::CONTROL_CORNER_RADIUS;
 use pleasant_gpui::controls::button::PleasantButton;
 use pleasant_gpui::controls::options_display_item::OptionsDisplayItem;
 use pleasant_gpui::controls::scroll_viewer::PleasantScrollViewer;
+use pleasant_gpui::controls::selectable_text::PleasantSelectableText;
 use pleasant_gpui::controls::tool_tip::TooltipExt;
 use pleasant_gpui::theme::AppTheme;
 use crate::helpers::into_view::IntoView;
@@ -23,21 +24,33 @@ pub struct AboutPage {
 impl EventEmitter<AboutEvent> for AboutPage { }
 
 impl AboutPage {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(_window: &mut Window, _cx: &mut Context<Self>) -> Self {
         Self {
             version: env!("CARGO_PKG_VERSION"),
             dependencies: vec![
                 Dependency {
-                    name: "pleasant-gpui".into(),
+                    id: 0,
+                    name: AppIcons::PLEASANT_GPUI_TITLE_ICON.into(),
                     version: Some(env!("DEP_VER_PLEASANT_GPUI").into()),
                     author: Some("Onebeld".into()),
-                    icon: Some(AppIcons::PLEASANT_GPUI_ICON)
+                    icon: Some(AppIcons::PLEASANT_GPUI_ICON),
+                    link: None
                 },
                 Dependency {
-                    name: "gpui-kit".into(),
-                    version: Some(env!("DEP_VER_GPUI_KIT").into()),
-                    author: Some("Zed Industries / Community".into()),
-                    icon: None
+                    id: 1,
+                    name: AppIcons::GPUI_LOGO_ICON.into(),
+                    version: Some(env!("DEP_VER_GPUI").into()),
+                    author: Some("Zed Industries".into()),
+                    icon: None,
+                    link: Some("https://gpui.rs/")
+                },
+                Dependency {
+                    id: 2,
+                    name: "GPUI Base".into(),
+                    version: Some(env!("DEP_VER_GPUI_BASE").into()),
+                    author: Some("Longbridge".into()),
+                    icon: Some(AppIcons::GPUI_BASE_LOGO_ICON),
+                    link: Some("https://gpui-kit.com/")
                 },
             ]
         }
@@ -67,10 +80,10 @@ impl Render for AboutPage {
                         .on_click(cx.listener(|_, _, _, cx| {
                             cx.emit(AboutEvent::GoBack);
                         }))
-                        .with_tooltip("go_back_tooltip", t!("common.back"))
+                        .with_tooltip("go_back_tooltip", t!("common.back"), false)
                     )
                     .child(AppIcons::INFORMATION_ICON
-                        .into_icon()
+                        .view()
                         .size(px(24.0)))
                     .child(t!("about.title"))
                     .font_semibold()
@@ -174,7 +187,7 @@ impl Render for AboutPage {
                                                     .font_semibold()
                                                     .text_size(px(16.0))
                                                     .child(
-                                                        AppIcons::INFORMATION_ICON.into_icon()
+                                                        AppIcons::INFORMATION_ICON.view()
                                                             .size(px(20.0))
                                                     )
                                                     .child(t!("about.description.title"))
@@ -184,7 +197,15 @@ impl Render for AboutPage {
                                                     .bg(theme.colors.background_color_4())
                                                     .corner_radii(Corners::all(CONTROL_CORNER_RADIUS))
                                                     .p(px(12.0))
-                                                    .child(t!("about.description.content"))
+                                                    .child(
+                                                        PleasantSelectableText::new(
+                                                            "about-desc",
+                                                            t!("about.description.content"),
+                                                        )
+                                                            .copy_label(t!("system.commands.copy"))
+                                                            .line_height(relative(1.4))
+                                                            .w_full()
+                                                    )
                                             )
                                     )
                                     .child(

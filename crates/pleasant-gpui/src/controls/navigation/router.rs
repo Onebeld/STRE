@@ -1,6 +1,6 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use gpui_kit::*;
+use gpui::*;
 
 const DEFAULT_TRANSITION_DURATION: Duration = Duration::from_millis(280);
 
@@ -118,7 +118,7 @@ pub struct PleasantRouter<R: Clone + PartialEq + 'static> {
     builder: RouteBuilder<R>,
     transition: PageTransition,
     transition_duration: Duration,
-    transition_id: usize,
+    transition_started_at: Option<Instant>,
     direction: SlideDirection,
 }
 
@@ -144,7 +144,7 @@ impl<R: Clone + PartialEq + 'static> PleasantRouter<R> {
             builder: Box::new(builder),
             transition: PageTransition::Slide,
             transition_duration: DEFAULT_TRANSITION_DURATION,
-            transition_id: 0,
+            transition_started_at: None,
             direction: SlideDirection::Forward,
         }
     }
@@ -246,91 +246,93 @@ impl<R: Clone + PartialEq + 'static> PleasantRouter<R> {
 
         if self.transition == PageTransition::None || self.transition_duration.is_zero() {
             self.previous_view = None;
-            cx.notify();
-            return;
+            self.transition_started_at = None;
+        } else {
+            self.previous_view = Some(old_view);
+            self.transition_started_at = Some(Instant::now());
         }
-
-        self.previous_view = Some(old_view);
-        self.transition_id = self.transition_id.wrapping_add(1);
-        let current_transition = self.transition_id;
-        let duration = self.transition_duration;
-
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(duration).await;
-            let _ = this.update(cx, |router, cx| {
-                if router.transition_id == current_transition {
-                    router.previous_view = None;
-                    cx.notify();
-                }
-            });
-        })
-            .detach();
 
         cx.notify();
     }
 }
 
 impl<R: Clone + PartialEq + 'static> Render for PleasantRouter<R> {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let direction = self.direction;
-        let transition = self.transition;
-        let duration = self.transition_duration;
-        let transition_id = self.transition_id;
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let delta = if let Some(started_at) = self.transition_started_at {
+            let raw = (started_at.elapsed().as_secs_f32()
+                / self.transition_duration.as_secs_f32().max(1e-4))
+                .clamp(0.0, 1.0);
+
+            if raw >= 1.0 {
+                self.previous_view = None;
+                self.transition_started_at = None;
+                None
+            } else {
+                window.request_animation_frame();
+                Some(1.0 - (1.0 - raw).powi(5))
+            }
+        } else {
+            None
+        };
 
         let mut container = div().relative().size_full().overflow_hidden();
 
-        if let Some(prev_view) = &self.previous_view {
-            let exiting = div()
-                .absolute()
-                .inset_0()
-                .size_full()
-                .child(prev_view.clone())
-                .with_animation(
-                    ("pleasant-page-exit", transition_id),
-                    Animation::new(duration).with_easing(ease_out_quint()),
-                    move |el, delta| match transition {
-                        PageTransition::Slide => {
-                            let offset = match direction {
-                                SlideDirection::Forward => relative(-delta),
-                                SlideDirection::Backward => relative(delta),
-                            };
-                            el.left(offset).opacity(1.0 - delta * 0.6)
-                        }
-                        PageTransition::Fade => el.opacity(1.0 - delta),
-                        PageTransition::None => el,
-                    },
-                );
+        if let (Some(prev_view), Some(delta)) = (&self.previous_view, delta) {
+            let exiting = match self.transition {
+                PageTransition::Slide => {
+                    let offset = match self.direction {
+                        SlideDirection::Forward => relative(-delta),
+                        SlideDirection::Backward => relative(delta),
+                    };
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .left(offset)
+                        .opacity(1.0 - delta * 0.6)
+                        .child(prev_view.clone())
+                }
+                PageTransition::Fade => div()
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .opacity(1.0 - delta)
+                    .child(prev_view.clone()),
+                PageTransition::None => div()
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .child(prev_view.clone()),
+            };
 
             container = container.child(exiting);
         }
 
-        let entering = if self.previous_view.is_some() {
-            div()
+        let entering = match (self.transition, delta) {
+            (PageTransition::Slide, Some(delta)) => {
+                let offset = match self.direction {
+                    SlideDirection::Forward => relative(1.0 - delta),
+                    SlideDirection::Backward => relative(-0.3 * (1.0 - delta)),
+                };
+                div()
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .left(offset)
+                    .opacity(0.4 + 0.6 * delta)
+                    .child(self.active_view.clone())
+            }
+            (PageTransition::Fade, Some(delta)) => div()
                 .absolute()
                 .inset_0()
                 .size_full()
-                .child(self.active_view.clone())
-                .with_animation(
-                    ("pleasant-page-enter", transition_id),
-                    Animation::new(duration).with_easing(ease_out_quint()),
-                    move |el, delta| match transition {
-                        PageTransition::Slide => {
-                            let offset = match direction {
-                                SlideDirection::Forward => relative(1.0 - delta),
-                                SlideDirection::Backward => relative(-0.3 * (1.0 - delta)),
-                            };
-                            el.left(offset).opacity(0.4 + 0.6 * delta)
-                        }
-                        PageTransition::Fade => el.opacity(delta),
-                        PageTransition::None => el,
-                    },
-                )
-                .into_any_element()
-        } else {
-            div()
+                .opacity(delta)
+                .child(self.active_view.clone()),
+            _ => div()
+                .absolute()
+                .inset_0()
                 .size_full()
-                .child(self.active_view.clone())
-                .into_any_element()
+                .child(self.active_view.clone()),
         };
 
         container.child(entering)
