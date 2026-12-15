@@ -1,10 +1,12 @@
-use crate::controls::scroll_bar::PleasantScrollBar;
-use crate::effects::scroll_physics::{PleasantScrollPhysics, PleasantScrollPhysicsConfig};
+use crate::controls::scroll_bar::{horizontal_scrollbar_overlay, vertical_scrollbar_overlay};
+use crate::effects::scroll_physics::{
+    attach_drag_handlers, register_drag_listeners, step_scroll_physics, HasScrollPhysics,
+    PleasantScrollPhysics, PleasantScrollPhysicsConfig,
+};
 use crate::utils::elements::ElementIdExt;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::{impl_parent_element, impl_styled};
-use crate::utils::rem_scale::spx;
 
 const DEFAULT_SCROLL_STEP: f32 = 15.0;
 const SCROLL_EPSILON: f32 = 2.0;
@@ -38,6 +40,16 @@ struct ScrollViewerState {
     handle: ScrollHandle,
     physics: PleasantScrollPhysics,
     last_metrics: Option<ScrollMetrics>,
+}
+
+impl HasScrollPhysics for ScrollViewerState {
+    fn physics(&self) -> &PleasantScrollPhysics {
+        &self.physics
+    }
+
+    fn physics_mut(&mut self) -> &mut PleasantScrollPhysics {
+        &mut self.physics
+    }
 }
 
 #[derive(IntoElement)]
@@ -136,12 +148,7 @@ impl RenderOnce for PleasantScrollViewer {
             scroll_step: self.scroll_step as f64,
         };
 
-        if state.read(cx).physics.needs_step(&handle, physics_cfg) {
-            let needs_next = state.update(cx, |s, _| s.physics.step(&handle, physics_cfg));
-            if needs_next {
-                window.request_animation_frame();
-            }
-        }
+        step_scroll_physics(&state, &handle, physics_cfg, window, cx);
 
         let wheel_state = state.clone();
         let wheel_handle = handle.clone();
@@ -150,7 +157,7 @@ impl RenderOnce for PleasantScrollViewer {
             .when(!can_scroll_x, |this| this.w_full())
             .when(can_scroll_x, |this| this.min_w_full())
             .min_h_full()
-            .on_scroll(move |event, window, cx| {
+            .on_scroll(move |event, _window, cx| {
                 let (changed, animating) = wheel_state.update(cx, |s, cx| {
                     let changed = s
                         .physics
@@ -167,23 +174,7 @@ impl RenderOnce for PleasantScrollViewer {
                 }
             })
             .when(self.drag_scroll_enabled, |this| {
-                let down_state = state.clone();
-                let down_handle = handle.clone();
-                let up_state = state.clone();
-
-                this.on_mouse_down(MouseButton::Left, move |event, _window, cx| {
-                    down_state.update(cx, |s, cx| {
-                        s.physics.begin_drag(event.position, &down_handle);
-                        cx.notify();
-                    });
-                })
-                    .on_mouse_up(MouseButton::Left, move |_event, _window, cx| {
-                        up_state.update(cx, |s, cx| {
-                            if s.physics.end_drag(physics_cfg.inertia_enabled) {
-                                cx.notify();
-                            }
-                        });
-                    })
+                attach_drag_handlers(this, &state, &handle, physics_cfg.inertia_enabled)
             })
             .children(self.children);
 
@@ -225,42 +216,9 @@ impl RenderOnce for PleasantScrollViewer {
                     });
                 }
 
-                if !drag_enabled || !drag_state.read(cx).physics.is_pointer_down() {
-                    return;
+                if drag_enabled {
+                    register_drag_listeners(&drag_state, &drag_handle, physics_cfg, window, cx);
                 }
-
-                let move_state = drag_state.clone();
-                let move_handle = drag_handle.clone();
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _window, cx| {
-                    if phase != DispatchPhase::Bubble {
-                        return;
-                    }
-                    if event.pressed_button != Some(MouseButton::Left) {
-                        move_state.update(cx, |s, cx| {
-                            if s.physics.cancel() {
-                                cx.notify();
-                            }
-                        });
-                        return;
-                    }
-                    move_state.update(cx, |s, cx| {
-                        if s.physics.update_drag(event.position, &move_handle, physics_cfg) {
-                            cx.notify();
-                        }
-                    });
-                });
-
-                let up_state = drag_state.clone();
-                window.on_mouse_event(move |_event: &MouseUpEvent, phase, _window, cx| {
-                    if phase != DispatchPhase::Bubble {
-                        return;
-                    }
-                    up_state.update(cx, |s, cx| {
-                        if s.physics.end_drag(physics_cfg.inertia_enabled) {
-                            cx.notify();
-                        }
-                    });
-                });
             },
         )
             .absolute()
@@ -283,40 +241,24 @@ impl RenderOnce for PleasantScrollViewer {
             .child(content)
             .child(post_layout_observer)
             .when(show_vertical, |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .right_0()
-                        .when(show_horizontal, |d| d.bottom(spx(12.0)))
-                        .when(!show_horizontal, |d| d.bottom_0())
-                        .child(
-                            PleasantScrollBar::vertical(
-                                self.id.with_suffix("v-bar"),
-                                handle.clone(),
-                            )
-                                .allow_auto_hide(self.allow_auto_hide)
-                                .line_step(px(self.scroll_step)),
-                        ),
-                )
+                this.child(vertical_scrollbar_overlay(
+                    self.id.with_suffix("v-bar"),
+                    handle.clone(),
+                    show_horizontal,
+                    self.allow_auto_hide,
+                    Some(px(self.scroll_step)),
+                    false,
+                ))
             })
             .when(show_horizontal, |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .bottom_0()
-                        .when(show_vertical, |d| d.right(spx(12.0)))
-                        .when(!show_vertical, |d| d.right_0())
-                        .child(
-                            PleasantScrollBar::horizontal(
-                                self.id.with_suffix("h-bar"),
-                                handle.clone(),
-                            )
-                                .allow_auto_hide(self.allow_auto_hide)
-                                .line_step(px(self.scroll_step)),
-                        ),
-                )
+                this.child(horizontal_scrollbar_overlay(
+                    self.id.with_suffix("h-bar"),
+                    handle.clone(),
+                    show_vertical,
+                    self.allow_auto_hide,
+                    Some(px(self.scroll_step)),
+                    false,
+                ))
             });
 
         root.style().refine(&self.style);

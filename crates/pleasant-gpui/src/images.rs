@@ -9,10 +9,14 @@ use std::sync::{Arc, LazyLock, Mutex};
 use fast_image_resize::images::{Image as FirImage, ImageRef as FirImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use gpui::*;
-use image::{Frame, ImageReader, RgbaImage};
+use image::ImageReader;
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, PixmapRef, Transform};
-use smallvec::smallvec;
+use crate::impl_styled;
 use crate::utils::bounds::content_bounds;
+use crate::utils::media::{
+    drop_render_images, measure_aspect_box, render_image_from_raw, style_max_size_px,
+    unpremultiply_channel,
+};
 use crate::utils::rotation::{centered_bounds, quantize_angle, rotated_aabb_size};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -209,11 +213,7 @@ impl PleasantImageView {
     }
 }
 
-impl Styled for PleasantImageView {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_styled!(PleasantImageView);
 
 impl Element for PleasantImageView {
     type RequestLayoutState = Style;
@@ -246,24 +246,12 @@ impl Element for PleasantImageView {
             style.aspect_ratio = Some(nat_w / nat_h);
         }
 
-        let rem_size = window.rem_size();
-        let max_w_abs = match style.max_size.width {
-            Length::Definite(DefiniteLength::Absolute(len)) => {
-                Some(f32::from(len.to_pixels(rem_size)))
-            }
-            _ => None,
-        };
-        let max_h_abs = match style.max_size.height {
-            Length::Definite(DefiniteLength::Absolute(len)) => {
-                Some(f32::from(len.to_pixels(rem_size)))
-            }
-            _ => None,
-        };
+        let max_size = style_max_size_px(&style, window.rem_size());
 
         let layout_id = window.request_measured_layout(
             style.clone(),
             move |known, available, _window, _cx| {
-                measure_box(nat_w, nat_h, known, available, max_w_abs, max_h_abs)
+                measure_aspect_box(nat_w, nat_h, known, available, max_size, None)
             },
         );
 
@@ -383,7 +371,7 @@ pub fn evict_image(image: &PleasantImage, cx: &mut App) {
     {
         let mut cache = SCALED_CACHE.lock().expect("scaled image cache poisoned");
         cache.retain(|k, state| {
-            if &k.image == &key {
+            if k.image == key {
                 if let ScaleState::Ready(img) = state {
                     evicted.push(Arc::clone(img));
                 }
@@ -394,16 +382,16 @@ pub fn evict_image(image: &PleasantImage, cx: &mut App) {
         });
     }
 
-    if !evicted.is_empty() {
-        cx.spawn(async move |cx: &mut AsyncApp| {
-            let _ = cx.update(|cx| {
-                for img in evicted {
-                    cx.drop_image(img, None);
-                }
-            });
-        })
-            .detach();
-    }
+    drop_render_images(evicted, cx);
+}
+
+fn spawn_refresh_on_ready(task: Task<bool>, cx: &mut App) {
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        if task.await {
+            cx.update(|cx| cx.refresh_windows());
+        }
+    })
+        .detach();
 }
 
 fn paint_placeholder(
@@ -456,23 +444,18 @@ fn get_or_spawn_decode(image: &PleasantImage, cx: &mut App) -> Option<Arc<Decode
             }
         };
 
-        if inserted {
-            if let Some(dims) = dims {
-                DIMENSIONS_CACHE
-                    .lock()
-                    .expect("dimensions cache poisoned")
-                    .insert(key, dims);
-            }
+        if inserted
+            && let Some(dims) = dims
+        {
+            DIMENSIONS_CACHE
+                .lock()
+                .expect("dimensions cache poisoned")
+                .insert(key, dims);
         }
         inserted
     });
 
-    cx.spawn(async move |cx: &mut AsyncApp| {
-        if bg_task.await {
-            let _ = cx.update(|cx| cx.refresh_windows());
-        }
-    })
-        .detach();
+    spawn_refresh_on_ready(bg_task, cx);
 
     None
 }
@@ -529,12 +512,7 @@ fn get_or_spawn_resample(
             }
         });
 
-        cx.spawn(async move |cx: &mut AsyncApp| {
-            if bg_task.await {
-                let _ = cx.update(|cx| cx.refresh_windows());
-            }
-        })
-            .detach();
+        spawn_refresh_on_ready(bg_task, cx);
     }
 
     find_best_ready_fallback(image_key, width_px, height_px, angle_qdeg)
@@ -588,7 +566,7 @@ fn decode_to_bgra(data: &ImageSourceData) -> Option<DecodedBgra> {
     let (width, height) = rgba.dimensions();
     let mut bgra = rgba.into_raw();
 
-    for p in bgra.chunks_exact_mut(4) {
+    for p in bgra.as_chunks_mut::<4>().0 {
         p.swap(0, 2);
     }
 
@@ -629,8 +607,7 @@ fn resample_bgra_simd(
         rotate_bgra(bgra_bytes, width_px, height_px, angle_qdeg)?
     };
 
-    let rgba_image = RgbaImage::from_raw(out_w, out_h, out_bytes)?;
-    Some(Arc::new(RenderImage::new(smallvec![Frame::new(rgba_image)])))
+    render_image_from_raw(out_w, out_h, out_bytes)
 }
 
 fn choose_texture_size(
@@ -677,56 +654,6 @@ fn fit_contain(bounds: Bounds<Pixels>, src_w: f32, src_h: f32) -> Bounds<Pixels>
     )
 }
 
-fn measure_box(
-    nat_w: f32,
-    nat_h: f32,
-    known: Size<Option<Pixels>>,
-    available: Size<AvailableSpace>,
-    max_w_abs: Option<f32>,
-    max_h_abs: Option<f32>,
-) -> Size<Pixels> {
-    let aspect = if nat_h > 0.0 { nat_w / nat_h } else { 1.0 };
-
-    match (known.width, known.height) {
-        (Some(w), Some(h)) => size(w, h),
-        (Some(w), None) => size(w, px(f32::from(w) / aspect)),
-        (None, Some(h)) => size(px(f32::from(h) * aspect), h),
-        (None, None) => {
-            let avail_w = match available.width {
-                AvailableSpace::Definite(w) => Some(f32::from(w)),
-                _ => None,
-            };
-            let avail_h = match available.height {
-                AvailableSpace::Definite(h) => Some(f32::from(h)),
-                _ => None,
-            };
-
-            let limit_w = match (avail_w, max_w_abs) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
-            let limit_h = match (avail_h, max_h_abs) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
-
-            let mut scale = 1.0_f32;
-            if let Some(lw) = limit_w {
-                if nat_w > lw {
-                    scale = scale.min((lw / nat_w).max(0.0));
-                }
-            }
-            if let Some(lh) = limit_h {
-                if nat_h > lh {
-                    scale = scale.min((lh / nat_h).max(0.0));
-                }
-            }
-
-            size(px(nat_w * scale), px(nat_h * scale))
-        }
-    }
-}
-
 fn rotate_bgra(
     mut bgra: Vec<u8>,
     w: u32,
@@ -734,9 +661,9 @@ fn rotate_bgra(
     angle_qdeg: u16,
 ) -> Option<(u32, u32, Vec<u8>)> {
     match angle_qdeg {
-        360 => return Some((h, w, rotate_bgra_90_cw(&bgra, w, h))),
+        360 => return Some((h, w, rotate_bgra_90(&bgra, w, h, true))),
         720 => return Some((w, h, rotate_bgra_180(&bgra, w, h))),
-        1080 => return Some((h, w, rotate_bgra_270_cw(&bgra, w, h))),
+        1080 => return Some((h, w, rotate_bgra_90(&bgra, w, h, false))),
         _ => {}
     }
 
@@ -764,7 +691,7 @@ fn rotate_bgra(
     Some((out_w, out_h, out))
 }
 
-fn rotate_bgra_90_cw(src: &[u8], w: u32, h: u32) -> Vec<u8> {
+fn rotate_bgra_90(src: &[u8], w: u32, h: u32, clockwise: bool) -> Vec<u8> {
     let mut dst = vec![0u8; src.len()];
     let dst_w = h as usize;
     let src_w = w as usize;
@@ -772,7 +699,11 @@ fn rotate_bgra_90_cw(src: &[u8], w: u32, h: u32) -> Vec<u8> {
     for y in 0..src_h {
         for x in 0..src_w {
             let si = (y * src_w + x) * 4;
-            let di = (x * dst_w + (src_h - 1 - y)) * 4;
+            let di = if clockwise {
+                (x * dst_w + (src_h - 1 - y)) * 4
+            } else {
+                ((src_w - 1 - x) * dst_w + y) * 4
+            };
             dst[di..di + 4].copy_from_slice(&src[si..si + 4]);
         }
     }
@@ -790,28 +721,11 @@ fn rotate_bgra_180(src: &[u8], w: u32, h: u32) -> Vec<u8> {
     dst
 }
 
-fn rotate_bgra_270_cw(src: &[u8], w: u32, h: u32) -> Vec<u8> {
-    let mut dst = vec![0u8; src.len()];
-    let dst_w = h as usize;
-    let src_w = w as usize;
-    let src_h = h as usize;
-    for y in 0..src_h {
-        for x in 0..src_w {
-            let si = (y * src_w + x) * 4;
-            let di = ((src_w - 1 - x) * dst_w + y) * 4;
-            dst[di..di + 4].copy_from_slice(&src[si..si + 4]);
-        }
-    }
-    dst
-}
-
 fn premultiply_bgra_in_place(data: &mut [u8]) {
-    for p in data.chunks_exact_mut(4) {
+    for p in data.as_chunks_mut::<4>().0 {
         let a = p[3] as u32;
         if a == 0 {
-            p[0] = 0;
-            p[1] = 0;
-            p[2] = 0;
+            *p = [0, 0, 0, 0];
         } else if a < 255 {
             p[0] = ((p[0] as u32 * a + 127) / 255) as u8;
             p[1] = ((p[1] as u32 * a + 127) / 255) as u8;
@@ -821,15 +735,15 @@ fn premultiply_bgra_in_place(data: &mut [u8]) {
 }
 
 fn unpremultiply_bgra_in_place(data: &mut [u8]) {
-    for p in data.chunks_exact_mut(4) {
+    for p in data.as_chunks_mut::<4>().0 {
         let a = p[3];
         if a == 0 {
-            p.fill(0);
+            *p = [0, 0, 0, 0];
         } else if a < 255 {
             let a32 = a as u32;
-            p[0] = ((p[0] as u32 * 255 + a32 / 2) / a32).min(255) as u8;
-            p[1] = ((p[1] as u32 * 255 + a32 / 2) / a32).min(255) as u8;
-            p[2] = ((p[2] as u32 * 255 + a32 / 2) / a32).min(255) as u8;
+            p[0] = unpremultiply_channel(p[0], a32);
+            p[1] = unpremultiply_channel(p[1], a32);
+            p[2] = unpremultiply_channel(p[2], a32);
         }
     }
 }

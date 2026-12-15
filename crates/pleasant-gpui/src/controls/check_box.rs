@@ -1,8 +1,7 @@
 use std::rc::Rc;
-use std::time::Duration;
 use gpui::*;
 use gpui::prelude::FluentBuilder;
-use crate::constants::CONTROL_CORNER_RADIUS;
+use crate::constants::{CONTROL_CORNER_RADIUS, NORMAL_TRANSITION};
 use crate::icons::PleasantIcon;
 use crate::{impl_corner_radius, impl_disableable, impl_styled};
 use crate::system_accent::SystemAccent;
@@ -14,7 +13,6 @@ use crate::utils::rem_scale::spx;
 use crate::utils::style::PleasantStyledExt;
 use crate::utils::transition::{use_transition, Lerp};
 
-const TRANSITION_DURATION: Duration = Duration::from_millis(100);
 const CHECK_GLYPH_SIZE: f32 = 16.0;
 const INDET_GLYPH_W: f32 = 10.0;
 const INDET_GLYPH_H: f32 = 2.0;
@@ -117,11 +115,6 @@ impl PleasantCheckBox {
         self
     }
 
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
     pub fn label(self, label: impl Into<SharedString>) -> Self {
         self.content(label.into())
     }
@@ -174,7 +167,7 @@ impl RenderOnce for PleasantCheckBox {
         let visual = use_transition(
             self.id.with_suffix("visual"),
             target,
-            TRANSITION_DURATION,
+            NORMAL_TRANSITION,
             window,
             cx,
         );

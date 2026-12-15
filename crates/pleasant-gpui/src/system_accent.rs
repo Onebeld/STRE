@@ -1,5 +1,6 @@
 use gpui::{rgb, App, Global, Rgba, Hsla};
 use crate::theme::AppTheme;
+use crate::utils::color::contrast_rgba;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SystemAccent {
@@ -28,13 +29,7 @@ impl SystemAccent {
         let light_3_hex = AppTheme::lighten_rgb(hex, 0.36);
         let hover_hex = AppTheme::darken_rgb(hex, 0.12);
 
-        let contrast = |c: u32| {
-            if AppTheme::is_light_color(c) {
-                rgb(0x111827)
-            } else {
-                rgb(0xffffff)
-            }
-        };
+        let contrast = |c: u32| contrast_rgba(rgb(c));
 
         Self {
             raw: hex,

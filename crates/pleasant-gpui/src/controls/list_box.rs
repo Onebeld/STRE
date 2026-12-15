@@ -1,17 +1,28 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use crate::constants::DISABLED_OPACITY;
 use crate::controls::list_item::{ListItemPreset, PleasantListItem};
-use crate::controls::scroll_bar::{PleasantScrollBar, ScrollableHandle, VirtualScrollHandle};
-use crate::effects::scroll_physics::{PleasantScrollPhysics, PleasantScrollPhysicsConfig};
+use crate::controls::scroll_bar::{
+    vertical_scrollbar_overlay, ScrollableHandle, VirtualScrollHandle,
+};
+use crate::effects::scroll_physics::{
+    attach_drag_handlers, register_drag_listeners, step_scroll_physics, HasScrollPhysics,
+    PleasantScrollPhysics, PleasantScrollPhysicsConfig,
+};
 use crate::theme::AppTheme;
+use crate::utils::callbacks::ElementRenderer;
 use crate::utils::elements::ElementIdExt;
+use crate::utils::layout::center;
+use crate::utils::rem_scale::{spx, RemScale};
+use crate::utils::transition::PleasantEasing;
+use crate::{impl_disableable, impl_styled};
 use gpui_base::{Disableable, StyledExt};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use crate::utils::rem_scale::{spx, RemScale};
 
 const DEFAULT_ITEM_HEIGHT: f32 = 40.0;
 const DEFAULT_SCROLL_STEP: f64 = 20.0;
@@ -27,7 +38,7 @@ const ENTRANCE_START_SCALE: f32 = 0.96;
 
 const REPOSITION_DURATION: Duration = Duration::from_millis(240);
 
-pub type ItemRenderer = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
+pub type ItemRenderer = ElementRenderer;
 pub type IndexedItemRenderer = Rc<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>;
 type ChangeHandler = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 type ItemClickHandler = Box<dyn Fn(usize, &mut Window, &mut App) + 'static>;
@@ -40,12 +51,6 @@ fn hash_key<K: Hash>(tag: u8, key: &K) -> RowKey {
     tag.hash(&mut hasher);
     key.hash(&mut hasher);
     RowKey(hasher.finish())
-}
-
-#[inline]
-fn ease_out_cubic(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    1.0 - (1.0 - t).powi(3)
 }
 
 enum RowEntry {
@@ -195,7 +200,7 @@ impl RepositionAnim {
             return None;
         }
         let t = elapsed.as_secs_f32() / REPOSITION_DURATION.as_secs_f32();
-        Some(self.start_offset_y * (1.0 - ease_out_cubic(t)))
+        Some(self.start_offset_y * (1.0 - PleasantEasing::EaseOutCubic.apply(t)))
     }
 }
 
@@ -215,6 +220,13 @@ impl LayoutMetrics {
     }
 }
 
+struct SyncAnimConfig {
+    item_height: f32,
+    visible: Range<usize>,
+    entrance: bool,
+    reposition: bool,
+}
+
 #[derive(Default)]
 struct ListBoxState {
     handle: VirtualScrollHandle,
@@ -227,17 +239,18 @@ struct ListBoxState {
     reposition_anims: HashMap<RowKey, RepositionAnim>,
 }
 
+impl HasScrollPhysics for ListBoxState {
+    fn physics(&self) -> &PleasantScrollPhysics {
+        &self.physics
+    }
+
+    fn physics_mut(&mut self) -> &mut PleasantScrollPhysics {
+        &mut self.physics
+    }
+}
+
 impl ListBoxState {
-    fn sync_animations(
-        &mut self,
-        source: &ItemSource,
-        item_height: f32,
-        first_visible: usize,
-        end_visible: usize,
-        entrance_enabled: bool,
-        reposition_enabled: bool,
-        now: Instant,
-    ) {
+    fn sync_animations(&mut self, source: &ItemSource, cfg: SyncAnimConfig, now: Instant) {
         let fingerprint = source.structure_fingerprint();
         if self.last_fingerprint == Some(fingerprint) {
             return;
@@ -255,13 +268,13 @@ impl ListBoxState {
             new_positions.insert(key, row_idx);
 
             if let Some(&old_row) = self.last_row_positions.get(&key) {
-                if reposition_enabled && old_row != row_idx {
+                if cfg.reposition && old_row != row_idx {
                     let existing_offset = self
                         .reposition_anims
                         .get(&key)
                         .and_then(|anim| anim.current_offset(now))
                         .unwrap_or(0.0);
-                    let delta_y = (old_row as f32 - row_idx as f32) * item_height;
+                    let delta_y = (old_row as f32 - row_idx as f32) * cfg.item_height;
                     let total_offset = existing_offset + delta_y;
                     if total_offset.abs() > 0.5 {
                         self.reposition_anims.insert(
@@ -273,7 +286,7 @@ impl ListBoxState {
                         );
                     }
                 }
-            } else if entrance_enabled && row_idx >= first_visible && row_idx < end_visible {
+            } else if cfg.entrance && cfg.visible.contains(&row_idx) {
                 let delay = ENTRANCE_STAGGER
                     .saturating_mul(visible_new_order as u32)
                     .min(ENTRANCE_MAX_STAGGER);
@@ -316,7 +329,7 @@ impl ListBoxState {
                     self.entrance_anims.remove(&key);
                 } else {
                     let t = anim_elapsed.as_secs_f32() / ENTRANCE_DURATION.as_secs_f32();
-                    let eased = ease_out_cubic(t);
+                    let eased = PleasantEasing::EaseOutCubic.apply(t);
                     opacity = eased;
                     scale = ENTRANCE_START_SCALE + (1.0 - ENTRANCE_START_SCALE) * eased;
                     offset_y += ENTRANCE_OFFSET_Y * (1.0 - eased);
@@ -690,18 +703,8 @@ impl PleasantListBox {
     }
 }
 
-impl Disableable for PleasantListBox {
-    fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-}
-
-impl Styled for PleasantListBox {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_disableable!(PleasantListBox);
+impl_styled!(PleasantListBox);
 
 impl RenderOnce for PleasantListBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -716,13 +719,10 @@ impl RenderOnce for PleasantListBox {
                 let (w, h) = handle.viewport_size_f64();
                 handle.update_metrics(size(px(w as f32), px(h as f32)), 0, item_height_f64);
             }
-            let mut empty = div()
+            let mut empty = center()
                 .id(self.id)
                 .w_full()
                 .py(spx(15.0))
-                .flex()
-                .items_center()
-                .justify_center()
                 .text_size(spx(13.0))
                 .text_color(text_secondary)
                 .child(self.empty_text);
@@ -762,12 +762,7 @@ impl RenderOnce for PleasantListBox {
             scroll_step: self.scroll_step,
         };
 
-        if state.read(cx).physics.needs_step(&handle, physics_cfg) {
-            let needs_next = state.update(cx, |s, _| s.physics.step(&handle, physics_cfg));
-            if needs_next {
-                window.request_animation_frame();
-            }
-        }
+        step_scroll_physics(&state, &handle, physics_cfg, window, cx);
 
         let effective_selected = self.selected_index.or(internal_selected);
         let (_, vp_h) = handle.viewport_size_f64();
@@ -786,11 +781,12 @@ impl RenderOnce for PleasantListBox {
             state.update(cx, |s, _| {
                 s.sync_animations(
                     &self.items,
-                    item_height_f32,
-                    first_row,
-                    end_row,
-                    self.entrance_animation,
-                    self.reposition_animation,
+                    SyncAnimConfig {
+                        item_height: item_height_f32,
+                        visible: first_row..end_row,
+                        entrance: self.entrance_animation,
+                        reposition: self.reposition_animation,
+                    },
                     now,
                 );
             });
@@ -885,21 +881,13 @@ impl RenderOnce for PleasantListBox {
                         })
                         .into_any_element()
                 }
-                None => {
-                    let header_content = self.items.render_row(row_index, window, cx);
-                    div()
-                        .h(self.item_height)
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .px(spx(12.0))
-                        .text_size(spx(12.0))
-                        .font_semibold()
-                        .text_color(text_secondary)
-                        .when(is_covered_by_sticky, |this| this.opacity(0.0))
-                        .child(header_content)
-                        .into_any_element()
-                }
+                None => render_group_header(
+                    self.items.render_row(row_index, window, cx),
+                    self.item_height,
+                    text_secondary,
+                )
+                .when(is_covered_by_sticky, |this| this.opacity(0.0))
+                .into_any_element(),
             };
 
             let row_slot = div()
@@ -923,20 +911,12 @@ impl RenderOnce for PleasantListBox {
         let sticky_overlay = sticky_info.map(|(header_row, sticky_top)| {
             let header_content = self.items.render_row(header_row, window, cx);
             let bg = self.sticky_header_bg.unwrap_or(default_sticky_bg);
-            div()
+            render_group_header(header_content, self.item_height, text_secondary)
                 .absolute()
                 .top(spx(sticky_top))
                 .left_0()
                 .right_0()
-                .h(self.item_height)
                 .bg(bg)
-                .flex()
-                .items_center()
-                .px(spx(12.0))
-                .text_size(spx(12.0))
-                .font_semibold()
-                .text_color(text_secondary)
-                .child(header_content)
         });
 
         let prepaint_state = state.clone();
@@ -966,42 +946,9 @@ impl RenderOnce for PleasantListBox {
                 }
             },
             move |_bounds, _, window, cx| {
-                if !drag_enabled || !drag_state.read(cx).physics.is_pointer_down() {
-                    return;
+                if drag_enabled {
+                    register_drag_listeners(&drag_state, &drag_handle, physics_cfg, window, cx);
                 }
-
-                let move_state = drag_state.clone();
-                let move_handle = drag_handle.clone();
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _window, cx| {
-                    if phase != DispatchPhase::Bubble {
-                        return;
-                    }
-                    if event.pressed_button != Some(MouseButton::Left) {
-                        move_state.update(cx, |s, cx| {
-                            if s.physics.cancel() {
-                                cx.notify();
-                            }
-                        });
-                        return;
-                    }
-                    move_state.update(cx, |s, cx| {
-                        if s.physics.update_drag(event.position, &move_handle, physics_cfg) {
-                            cx.notify();
-                        }
-                    });
-                });
-
-                let up_state = drag_state.clone();
-                window.on_mouse_event(move |_event: &MouseUpEvent, phase, _window, cx| {
-                    if phase != DispatchPhase::Bubble {
-                        return;
-                    }
-                    up_state.update(cx, |s, cx| {
-                        if s.physics.end_drag(physics_cfg.inertia_enabled) {
-                            cx.notify();
-                        }
-                    });
-                });
             },
         )
             .absolute()
@@ -1014,7 +961,7 @@ impl RenderOnce for PleasantListBox {
             .id(self.id.clone())
             .relative()
             .overflow_hidden()
-            .when(self.disabled, |this| this.opacity(0.5))
+            .when(self.disabled, |this| this.opacity(DISABLED_OPACITY))
             .when(!self.disabled, |this| {
                 let wheel_state = state.clone();
                 let wheel_handle = handle.clone();
@@ -1033,47 +980,36 @@ impl RenderOnce for PleasantListBox {
                 })
             })
             .when(drag_enabled, |this| {
-                let down_state = state.clone();
-                let down_handle = handle.clone();
-                let up_state = state.clone();
-
-                this.on_mouse_down(MouseButton::Left, move |event, _window, cx| {
-                    down_state.update(cx, |s, cx| {
-                        s.physics.begin_drag(event.position, &down_handle);
-                        cx.notify();
-                    });
-                })
-                    .on_mouse_up(MouseButton::Left, move |_event, _window, cx| {
-                        up_state.update(cx, |s, cx| {
-                            if s.physics.end_drag(physics_cfg.inertia_enabled) {
-                                cx.notify();
-                            }
-                        });
-                    })
+                attach_drag_handlers(this, &state, &handle, physics_cfg.inertia_enabled)
             })
             .child(visible_rows)
             .when_some(sticky_overlay, |this, header| this.child(header))
             .child(post_layout_observer)
             .when(has_vertical, |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .right_0()
-                        .bottom_0()
-                        .child(
-                            PleasantScrollBar::vertical(
-                                self.id.with_suffix("v-bar"),
-                                handle.clone(),
-                            )
-                                .allow_auto_hide(self.allow_auto_hide)
-                                .line_step(px(self.scroll_step as f32))
-                                .disabled(self.disabled),
-                        ),
-                )
+                this.child(vertical_scrollbar_overlay(
+                    self.id.with_suffix("v-bar"),
+                    handle.clone(),
+                    false,
+                    self.allow_auto_hide,
+                    Some(px(self.scroll_step as f32)),
+                    self.disabled,
+                ))
             });
 
         root.style().refine(&self.style);
         root.into_any()
     }
+}
+
+fn render_group_header(content: AnyElement, item_height: Pixels, text_secondary: Hsla) -> Div {
+    div()
+        .h(item_height)
+        .w_full()
+        .flex()
+        .items_center()
+        .px(spx(12.0))
+        .text_size(spx(12.0))
+        .font_semibold()
+        .text_color(text_secondary)
+        .child(content)
 }

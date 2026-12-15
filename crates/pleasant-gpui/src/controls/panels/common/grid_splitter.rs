@@ -1,9 +1,10 @@
 use std::rc::Rc;
-use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::controls::panels::grid::{GridResizeCallback, GridSizes, GridState, TrackDragSnapshot};
+use crate::{impl_disableable, impl_styled};
+use crate::utils::elements::ElementIdExt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SplitterAxis {
@@ -135,11 +136,6 @@ impl GridSplitter {
         }
     }
 
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
     pub fn indicator_thickness(mut self, thickness: impl Into<AbsoluteLength>) -> Self {
         self.indicator_thickness = thickness.into();
         self
@@ -161,16 +157,16 @@ impl GridSplitter {
     }
 }
 
-impl Styled for GridSplitter {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_disableable!(GridSplitter);
+impl_styled!(GridSplitter);
 
 impl RenderOnce for GridSplitter {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state_id = ElementId::NamedChild(Arc::new(self.id.clone()), "splitter-state".into());
-        let drag_state = window.use_keyed_state(state_id, cx, |_, _| SplitterDragState::default());
+        let drag_state = window.use_keyed_state(
+            self.id.with_suffix("splitter-state"),
+            cx,
+            |_, _| SplitterDragState::default(),
+        );
 
         if self.disabled {
             let needs_reset = {
@@ -280,11 +276,11 @@ impl RenderOnce for GridSplitter {
                             false
                         }
                     });
-                    if was_dragging {
-                        if let Some(ref cb) = on_resize_end {
-                            let sizes = up_grid.read(cx).current_sizes();
-                            cb(&sizes, window, cx);
-                        }
+                    if was_dragging
+                        && let Some(ref cb) = on_resize_end
+                    {
+                        let sizes = up_grid.read(cx).current_sizes();
+                        cb(&sizes, window, cx);
                     }
                 });
             },

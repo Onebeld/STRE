@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use crate::{impl_parent_element, impl_styled};
 use crate::utils::transition::{use_bool_transition, DirectionalSpec, PleasantEasing};
 
 const DEFAULT_DURATION: Duration = Duration::from_millis(200);
@@ -64,17 +65,8 @@ impl SmoothCollapse {
     }
 }
 
-impl ParentElement for SmoothCollapse {
-    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
-        self.children.extend(elements);
-    }
-}
-
-impl Styled for SmoothCollapse {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_parent_element!(SmoothCollapse);
+impl_styled!(SmoothCollapse);
 
 impl RenderOnce for SmoothCollapse {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {

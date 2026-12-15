@@ -1,7 +1,7 @@
 #[macro_export]
 macro_rules! impl_styled {
-    ($ty:ty) => {
-        impl gpui::Styled for $ty {
+    ($ty:ident < $gen:ident : 'static >) => {
+        impl<$gen: 'static> gpui::Styled for $ty<$gen> {
             fn style(&mut self) -> &mut gpui::StyleRefinement {
                 &mut self.style
             }
@@ -14,10 +14,25 @@ macro_rules! impl_styled {
             }
         }
     };
+    ($ty:ty) => {
+        impl gpui::Styled for $ty {
+            fn style(&mut self) -> &mut gpui::StyleRefinement {
+                &mut self.style
+            }
+        }
+    };
 }
 
 #[macro_export]
 macro_rules! impl_disableable {
+    ($ty:ident < $($gen:ident $(: $bound:path)?),+ >) => {
+        impl<$($gen $(: $bound)?),+> gpui_base::Disableable for $ty<$($gen),+> {
+            fn disabled(mut self, disabled: bool) -> Self {
+                self.disabled = disabled;
+                self
+            }
+        }
+    };
     ($ty:ty) => {
         impl gpui_base::Disableable for $ty {
             fn disabled(mut self, disabled: bool) -> Self {
@@ -46,6 +61,14 @@ macro_rules! impl_on_click {
 
 #[macro_export]
 macro_rules! impl_corner_radius {
+    ($ty:ident < $gen:ident : 'static >) => {
+        impl<$gen: 'static> $ty<$gen> {
+            pub fn corner_radius(mut self, radius: gpui::Pixels) -> Self {
+                self.corner_radius = radius;
+                self
+            }
+        }
+    };
     ($ty:ty) => {
         impl $ty {
             pub fn corner_radius(mut self, radius: gpui::Pixels) -> Self {

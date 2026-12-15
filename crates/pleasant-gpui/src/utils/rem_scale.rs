@@ -12,6 +12,11 @@ pub fn px_to_spx(value: Pixels) -> Rems {
     spx(f32::from(value))
 }
 
+#[inline]
+pub fn window_rem_scale(window: &Window) -> f32 {
+    (f32::from(window.rem_size()) / BASE_REM_SIZE).max(0.01)
+}
+
 pub struct RemScale {
     scale: f32,
     child: AnyElement,

@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use gpui::*;
+use crate::utils::layout::overlay_fill;
 
 const DEFAULT_TRANSITION_DURATION: Duration = Duration::from_millis(280);
 
@@ -284,26 +285,12 @@ impl<R: Clone + PartialEq + 'static> Render for PleasantRouter<R> {
                         SlideDirection::Forward => relative(-delta),
                         SlideDirection::Backward => relative(delta),
                     };
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .size_full()
-                        .left(offset)
-                        .opacity(1.0 - delta * 0.6)
-                        .child(prev_view.clone())
+                    overlay_fill().left(offset).opacity(1.0 - delta * 0.6)
                 }
-                PageTransition::Fade => div()
-                    .absolute()
-                    .inset_0()
-                    .size_full()
-                    .opacity(1.0 - delta)
-                    .child(prev_view.clone()),
-                PageTransition::None => div()
-                    .absolute()
-                    .inset_0()
-                    .size_full()
-                    .child(prev_view.clone()),
-            };
+                PageTransition::Fade => overlay_fill().opacity(1.0 - delta),
+                PageTransition::None => overlay_fill(),
+            }
+            .child(prev_view.clone());
 
             container = container.child(exiting);
         }
@@ -314,26 +301,12 @@ impl<R: Clone + PartialEq + 'static> Render for PleasantRouter<R> {
                     SlideDirection::Forward => relative(1.0 - delta),
                     SlideDirection::Backward => relative(-0.3 * (1.0 - delta)),
                 };
-                div()
-                    .absolute()
-                    .inset_0()
-                    .size_full()
-                    .left(offset)
-                    .opacity(0.4 + 0.6 * delta)
-                    .child(self.active_view.clone())
+                overlay_fill().left(offset).opacity(0.4 + 0.6 * delta)
             }
-            (PageTransition::Fade, Some(delta)) => div()
-                .absolute()
-                .inset_0()
-                .size_full()
-                .opacity(delta)
-                .child(self.active_view.clone()),
-            _ => div()
-                .absolute()
-                .inset_0()
-                .size_full()
-                .child(self.active_view.clone()),
-        };
+            (PageTransition::Fade, Some(delta)) => overlay_fill().opacity(delta),
+            _ => overlay_fill(),
+        }
+        .child(self.active_view.clone());
 
         container.child(entering)
     }

@@ -7,19 +7,20 @@ use std::time::{Duration};
 use futures_channel::oneshot;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use crate::constants::CONTROL_CORNER_RADIUS;
+use crate::constants::{CONTROL_CORNER_RADIUS, FAST_TRANSITION};
 use crate::controls::overlay::{OverlayId, PleasantOverlayHost};
 use crate::effects::shadow::ShadowPreset;
+use crate::{impl_corner_radius, impl_styled};
 use crate::theme::AppTheme;
+use crate::utils::interactive::InteractiveExt;
+use crate::utils::layout::center;
 use crate::utils::rem_scale::{spx, RemScale, px_to_spx};
 use crate::utils::transition::{DirectionalSpec, PleasantEasing, PleasantTransition, TransitionSpec};
 
 const DEFAULT_OPEN_DURATION: Duration = Duration::from_millis(200);
-const DEFAULT_CLOSE_DURATION: Duration = Duration::from_millis(50);
 const DEFAULT_MIN_WIDTH: Pixels = px(300.0);
 const DEFAULT_MARGIN: Pixels = px(40.0);
 const DEFAULT_BOTTOM_PANEL_HEIGHT: Pixels = px(80.0);
-const ENTER_OFFSET_Y: f32 = 10.0;
 
 const BACKDROP_ALPHA: f32 = 0x3A as f32 / 255.0;
 
@@ -134,7 +135,7 @@ impl<T: 'static> ContentDialog<T> {
     pub fn new() -> Self {
         let transition = TransitionSpec::new(DEFAULT_OPEN_DURATION)
             .with_easing(PleasantEasing::EaseOutCubic)
-            .with_reverse((DEFAULT_CLOSE_DURATION, PleasantEasing::Linear));
+            .with_reverse((FAST_TRANSITION, PleasantEasing::Linear));
 
         Self {
             content: DialogContentSource::None,
@@ -221,11 +222,6 @@ impl<T: 'static> ContentDialog<T> {
 
     pub fn margin(mut self, margin: Pixels) -> Self {
         self.margin = margin;
-        self
-    }
-
-    pub fn corner_radius(mut self, radius: Pixels) -> Self {
-        self.corner_radius = radius;
         self
     }
 
@@ -382,11 +378,8 @@ impl<T: 'static> ContentDialog<T> {
     }
 }
 
-impl<T: 'static> Styled for ContentDialog<T> {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_styled!(ContentDialog<T: 'static>);
+impl_corner_radius!(ContentDialog<T: 'static>);
 
 pub struct ContentDialogView<T: 'static> {
     id: OverlayId,
@@ -433,12 +426,11 @@ impl<T: 'static> ContentDialogView<T> {
             return;
         }
 
-        if !ignore_cancel {
-            if let Some(ref can_close) = self.can_close {
-                if !can_close(result.as_ref(), window, cx) {
-                    return;
-                }
-            }
+        if !ignore_cancel
+            && let Some(ref can_close) = self.can_close
+            && !can_close(result.as_ref(), window, cx)
+        {
+            return;
         }
 
         self.closing = true;
@@ -542,8 +534,7 @@ impl<T: 'static> Render for ContentDialogView<T> {
             .border_color(theme.colors.control_border_color())
             .text_color(theme.colors.text_color_1())
             .shadow(self.shadow.into_box_shadows(progress))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .stop_click_propagation()
             .child(
                 div()
                     .flex_1()
@@ -573,7 +564,7 @@ impl<T: 'static> Render for ContentDialogView<T> {
         let host_for_esc = self.host.clone();
         let id = self.id;
 
-        div()
+        center()
             .id(("content-dialog-backdrop", self.id.0))
             .track_focus(&self.focus_handle)
             .key_context("ContentDialog")
@@ -582,9 +573,6 @@ impl<T: 'static> Render for ContentDialogView<T> {
             .size_full()
             .p(self.margin)
             .bg(backdrop_color)
-            .flex()
-            .items_center()
-            .justify_center()
             .when(!is_closing, |this| this.occlude().cursor_default())
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())

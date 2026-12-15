@@ -1,2 +1,3 @@
 pub mod menu;
-pub mod acrylic;
+#[cfg(target_os = "windows")]
+pub(crate) mod windows;

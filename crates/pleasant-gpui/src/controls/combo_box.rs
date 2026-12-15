@@ -1,10 +1,10 @@
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui::*;
 use gpui::prelude::FluentBuilder;
+use crate::constants::NORMAL_TRANSITION;
 use crate::controls::list_box::{ItemRenderer, PleasantListBox};
-use crate::controls::list_item::{ListItemPreset};
+use crate::controls::list_item::ListItemPreset;
 use crate::controls::popup::{PleasantPopup, use_anchor_bounds};
 use crate::controls::scroll_bar::{VirtualScrollAlign, VirtualScrollHandle};
 use crate::effects::ripple::{RippleConfig, RippleExt};
@@ -16,11 +16,10 @@ use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
 use crate::utils::items::{item_renderer, mapped_renderers, text_renderers};
 use crate::utils::layout::{center, h_stack};
-use crate::utils::rem_scale::spx;
+use crate::utils::rem_scale::{spx, window_rem_scale};
 use crate::utils::style::PleasantStyledExt;
 use crate::utils::transition::{use_transition, PleasantEasing};
 
-const HOVER_DURATION: Duration = Duration::from_millis(100);
 const ITEM_HEIGHT: f32 = 34.0;
 const DEFAULT_MAX_DROP_DOWN_WIDTH: Pixels = px(500.0);
 const MAX_MEASURE_ITEMS: usize = 64;
@@ -133,7 +132,7 @@ impl RenderOnce for PleasantComboBox {
         let text_primary: Hsla = theme.colors.text_color_1().into();
         let text_secondary: Hsla = theme.colors.text_color_2().into();
         let placeholder_color = text_secondary.opacity(0.65);
-        let error_border: Hsla = rgb(0xc42b1c).into();
+        let error_border: Hsla = theme.colors.critical_color().into();
 
         let state = window.use_keyed_state(self.id.with_suffix("state"), cx, |_, _| {
             ComboBoxState::default()
@@ -175,8 +174,7 @@ impl RenderOnce for PleasantComboBox {
                             max_w = max_w.max(f32::from(size.width));
                         }
 
-                        let rem_scale = f32::from(window.rem_size()) / 16.0;
-                        let measured = px(max_w + ITEM_HORIZONTAL_CHROME * rem_scale);
+                        let measured = px(max_w + ITEM_HORIZONTAL_CHROME * window_rem_scale(window));
 
                         measure_state.update(cx, |s, cx| {
                             if s.measured_content_width != Some(measured) {
@@ -200,7 +198,7 @@ impl RenderOnce for PleasantComboBox {
         let trigger_bg = use_transition(
             self.id.with_suffix("hover"),
             if is_hot { bg_hover } else { bg_normal },
-            (HOVER_DURATION, PleasantEasing::EaseInOut),
+            (NORMAL_TRANSITION, PleasantEasing::EaseInOut),
             window,
             cx,
         );
@@ -318,9 +316,8 @@ impl RenderOnce for PleasantComboBox {
                     let list_height = total_list_h.min(max_list_h);
                     let has_scrollbar = total_list_h > max_list_h + px(1.0);
 
-                    let rem_scale = f32::from(window.rem_size()) / 16.0;
                     let extra_sb = if has_scrollbar {
-                        px(SCROLLBAR_RESERVE * rem_scale)
+                        px(SCROLLBAR_RESERVE * window_rem_scale(window))
                     } else {
                         px(0.0)
                     };

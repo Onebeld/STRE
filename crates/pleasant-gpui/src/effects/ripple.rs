@@ -1,6 +1,7 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::time::{Duration, Instant};
 use gpui::*;
+use crate::utils::transition::PleasantEasing;
 
 const CIRCLE_SEGMENTS: usize = 48;
 const CORNER_STEPS: usize = 8;
@@ -61,15 +62,6 @@ struct RippleRadii {
 }
 
 impl RippleRadii {
-    fn uniform(r: f32) -> Self {
-        Self {
-            tl: r,
-            tr: r,
-            br: r,
-            bl: r,
-        }
-    }
-
     fn from_style(style: &StyleRefinement, rem_size: Pixels) -> Self {
         let to_f32 = |opt: Option<AbsoluteLength>| {
             opt.map(|len| f32::from(len.to_pixels(rem_size)))
@@ -262,7 +254,7 @@ where
 
                             let t_expand =
                                 (elapsed_expand.as_secs_f32() / expand_secs).clamp(0.0, 1.0);
-                            let eased_expand = 1.0 - (1.0 - t_expand).powi(3);
+                            let eased_expand = PleasantEasing::EaseOutCubic.apply(t_expand);
                             let radius = max_radius * eased_expand;
 
                             let fade_in = (t_expand / 0.18).clamp(0.0, 1.0);

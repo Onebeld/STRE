@@ -6,28 +6,25 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use gpui::private::anyhow;
 use gpui_base::Root;
 use crate::controls::chrome::title_bar::{PleasantTitleBar, TitleBarType};
 use crate::controls::overlay::PleasantOverlayHost;
-use crate::native::menu::apply_windows_menu_theme;
 use crate::settings::{PleasantSettingsManager, WindowSettings};
 use crate::theme::{AppTheme, ThemeId};
+use crate::utils::callbacks::ElementRenderer;
 use crate::utils::rem_scale::spx;
 use crate::utils::transition::PleasantTransition;
 
 const BACKGROUND_OPACITY_DURATION: Duration = Duration::from_millis(200);
 
-type ElementBuilder = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
-
 pub struct PleasantWindowOptions {
     pub bounds: Option<WindowBounds>,
     pub title: Option<SharedString>,
-    pub title_builder: Option<ElementBuilder>,
+    pub title_builder: Option<ElementRenderer>,
     pub subtitle: Option<SharedString>,
-    pub icon: Option<ElementBuilder>,
-    pub left_title_bar_content: Option<ElementBuilder>,
-    pub center_title_bar_content: Option<ElementBuilder>,
+    pub icon: Option<ElementRenderer>,
+    pub left_title_bar_content: Option<ElementRenderer>,
+    pub center_title_bar_content: Option<ElementRenderer>,
     pub title_bar_type: TitleBarType,
     pub extends_content_into_title_bar: bool,
     pub show_minimize: bool,
@@ -148,11 +145,11 @@ impl PleasantWindowOptions {
 pub struct PleasantWindow {
     content: AnyView,
     title: Option<SharedString>,
-    title_builder: Option<ElementBuilder>,
+    title_builder: Option<ElementRenderer>,
     subtitle: Option<SharedString>,
-    icon: Option<ElementBuilder>,
-    left_title_bar_content: Option<ElementBuilder>,
-    center_title_bar_content: Option<ElementBuilder>,
+    icon: Option<ElementRenderer>,
+    left_title_bar_content: Option<ElementRenderer>,
+    center_title_bar_content: Option<ElementRenderer>,
     title_bar_type: TitleBarType,
     extends_content_into_title_bar: bool,
     show_minimize: bool,
@@ -232,7 +229,7 @@ impl PleasantWindow {
     ) {
         self.icon = builder.map(|b| {
             Rc::new(move |window: &mut Window, cx: &mut App| b(window, cx).into_any_element())
-                as ElementBuilder
+                as ElementRenderer
         });
         cx.notify();
     }
@@ -286,7 +283,7 @@ impl Render for PleasantWindow {
         #[cfg(target_os = "windows")]
         if self.last_is_dark != Some(theme.is_dark) {
             self.last_is_dark = Some(theme.is_dark);
-            apply_windows_dark_mode(window, theme.is_dark);
+            crate::native::windows::apply_dark_mode(window, theme.is_dark);
         }
 
         if self.last_blur_enabled != Some(win_settings.enable_blur) {
@@ -391,7 +388,7 @@ pub fn open_pleasant_window<V: Render + 'static>(
     options: PleasantWindowOptions,
     cx: &mut App,
     build_content: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
-) -> Task<anyhow::Result<WindowHandle<Root>>> {
+) -> Task<gpui::Result<WindowHandle<Root>>> {
     let win_settings = current_window_settings(cx);
     let bar_height = options.title_bar_type.height();
 
@@ -451,57 +448,7 @@ fn apply_window_blur(window: &mut Window, enable_blur: bool) {
 
     #[cfg(target_os = "windows")]
     if enable_blur {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        use windows::Win32::Foundation::HWND;
-        use windows::Win32::Graphics::Dwm::{
-            DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
-        };
-
-        let Ok(handle) = HasWindowHandle::window_handle(window) else {
-            return;
-        };
-        let RawWindowHandle::Win32(win32) = handle.as_raw() else {
-            return;
-        };
-        let hwnd = HWND(win32.hwnd.get() as *mut _);
-
-        unsafe {
-            let backdrop = DWMSBT_TRANSIENTWINDOW;
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_SYSTEMBACKDROP_TYPE,
-                &backdrop as *const _ as *const _,
-                std::mem::size_of_val(&backdrop) as u32,
-            );
-        }
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn apply_windows_dark_mode(window: &Window, is_dark: bool) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use windows::Win32::Foundation::{HWND};
-    use windows::core::BOOL;
-    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
-
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
-        return;
-    };
-    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
-        return;
-    };
-    let hwnd = HWND(win32.hwnd.get() as *mut _);
-
-    unsafe {
-        apply_windows_menu_theme(is_dark);
-
-        let dark = BOOL::from(is_dark);
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE,
-            &dark as *const _ as *const _,
-            std::mem::size_of_val(&dark) as u32,
-        );
+        crate::native::windows::apply_backdrop(window);
     }
 }
 

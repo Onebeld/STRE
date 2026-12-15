@@ -10,13 +10,14 @@ use crate::controls::scroll_viewer::PleasantScrollViewer;
 use crate::controls::text_box::PleasantTextBox;
 use crate::icons::PleasantIcon;
 use crate::theme::AppTheme;
-use crate::utils::rem_scale::{spx};
+use crate::utils::callbacks::ElementRenderer;
+use crate::utils::rem_scale::spx;
 
 const MESSAGE_BOX_MARGIN: Pixels = px(50.0);
 const MESSAGE_BOX_MIN_WIDTH: Pixels = px(300.0);
 const MESSAGE_BOX_MIN_HEIGHT: Pixels = px(180.0);
 
-type ExtraContentBuilder = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
+type ResultMapper<T> = Rc<dyn Fn(MessageBoxButtonResult, &App) -> T>;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum MessageBoxStyle {
@@ -190,7 +191,7 @@ pub struct MessageBox {
     buttons: Vec<MessageBoxButton>,
     additional_text: Option<SharedString>,
     style: MessageBoxStyle,
-    extra_content: Option<ExtraContentBuilder>,
+    extra_content: Option<ElementRenderer>,
     close_on_escape: bool,
     initial_focus: Option<FocusHandle>,
     min_width: Pixels,
@@ -314,11 +315,8 @@ impl MessageBox {
         cx: &mut App,
         value_selector: impl Fn(&App) -> T + 'static,
     ) -> DialogResultFuture<MessageBoxResult<T>> {
-        let map_result = Rc::new(move |button, cx: &App| MessageBoxResult {
-            button,
-            value: value_selector(cx),
-        });
-        self.build_dialog(map_result).show(window, cx)
+        self.build_dialog(Self::value_mapper(value_selector))
+            .show(window, cx)
     }
 
     pub fn open_with_value<T: 'static>(
@@ -328,19 +326,21 @@ impl MessageBox {
         value_selector: impl Fn(&App) -> T + 'static,
         on_close: impl FnOnce(Option<MessageBoxResult<T>>, &mut Window, &mut App) + 'static,
     ) {
-        let map_result = Rc::new(move |button, cx: &App| MessageBoxResult {
-            button,
-            value: value_selector(cx),
-        });
-        self.build_dialog(map_result)
+        self.build_dialog(Self::value_mapper(value_selector))
             .on_close(on_close)
             .open(window, cx);
     }
 
-    fn build_dialog<T: 'static>(
-        self,
-        map_result: Rc<dyn Fn(MessageBoxButtonResult, &App) -> T>,
-    ) -> ContentDialog<T> {
+    fn value_mapper<T: 'static>(
+        value_selector: impl Fn(&App) -> T + 'static,
+    ) -> ResultMapper<MessageBoxResult<T>> {
+        Rc::new(move |button, cx: &App| MessageBoxResult {
+            button,
+            value: value_selector(cx),
+        })
+    }
+
+    fn build_dialog<T: 'static>(self, map_result: ResultMapper<T>) -> ContentDialog<T> {
         let buttons = if self.buttons.is_empty() {
             vec![MessageBoxButton::ok()]
         } else {
@@ -370,12 +370,14 @@ impl MessageBox {
             .content_view(move |_handle, window, cx| {
                 cx.new(|cx| {
                     MessageBoxBodyView::new(
-                        instance_id,
-                        title,
-                        text,
-                        style,
-                        additional_text,
-                        extra_content,
+                        MessageBoxBodyConfig {
+                            scroll_id: instance_id,
+                            title,
+                            text,
+                            style,
+                            additional_text,
+                            extra_content,
+                        },
                         window,
                         cx,
                     )
@@ -432,28 +434,28 @@ impl MessageBox {
     }
 }
 
+struct MessageBoxBodyConfig {
+    scroll_id: u64,
+    title: SharedString,
+    text: SharedString,
+    style: MessageBoxStyle,
+    additional_text: Option<SharedString>,
+    extra_content: Option<ElementRenderer>,
+}
+
 struct MessageBoxBodyView {
     scroll_id: u64,
     title: SharedString,
     text: SharedString,
     style: MessageBoxStyle,
-    extra_content: Option<ExtraContentBuilder>,
+    extra_content: Option<ElementRenderer>,
     additional_text_state: Option<Entity<TextareaState>>,
 }
 
 impl MessageBoxBodyView {
-    fn new(
-        scroll_id: u64,
-        title: SharedString,
-        text: SharedString,
-        style: MessageBoxStyle,
-        additional_text: Option<SharedString>,
-        extra_content: Option<ExtraContentBuilder>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let additional_text_state = if extra_content.is_none() {
-            additional_text.map(|content| {
+    fn new(config: MessageBoxBodyConfig, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let additional_text_state = if config.extra_content.is_none() {
+            config.additional_text.map(|content| {
                 let state = cx.new(|cx| TextareaState::new(window, cx));
                 state.update(cx, |s, cx| s.set_value(content, window, cx));
                 state
@@ -463,11 +465,11 @@ impl MessageBoxBodyView {
         };
 
         Self {
-            scroll_id,
-            title,
-            text,
-            style,
-            extra_content,
+            scroll_id: config.scroll_id,
+            title: config.title,
+            text: config.text,
+            style: config.style,
+            extra_content: config.extra_content,
             additional_text_state,
         }
     }

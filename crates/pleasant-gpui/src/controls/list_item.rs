@@ -1,20 +1,20 @@
 use std::time::Duration;
 
-use gpui_base::motion::{transition, Easing, Transition};
-use gpui_base::Disableable;
 use gpui::*;
 use gpui::prelude::FluentBuilder;
-use crate::constants::CONTROL_CORNER_RADIUS;
+use crate::constants::{CONTROL_CORNER_RADIUS, NORMAL_TRANSITION};
 use crate::effects::ripple::{RippleConfig, RippleExt};
+use crate::{impl_corner_radius, impl_disableable, impl_styled};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::callbacks::SelectHandler;
 use crate::utils::color::lerp_color;
 use crate::utils::elements::ElementIdExt;
+use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
 use crate::utils::rem_scale::spx;
-use crate::utils::style::SurfaceStyle;
+use crate::utils::style::{PleasantStyledExt, SurfaceStyle};
+use crate::utils::transition::{use_transition, PleasantEasing};
 
-const BG_DURATION: Duration = Duration::from_millis(100);
 const INDICATOR_DURATION: Duration = Duration::from_millis(75);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -33,29 +33,21 @@ pub enum ListItemPreset {
 }
 
 struct ListItemIds {
+    ptr: ElementId,
     bg: ElementId,
     indicator: ElementId,
     surface: ElementId,
     ripple: ElementId,
 }
 
-struct ListItemState {
-    ids: ListItemIds,
-    is_hovered: bool,
-    is_pressed: bool,
-}
-
-impl ListItemState {
+impl ListItemIds {
     fn new(root_id: &ElementId) -> Self {
         Self {
-            ids: ListItemIds {
-                bg: root_id.with_suffix("bg"),
-                indicator: root_id.with_suffix("indicator"),
-                surface: root_id.with_suffix("surface"),
-                ripple: root_id.with_suffix("ripple"),
-            },
-            is_hovered: false,
-            is_pressed: false,
+            ptr: root_id.with_suffix("ptr"),
+            bg: root_id.with_suffix("bg"),
+            indicator: root_id.with_suffix("indicator"),
+            surface: root_id.with_suffix("surface"),
+            ripple: root_id.with_suffix("ripple"),
         }
     }
 }
@@ -117,11 +109,6 @@ impl PleasantListItem {
         self
     }
 
-    pub fn corner_radius(mut self, radius: Pixels) -> Self {
-        self.corner_radius = radius;
-        self
-    }
-
     pub fn select_on_mouse_down(mut self, enabled: bool) -> Self {
         self.select_on_mouse_down = enabled;
         self
@@ -138,18 +125,9 @@ impl PleasantListItem {
     }
 }
 
-impl Disableable for PleasantListItem {
-    fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-}
-
-impl Styled for PleasantListItem {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_disableable!(PleasantListItem);
+impl_styled!(PleasantListItem);
+impl_corner_radius!(PleasantListItem);
 
 impl RenderOnce for PleasantListItem {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -163,45 +141,18 @@ impl RenderOnce for PleasantListItem {
         let mut root_style = self.style;
         let surface_style = SurfaceStyle::take_from(&mut root_style, self.corner_radius);
 
-        let root_id = self.id;
-        let state = window.use_keyed_state(root_id.clone(), cx, |_, _| {
-            ListItemState::new(&root_id)
-        });
+        let ids = ListItemIds::new(&self.id);
+        let (pointer_state, pointer) = use_pointer_state(ids.ptr, self.disabled, window, cx);
 
-        if self.disabled {
-            let needs_reset = {
-                let s = state.read(cx);
-                s.is_hovered || s.is_pressed
-            };
-            if needs_reset {
-                state.update(cx, |s, _| {
-                    s.is_hovered = false;
-                    s.is_pressed = false;
-                });
-            }
-        }
-
-        let (is_hovered, is_pressed, bg_id, indicator_id, surface_id, ripple_id) = {
-            let s = state.read(cx);
-            (
-                !self.disabled && s.is_hovered,
-                !self.disabled && s.is_pressed,
-                s.ids.bg.clone(),
-                s.ids.indicator.clone(),
-                s.ids.surface.clone(),
-                s.ids.ripple.clone(),
-            )
-        };
-
-        let target_bg_level = match (self.selected, is_hovered || is_pressed) {
+        let target_bg_level = match (self.selected, pointer.is_hot()) {
             (false, false) => 0.0_f32,
             (false, true) | (true, false) => 1.0_f32,
             (true, true) => 2.0_f32,
         };
-        let bg_level = transition(
-            bg_id,
+        let bg_level = use_transition(
+            ids.bg,
             target_bg_level,
-            Transition::new(BG_DURATION).easing(Easing::EaseInOut),
+            (NORMAL_TRANSITION, PleasantEasing::EaseInOut),
             window,
             cx,
         );
@@ -213,17 +164,17 @@ impl RenderOnce for PleasantListItem {
 
         let target_scale = if !self.selected {
             0.0_f32
-        } else if is_pressed {
+        } else if pointer.pressed {
             0.8_f32
-        } else if is_hovered {
+        } else if pointer.hovered {
             1.2_f32
         } else {
             1.0_f32
         };
-        let indicator_scale = transition(
-            indicator_id,
+        let indicator_scale = use_transition(
+            ids.indicator,
             target_scale,
-            Transition::new(INDICATOR_DURATION).easing(Easing::EaseOut),
+            (INDICATOR_DURATION, PleasantEasing::EaseOut),
             window,
             cx,
         );
@@ -235,7 +186,7 @@ impl RenderOnce for PleasantListItem {
         };
 
         let mut surface = div()
-            .id(surface_id)
+            .id(ids.surface)
             .flex()
             .items_center()
             .size_full()
@@ -250,71 +201,26 @@ impl RenderOnce for PleasantListItem {
         surface_style.apply_to(&mut surface);
 
         if !self.disabled {
-            let hover_state = state.clone();
-            let down_state = state.clone();
-            let up_state = state.clone();
-            let up_out_state = state.clone();
             let on_select = self.on_select;
-
-            surface = surface
-                .cursor_pointer()
-                .on_hover(move |&hovered, _window, cx| {
-                    hover_state.update(cx, |s, cx| {
-                        if s.is_hovered != hovered {
-                            s.is_hovered = hovered;
-                            cx.notify();
-                        }
-                    });
-                })
-                .on_mouse_up(MouseButton::Left, move |_, _window, cx| {
-                    up_state.update(cx, |s, cx| {
-                        if s.is_pressed {
-                            s.is_pressed = false;
-                            cx.notify();
-                        }
-                    });
-                })
-                .on_mouse_up_out(MouseButton::Left, move |_, _window, cx| {
-                    up_out_state.update(cx, |s, cx| {
-                        if s.is_pressed {
-                            s.is_pressed = false;
-                            cx.notify();
-                        }
-                    });
-                });
+            surface = surface.cursor_pointer().track_pointer(&pointer_state);
 
             if self.select_on_mouse_down {
                 surface = surface.on_mouse_down(MouseButton::Left, move |_, window, cx| {
                     cx.stop_propagation();
-                    down_state.update(cx, |s, cx| {
-                        if !s.is_pressed {
-                            s.is_pressed = true;
-                            cx.notify();
-                        }
-                    });
                     if let Some(ref cb) = on_select {
                         cb(window, cx);
                     }
                 });
             } else {
-                surface = surface
-                    .on_mouse_down(MouseButton::Left, move |_, _window, cx| {
-                        down_state.update(cx, |s, cx| {
-                            if !s.is_pressed {
-                                s.is_pressed = true;
-                                cx.notify();
-                            }
-                        });
-                    })
-                    .on_click(move |_, window, cx| {
-                        if let Some(ref cb) = on_select {
-                            cb(window, cx);
-                        }
-                    });
+                surface = surface.on_click(move |_, window, cx| {
+                    if let Some(ref cb) = on_select {
+                        cb(window, cx);
+                    }
+                });
             }
 
             surface = surface.with_ripple(
-                ripple_id,
+                ids.ripple,
                 RippleConfig::new(ripple_color),
                 window,
                 cx,
@@ -381,9 +287,7 @@ impl RenderOnce for PleasantListItem {
                 ListItemPreset::HorizontalListBox => this.min_h(spx(32.0)),
                 ListItemPreset::ComboBox => this.w_full().min_h(spx(32.0)).px(spx(4.0)).py(spx(1.0)),
             })
-            .when(self.disabled, |this| {
-                this.opacity(0.5).cursor_not_allowed()
-            })
+            .disabled_style(self.disabled)
             .child(surface)
             .children(indicator);
 

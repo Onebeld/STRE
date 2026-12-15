@@ -4,20 +4,21 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use crate::constants::{FAST_TRANSITION, NORMAL_TRANSITION};
 use crate::controls::button::PleasantButton;
 use crate::controls::overlay::{OverlayAlignment, OverlayId, PleasantOverlayHost};
 use crate::effects::shadow::ShadowPreset;
 use crate::icons::PleasantIcon;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
-use crate::utils::rem_scale::{spx, BASE_REM_SIZE, RemScaleExt};
+use crate::utils::color::ColorExt;
+use crate::utils::layout::center;
+use crate::utils::rem_scale::{spx, window_rem_scale, RemScaleExt};
 use crate::utils::transition::{PleasantEasing, PleasantTransition};
 
 const DEFAULT_DURATION: Duration = Duration::from_secs(3);
 const ENTER_DURATION: Duration = Duration::from_millis(200);
 const EXPAND_DURATION: Duration = Duration::from_millis(300);
-const CONTENT_FADE_DURATION: Duration = Duration::from_millis(100);
-const CLOSE_DURATION: Duration = Duration::from_millis(50);
 
 const MIN_PILL_SIZE: f32 = 40.0;
 const MAX_SNACKBAR_WIDTH: f32 = 480.0;
@@ -500,9 +501,9 @@ impl PleasantSnackbarView {
                 .with_easing(PleasantEasing::EaseOutCubic),
             expand_progress: PleasantTransition::new(0.0, EXPAND_DURATION)
                 .with_easing(PleasantEasing::EaseInOut),
-            content_fade: PleasantTransition::new(0.0, CONTENT_FADE_DURATION)
+            content_fade: PleasantTransition::new(0.0, NORMAL_TRANSITION)
                 .with_easing(PleasantEasing::EaseOut),
-            close_progress: PleasantTransition::new(1.0, CLOSE_DURATION)
+            close_progress: PleasantTransition::new(1.0, FAST_TRANSITION)
                 .with_easing(PleasantEasing::Linear),
             hovered: false,
             remaining_duration: builder.duration,
@@ -523,7 +524,7 @@ impl PleasantSnackbarView {
         if self.phase != SnackbarPhase::Measuring {
             return;
         }
-        let rem_scale = (f32::from(window.rem_size()) / BASE_REM_SIZE).max(0.01);
+        let rem_scale = window_rem_scale(window);
         self.target_width =
             (f32::from(measured.width) / rem_scale).clamp(MIN_PILL_SIZE, self.max_width);
         self.target_height = (f32::from(measured.height) / rem_scale).max(MIN_PILL_SIZE);
@@ -607,17 +608,17 @@ impl PleasantSnackbarView {
             return;
         }
 
-        if let Some(ref on_closing) = self.on_closing {
-            if !on_closing(reason, window, cx) {
-                return;
-            }
+        if let Some(ref on_closing) = self.on_closing
+            && !on_closing(reason, window, cx)
+        {
+            return;
         }
 
         self.pause_timer();
         self.close_reason = reason;
         self.pending_action = action;
         self.phase = SnackbarPhase::Closing;
-        self.close_progress = PleasantTransition::new(1.0, CLOSE_DURATION)
+        self.close_progress = PleasantTransition::new(1.0, FAST_TRANSITION)
             .with_easing(PleasantEasing::Linear);
         cx.notify();
     }
@@ -666,7 +667,7 @@ impl Render for PleasantSnackbarView {
                         && self.target_height <= MIN_PILL_SIZE + 0.5
                     {
                         self.phase = SnackbarPhase::Open;
-                        self.content_fade = PleasantTransition::new(0.0, CONTENT_FADE_DURATION)
+                        self.content_fade = PleasantTransition::new(0.0, NORMAL_TRANSITION)
                             .with_easing(PleasantEasing::EaseOut);
                         self.arm_timer(window, cx);
                     } else {
@@ -684,7 +685,7 @@ impl Render for PleasantSnackbarView {
                 let cur_h = MIN_PILL_SIZE + (self.target_height - MIN_PILL_SIZE) * p;
                 if p >= 0.999 {
                     self.phase = SnackbarPhase::Open;
-                    self.content_fade = PleasantTransition::new(0.0, CONTENT_FADE_DURATION)
+                    self.content_fade = PleasantTransition::new(0.0, NORMAL_TRANSITION)
                         .with_easing(PleasantEasing::EaseOut);
                     self.arm_timer(window, cx);
                     window.request_animation_frame();
@@ -711,7 +712,7 @@ impl Render for PleasantSnackbarView {
         let theme = cx.global::<AppTheme>().clone();
         let accent = *cx.global::<SystemAccent>();
         let icon_bg = self.notification_type.fill_color(&theme);
-        let icon_fg = contrast_foreground(icon_bg);
+        let icon_fg = icon_bg.contrast_foreground();
 
         let is_measuring = self.phase == SnackbarPhase::Measuring;
         let is_interactive = matches!(
@@ -725,44 +726,37 @@ impl Render for PleasantSnackbarView {
         );
         let has_title = self.title.is_some();
 
-        let action_element: Option<AnyElement> = if let Some(ref builder) = self.action_button {
-            Some(
-                div()
-                    .ml(spx(5.0))
-                    .flex_shrink_0()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(builder(&self.handle, window, cx))
-                    .into_any_element(),
-            )
-        } else if let Some(ref btn_text) = self.button_text {
-            Some(
-                div()
-                    .ml(spx(5.0))
-                    .flex_shrink_0()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        PleasantButton::new(("snackbar-action", self.id.0))
-                            .app_bar()
-                            .label(btn_text.clone())
-                            .rounded_full()
-                            .h(spx(28.0))
-                            .px(spx(10.0))
-                            .text_color(accent.light_3)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let action = this.button_action.take();
-                                this.request_close(
-                                    SnackbarCloseReason::UserDismiss,
-                                    action,
-                                    window,
-                                    cx,
-                                );
-                            })),
-                    )
-                    .into_any_element(),
-            )
+        let action_child: Option<AnyElement> = if let Some(ref builder) = self.action_button {
+            Some(builder(&self.handle, window, cx))
         } else {
-            None
+            self.button_text.as_ref().map(|btn_text| {
+                PleasantButton::new(("snackbar-action", self.id.0))
+                    .app_bar()
+                    .label(btn_text.clone())
+                    .rounded_full()
+                    .h(spx(28.0))
+                    .px(spx(10.0))
+                    .text_color(accent.light_3)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let action = this.button_action.take();
+                        this.request_close(
+                            SnackbarCloseReason::UserDismiss,
+                            action,
+                            window,
+                            cx,
+                        );
+                    }))
+                    .into_any_element()
+            })
         };
+
+        let action_element = action_child.map(|child| {
+            div()
+                .ml(spx(5.0))
+                .flex_shrink_0()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(child)
+        });
 
         let close_button = self.is_closable.then(|| {
             div()
@@ -846,14 +840,11 @@ impl Render for PleasantSnackbarView {
             })
             .children(measure_probe)
             .child(
-                div()
+                center()
                     .size(spx(30.0))
                     .flex_shrink_0()
                     .rounded_full()
                     .bg(icon_bg)
-                    .flex()
-                    .items_center()
-                    .justify_center()
                     .child(
                         self.icon
                             .view()
@@ -903,15 +894,5 @@ impl Render for PleasantSnackbarView {
             .p(spx(self.margin))
             .child(pill.rem_scale(pill_scale))
             .into_any_element()
-    }
-}
-
-#[inline]
-fn contrast_foreground(bg: Rgba) -> Hsla {
-    let luminance = 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b;
-    if luminance > 155.0 / 255.0 {
-        rgb(0x111827).into()
-    } else {
-        rgb(0xffffff).into()
     }
 }

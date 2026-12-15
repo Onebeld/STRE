@@ -74,29 +74,29 @@ impl PleasantScrollPhysics {
             .map(|prev| now.duration_since(prev).as_secs_f64().min(0.05))
             .unwrap_or(1.0 / 60.0);
 
-        if cfg.animated_scroll {
-            if let Some((raw_tx, raw_ty)) = self.target_offset {
-                self.last_frame = Some(now);
-                let (max_x, max_y) = handle.max_offset_f64();
-                let tx = raw_tx.clamp(-max_x, 0.0);
-                let ty = raw_ty.clamp(-max_y, 0.0);
-                self.target_offset = Some((tx, ty));
+        if cfg.animated_scroll
+            && let Some((raw_tx, raw_ty)) = self.target_offset
+        {
+            self.last_frame = Some(now);
+            let (max_x, max_y) = handle.max_offset_f64();
+            let tx = raw_tx.clamp(-max_x, 0.0);
+            let ty = raw_ty.clamp(-max_y, 0.0);
+            self.target_offset = Some((tx, ty));
 
-                let (cur_x, cur_y) = handle.offset_f64();
-                let factor = 1.0 - (-SMOOTH_SCROLL_SPEED * dt).exp();
-                let next_x = cur_x + (tx - cur_x) * factor;
-                let next_y = cur_y + (ty - cur_y) * factor;
+            let (cur_x, cur_y) = handle.offset_f64();
+            let factor = 1.0 - (-SMOOTH_SCROLL_SPEED * dt).exp();
+            let next_x = cur_x + (tx - cur_x) * factor;
+            let next_y = cur_y + (ty - cur_y) * factor;
 
-                if (tx - next_x).abs() < STOP_EPSILON && (ty - next_y).abs() < STOP_EPSILON {
-                    handle.set_offset_internal_f64(tx, ty);
-                    self.target_offset = None;
-                    self.last_frame = None;
-                    return false;
-                }
-
-                handle.set_offset_internal_f64(next_x, next_y);
-                return true;
+            if (tx - next_x).abs() < STOP_EPSILON && (ty - next_y).abs() < STOP_EPSILON {
+                handle.set_offset_internal_f64(tx, ty);
+                self.target_offset = None;
+                self.last_frame = None;
+                return false;
             }
+
+            handle.set_offset_internal_f64(next_x, next_y);
+            return true;
         }
 
         if cfg.inertia_enabled
@@ -320,4 +320,105 @@ impl PleasantScrollPhysics {
         self.last_frame = None;
         true
     }
+}
+
+pub(crate) trait HasScrollPhysics {
+    fn physics(&self) -> &PleasantScrollPhysics;
+    fn physics_mut(&mut self) -> &mut PleasantScrollPhysics;
+}
+
+pub(crate) fn step_scroll_physics<S: HasScrollPhysics + 'static>(
+    state: &Entity<S>,
+    handle: &impl ScrollableHandle,
+    cfg: PleasantScrollPhysicsConfig,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    if !state.read(cx).physics().needs_step(handle, cfg) {
+        return false;
+    }
+    let needs_next = state.update(cx, |s, _| s.physics_mut().step(handle, cfg));
+    if needs_next {
+        window.request_animation_frame();
+    }
+    true
+}
+
+pub(crate) fn attach_drag_handlers<E, S, H>(
+    element: E,
+    state: &Entity<S>,
+    handle: &H,
+    inertia_enabled: bool,
+) -> E
+where
+    E: InteractiveElement,
+    S: HasScrollPhysics + 'static,
+    H: ScrollableHandle,
+{
+    let down_state = state.clone();
+    let down_handle = handle.clone();
+    let up_state = state.clone();
+
+    element
+        .on_mouse_down(MouseButton::Left, move |event, _window, cx| {
+            down_state.update(cx, |s, cx| {
+                s.physics_mut().begin_drag(event.position, &down_handle);
+                cx.notify();
+            });
+        })
+        .on_mouse_up(MouseButton::Left, move |_event, _window, cx| {
+            up_state.update(cx, |s, cx| {
+                if s.physics_mut().end_drag(inertia_enabled) {
+                    cx.notify();
+                }
+            });
+        })
+}
+
+pub(crate) fn register_drag_listeners<S, H>(
+    state: &Entity<S>,
+    handle: &H,
+    cfg: PleasantScrollPhysicsConfig,
+    window: &mut Window,
+    cx: &App,
+) where
+    S: HasScrollPhysics + 'static,
+    H: ScrollableHandle,
+{
+    if !state.read(cx).physics().is_pointer_down() {
+        return;
+    }
+
+    let move_state = state.clone();
+    let move_handle = handle.clone();
+    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _window, cx| {
+        if phase != DispatchPhase::Bubble {
+            return;
+        }
+        if event.pressed_button != Some(MouseButton::Left) {
+            move_state.update(cx, |s, cx| {
+                if s.physics_mut().cancel() {
+                    cx.notify();
+                }
+            });
+            return;
+        }
+        move_state.update(cx, |s, cx| {
+            if s.physics_mut().update_drag(event.position, &move_handle, cfg) {
+                cx.notify();
+            }
+        });
+    });
+
+    let up_state = state.clone();
+    window.on_mouse_event(move |_event: &MouseUpEvent, phase, _window, cx| {
+        if phase != DispatchPhase::Bubble {
+            return;
+        }
+        up_state.update(cx, |s, cx| {
+            if s.physics_mut().end_drag(cfg.inertia_enabled) {
+                cx.notify();
+            }
+        });
+    });
 }

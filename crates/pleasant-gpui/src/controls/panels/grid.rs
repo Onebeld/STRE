@@ -1,6 +1,8 @@
 use std::rc::Rc;
 use gpui::*;
 use crate::controls::panels::common::grid_splitter::GridSplitter;
+use crate::impl_styled;
+use crate::utils::bounds::content_bounds;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GridLength {
@@ -283,22 +285,21 @@ impl GridState {
         })
     }
 
-    fn apply_pair_drag(
+    fn compute_pair_resize(
         tracks: &mut [TrackDef],
-        measured: &mut [f32],
         snap: TrackDragSnapshot,
-        total_delta_px: f32,
+        delta_px: f32,
         rem_size: Pixels,
-    ) {
+    ) -> Option<(f32, f32)> {
         if snap.a_idx >= tracks.len() || snap.b_idx >= tracks.len() {
-            return;
+            return None;
         }
         let a_min = tracks[snap.a_idx].min_px(rem_size);
         let a_max = tracks[snap.a_idx].max_px(rem_size);
         let b_min = tracks[snap.b_idx].min_px(rem_size);
         let b_max = tracks[snap.b_idx].max_px(rem_size);
 
-        let clamped_delta = total_delta_px
+        let clamped_delta = delta_px
             .clamp(a_min - snap.a_start_px, a_max - snap.a_start_px)
             .clamp(snap.b_start_px - b_max, snap.b_start_px - b_min);
 
@@ -324,11 +325,25 @@ impl GridState {
             }
         }
 
-        if snap.a_idx < measured.len() {
-            measured[snap.a_idx] = a_next;
-        }
-        if snap.b_idx < measured.len() {
-            measured[snap.b_idx] = b_next;
+        Some((a_next, b_next))
+    }
+
+    fn apply_pair_drag(
+        tracks: &mut [TrackDef],
+        measured: &mut [f32],
+        snap: TrackDragSnapshot,
+        total_delta_px: f32,
+        rem_size: Pixels,
+    ) {
+        if let Some((a_next, b_next)) =
+            Self::compute_pair_resize(tracks, snap, total_delta_px, rem_size)
+        {
+            if snap.a_idx < measured.len() {
+                measured[snap.a_idx] = a_next;
+            }
+            if snap.b_idx < measured.len() {
+                measured[snap.b_idx] = b_next;
+            }
         }
     }
 
@@ -357,15 +372,20 @@ impl GridState {
         }
     }
 
-    pub fn set_column_size(
+    fn set_track_size(
         state: &Entity<Self>,
         index: usize,
-        size: impl Into<GridLength>,
+        size: GridLength,
+        is_column: bool,
         cx: &mut App,
     ) {
-        let size = size.into();
         let owner = state.update(cx, |s, cx| {
-            if let Some(track) = s.columns.get_mut(index) {
+            let tracks = if is_column {
+                &mut s.columns
+            } else {
+                &mut s.rows
+            };
+            if let Some(track) = tracks.get_mut(index) {
                 track.size = size;
                 cx.notify();
             }
@@ -376,23 +396,22 @@ impl GridState {
         }
     }
 
+    pub fn set_column_size(
+        state: &Entity<Self>,
+        index: usize,
+        size: impl Into<GridLength>,
+        cx: &mut App,
+    ) {
+        Self::set_track_size(state, index, size.into(), true, cx);
+    }
+
     pub fn set_row_size(
         state: &Entity<Self>,
         index: usize,
         size: impl Into<GridLength>,
         cx: &mut App,
     ) {
-        let size = size.into();
-        let owner = state.update(cx, |s, cx| {
-            if let Some(track) = s.rows.get_mut(index) {
-                track.size = size;
-                cx.notify();
-            }
-            s.owner_view
-        });
-        if let Some(view_id) = owner {
-            cx.notify(view_id);
-        }
+        Self::set_track_size(state, index, size.into(), false, cx);
     }
 
     fn resize_track_pair(
@@ -403,40 +422,8 @@ impl GridState {
         delta_px: f32,
         rem_size: Pixels,
     ) {
-        if a >= tracks.len() || b >= tracks.len() || a >= measured.len() || b >= measured.len() {
-            return;
-        }
-        let a_cur = measured[a];
-        let b_cur = measured[b];
-        let a_min = tracks[a].min_px(rem_size);
-        let a_max = tracks[a].max_px(rem_size);
-        let b_min = tracks[b].min_px(rem_size);
-        let b_max = tracks[b].max_px(rem_size);
-
-        let clamped_delta = delta_px
-            .clamp(a_min - a_cur, a_max - a_cur)
-            .clamp(b_cur - b_max, b_cur - b_min);
-
-        let a_next = (a_cur + clamped_delta).max(0.0);
-        let b_next = (b_cur - clamped_delta).max(0.0);
-
-        match (tracks[a].size, tracks[b].size) {
-            (GridLength::Star(wa), GridLength::Star(wb)) => {
-                let total_w = wa + wb;
-                let total_px = (a_next + b_next).max(1.0);
-                tracks[a].size = GridLength::Star(total_w * (a_next / total_px));
-                tracks[b].size = GridLength::Star(total_w * (b_next / total_px));
-            }
-            (GridLength::Star(_), _) => {
-                tracks[b].size = GridLength::Fixed(px(b_next).into());
-            }
-            (_, GridLength::Star(_)) => {
-                tracks[a].size = GridLength::Fixed(px(a_next).into());
-            }
-            _ => {
-                tracks[a].size = GridLength::Fixed(px(a_next).into());
-                tracks[b].size = GridLength::Fixed(px(b_next).into());
-            }
+        if let Some(snap) = Self::snapshot_pair(tracks, measured, a, b) {
+            Self::compute_pair_resize(tracks, snap, delta_px, rem_size);
         }
     }
 }
@@ -607,11 +594,7 @@ impl GridElement {
     }
 }
 
-impl Styled for GridElement {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_styled!(GridElement);
 
 impl Element for GridElement {
     type RequestLayoutState = GridRequestLayoutState;
@@ -744,24 +727,10 @@ impl Element for GridElement {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let rem_size = window.rem_size();
-        let total_w = f32::from(bounds.size.width);
-        let total_h = f32::from(bounds.size.height);
-
-        let inset_left = definite_to_px(state.style.padding.left, total_w, rem_size)
-            + f32::from(state.style.border_widths.left.to_pixels(rem_size));
-        let inset_right = definite_to_px(state.style.padding.right, total_w, rem_size)
-            + f32::from(state.style.border_widths.right.to_pixels(rem_size));
-        let inset_top = definite_to_px(state.style.padding.top, total_h, rem_size)
-            + f32::from(state.style.border_widths.top.to_pixels(rem_size));
-        let inset_bottom = definite_to_px(state.style.padding.bottom, total_h, rem_size)
-            + f32::from(state.style.border_widths.bottom.to_pixels(rem_size));
-
-        let content_w = (total_w - inset_left - inset_right).max(0.0);
-        let content_h = (total_h - inset_top - inset_bottom).max(0.0);
-        let content_origin = point(
-            px(f32::from(bounds.origin.x) + inset_left),
-            px(f32::from(bounds.origin.y) + inset_top),
-        );
+        let content = content_bounds(bounds, &state.style, rem_size);
+        let content_origin = content.origin;
+        let content_w = f32::from(content.size.width);
+        let content_h = f32::from(content.size.height);
 
         let col_gap = self
             .col_spacing
@@ -1029,22 +998,12 @@ impl Grid {
     }
 
     pub fn column_splitter(
-        mut self,
+        self,
         row: usize,
         splitter_col: usize,
         configure: impl FnOnce(GridSplitter) -> GridSplitter + 'static,
     ) -> Self {
-        let id = ("grid-col-splitter", row * 1024 + splitter_col);
-        self.splitters.push(PendingSplitter {
-            row,
-            col: splitter_col,
-            row_span: 1,
-            col_span: 1,
-            build: Box::new(move |state| {
-                configure(GridSplitter::between_columns(id, state, splitter_col))
-            }),
-        });
-        self
+        self.column_splitter_spanned(row, splitter_col, 1, configure)
     }
 
     pub fn column_splitter_spanned(
@@ -1087,11 +1046,7 @@ impl Grid {
     }
 }
 
-impl Styled for Grid {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_styled!(Grid);
 
 pub struct GridRequestLayoutState {
     style: Style,
@@ -1293,10 +1248,10 @@ fn resolve_star_tracks(
 
         if !any_clamped {
             for (i, t) in tracks.iter().enumerate() {
-                if !locked[i] {
-                    if let GridLength::Star(w) = t.size {
-                        sizes[i] = remaining * (w / total_weight);
-                    }
+                if !locked[i]
+                    && let GridLength::Star(w) = t.size
+                {
+                    sizes[i] = remaining * (w / total_weight);
                 }
             }
             break;
@@ -1319,5 +1274,40 @@ fn align_offset(align: GridAlign, cell: f32, child: f32) -> f32 {
         GridAlign::Stretch | GridAlign::Start => 0.0,
         GridAlign::Center => ((cell - child) * 0.5).max(0.0),
         GridAlign::End => (cell - child).max(0.0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::px;
+    use super::{GridLength, GridState, TrackDef};
+
+    #[test]
+    fn grid_state_resizes_and_clamps_column_pairs() {
+        let mut state = GridState::new(
+            [
+                TrackDef::star(1.0).min_size(px(40.0)),
+                TrackDef::fixed(px(120.0)).max_size(px(160.0)),
+            ],
+            [TrackDef::star(1.0)],
+        );
+        state.last_metrics.col_sizes = vec![100.0, 120.0];
+
+        let snap = state.snapshot_columns(0, 1).expect("snapshot exists");
+        state.apply_column_drag(snap, 20.0, px(16.0));
+        assert_eq!(state.col_width(0), px(120.0));
+        assert_eq!(state.col_width(1), px(100.0));
+
+        // Clamped by track 0 min_size (40px) and track 1 max_size (160px).
+        state.apply_column_drag(snap, -200.0, px(16.0));
+        assert_eq!(state.col_width(0), px(60.0));
+        assert_eq!(state.col_width(1), px(160.0));
+
+        // Star+star proportional weight resize.
+        let mut star_state = GridState::new([TrackDef::star(1.0), TrackDef::star(1.0)], [TrackDef::auto()]);
+        star_state.last_metrics.col_sizes = vec![100.0, 100.0];
+        star_state.resize_columns(0, 1, 50.0, px(16.0));
+        assert!(matches!(star_state.columns[0].size, GridLength::Star(w) if (w - 1.5).abs() < 1e-4));
+        assert!(matches!(star_state.columns[1].size, GridLength::Star(w) if (w - 0.5).abs() < 1e-4));
     }
 }

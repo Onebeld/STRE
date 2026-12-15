@@ -1,5 +1,6 @@
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use crate::impl_styled;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dock {
@@ -94,11 +95,7 @@ impl DockPanel {
     }
 }
 
-impl Styled for DockPanel {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_styled!(DockPanel);
 
 impl RenderOnce for DockPanel {
     fn render(mut self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
@@ -120,64 +117,41 @@ impl RenderOnce for DockPanel {
             .when_some(fill_el, |this, el| this.child(el));
 
         for entry in self.entries.into_iter().rev() {
-            let docked = match entry.dock {
-                Dock::Left | Dock::Right => div()
-                    .flex_none()
-                    .flex()
-                    .flex_row()
-                    .child(entry.element),
-                Dock::Top | Dock::Bottom => div()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .child(entry.element),
+            let (is_horizontal, is_leading) = match entry.dock {
+                Dock::Left => (true, true),
+                Dock::Right => (true, false),
+                Dock::Top => (false, true),
+                Dock::Bottom => (false, false),
             };
 
-            inner = match entry.dock {
-                Dock::Left => div()
-                    .flex()
-                    .flex_row()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .when(has_remaining, |this| {
-                        this.when_some(self.horizontal_spacing, |d, g| d.gap(g))
-                    })
-                    .child(docked)
-                    .child(inner),
-                Dock::Right => div()
-                    .flex()
-                    .flex_row()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .when(has_remaining, |this| {
-                        this.when_some(self.horizontal_spacing, |d, g| d.gap(g))
-                    })
-                    .child(inner)
-                    .child(docked),
-                Dock::Top => div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .when(has_remaining, |this| {
-                        this.when_some(self.vertical_spacing, |d, g| d.gap(g))
-                    })
-                    .child(docked)
-                    .child(inner),
-                Dock::Bottom => div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .when(has_remaining, |this| {
-                        this.when_some(self.vertical_spacing, |d, g| d.gap(g))
-                    })
-                    .child(inner)
-                    .child(docked),
+            let docked = div()
+                .flex_none()
+                .flex()
+                .when(is_horizontal, |d| d.flex_row())
+                .when(!is_horizontal, |d| d.flex_col())
+                .child(entry.element);
+
+            let spacing = if is_horizontal {
+                self.horizontal_spacing
+            } else {
+                self.vertical_spacing
+            };
+
+            let wrapper = div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .when(is_horizontal, |d| d.flex_row())
+                .when(!is_horizontal, |d| d.flex_col())
+                .when(has_remaining, |this| {
+                    this.when_some(spacing, |d, g| d.gap(g))
+                });
+
+            inner = if is_leading {
+                wrapper.child(docked).child(inner)
+            } else {
+                wrapper.child(inner).child(docked)
             };
 
             has_remaining = true;

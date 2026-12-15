@@ -15,3 +15,5 @@ pub mod callbacks;
 pub mod macros;
 pub mod items;
 pub mod text;
+pub(crate) mod media;
+pub(crate) mod progress;

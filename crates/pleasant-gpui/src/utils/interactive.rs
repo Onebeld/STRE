@@ -1,5 +1,4 @@
 use gpui::*;
-use crate::constants::DISABLED_OPACITY;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PointerState {

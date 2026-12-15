@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use gpui::*;
+use crate::utils::layout::overlay_fill;
 
 static NEXT_OVERLAY_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -155,7 +156,7 @@ impl PleasantOverlayHost {
     }
 
     fn render_floating_slot(slot: &FloatingSlot) -> Div {
-        let container = div().absolute().inset_0().size_full().flex();
+        let container = overlay_fill().flex();
         match slot.alignment {
             OverlayAlignment::TopLeft => container.items_start().justify_start(),
             OverlayAlignment::TopCenter => container.items_start().justify_center(),
@@ -175,11 +176,8 @@ impl Render for PleasantOverlayHost {
             return Empty.into_any_element();
         }
 
-        div()
+        overlay_fill()
             .id("pleasant-overlay-host")
-            .absolute()
-            .inset_0()
-            .size_full()
             .children(self.modals.iter().map(|slot| slot.view.clone()))
             .children(self.floating.iter().map(Self::render_floating_slot))
             .into_any_element()

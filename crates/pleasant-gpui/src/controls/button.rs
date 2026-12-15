@@ -1,21 +1,23 @@
 use std::time::Duration;
 
-use gpui_base::motion::{transition, Easing, Transition};
 use gpui::*;
 use gpui::prelude::FluentBuilder;
+use crate::constants::{CONTROL_CORNER_RADIUS, ROUNDED_CONTROL_CORNER_RADIUS};
 use crate::effects::ripple::{RippleConfig, RippleExt};
-use crate::icons::{PleasantIconView};
+use crate::icons::PleasantIconView;
 use crate::{impl_disableable, impl_on_click, impl_styled};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::callbacks::ClickHandler;
-use crate::utils::color::lerp_color;
+use crate::utils::color::{lerp_color, ColorExt};
+use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
 use crate::utils::layout::center;
 use crate::utils::rem_scale::{px_to_spx, spx};
+use crate::utils::style::PleasantStyledExt;
+use crate::utils::transition::{use_bool_transition, PleasantEasing};
 
 const HOVER_DURATION: Duration = Duration::from_millis(150);
-const CONTROL_CORNER_RADIUS: Pixels = px(8.0);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PleasantButtonSize {
@@ -145,7 +147,7 @@ impl PleasantButton {
                 let hover_bg: Hsla = theme.colors.control_color_2().into();
                 let fg: Hsla = theme.colors.text_color_1().into();
                 ButtonSpec {
-                    bg_base: with_alpha(hover_bg, 0.0),
+                    bg_base: hover_bg.with_alpha(0.0),
                     bg_hover: hover_bg,
                     fg_base: fg,
                     fg_hover: fg,
@@ -169,7 +171,7 @@ impl PleasantButton {
             }
             PleasantButtonKind::Danger => {
                 let danger = theme.colors.danger_color();
-                let fg = contrast_foreground(danger);
+                let fg = danger.contrast_foreground();
                 ButtonSpec {
                     bg_base: danger.into(),
                     bg_hover: theme.colors.danger_selected_color().into(),
@@ -184,10 +186,10 @@ impl PleasantButton {
                 let danger = theme.colors.danger_color();
                 let danger_hsla: Hsla = danger.into();
                 ButtonSpec {
-                    bg_base: with_alpha(danger_hsla, 0.0),
+                    bg_base: danger_hsla.with_alpha(0.0),
                     bg_hover: danger_hsla,
                     fg_base: theme.colors.text_color_1().into(),
-                    fg_hover: contrast_foreground(danger),
+                    fg_hover: danger.contrast_foreground(),
                     ripple_color: dark_ripple,
                     font_weight: FontWeight::NORMAL,
                     pill: false,
@@ -216,16 +218,16 @@ impl RenderOnce for PleasantButton {
         let (height, pad_x, text_size) = self.size_metrics();
 
         let (pointer_state, pointer) = use_pointer_state(
-            (self.id.clone(), "pleasant-pointer"),
+            self.id.with_suffix("pleasant-pointer"),
             self.disabled,
             window,
             cx,
         );
 
-        let progress = transition(
-            (self.id.clone(), "pleasant-hover"),
-            if pointer.is_hot() { 1.0_f32 } else { 0.0_f32 },
-            Transition::new(HOVER_DURATION).easing(Easing::EaseInOut),
+        let progress = use_bool_transition(
+            self.id.with_suffix("pleasant-hover"),
+            pointer.is_hot(),
+            (HOVER_DURATION, PleasantEasing::EaseInOut),
             window,
             cx,
         );
@@ -238,7 +240,7 @@ impl RenderOnce for PleasantButton {
         };
 
         let corner_radius = if spec.pill {
-            spx(f32::MAX)
+            px_to_spx(ROUNDED_CONTROL_CORNER_RADIUS)
         } else {
             px_to_spx(CONTROL_CORNER_RADIUS)
         };
@@ -253,9 +255,7 @@ impl RenderOnce for PleasantButton {
             .text_color(fg_color)
             .text_size(text_size)
             .font_weight(spec.font_weight)
-            .when(self.disabled, |this| {
-                this.opacity(0.5).cursor_not_allowed()
-            })
+            .disabled_style(self.disabled)
             .when_some(self.icon, |this, mut icon| {
                 let s = icon.style();
                 let has_size = s.size.width.is_some()
@@ -285,21 +285,5 @@ impl RenderOnce for PleasantButton {
         }
 
         root
-    }
-}
-
-#[inline]
-fn with_alpha(mut color: Hsla, alpha: f32) -> Hsla {
-    color.a = alpha;
-    color
-}
-
-#[inline]
-fn contrast_foreground(bg: Rgba) -> Hsla {
-    let luminance = 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b;
-    if luminance > 155.0 / 255.0 {
-        rgb(0x111827).into()
-    } else {
-        rgb(0xffffff).into()
     }
 }

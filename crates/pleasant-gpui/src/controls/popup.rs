@@ -354,16 +354,14 @@ impl RenderOnce for PleasantPopup {
                             .read(cx)
                             .is_some_and(|pb| pb.contains(&event.position));
 
-                        if !inside_anchor && !inside_popup {
-                            if let Some(ref cb) = on_dismiss {
-                                cb(window, cx);
-                            }
+                        if !inside_anchor
+                            && !inside_popup
+                            && let Some(ref cb) = on_dismiss
+                        {
+                            cb(window, cx);
                         }
                     })
                 })
-            })
-            .when(self.match_anchor_width, |this| {
-                this.min_w(anchor.size.width)
             })
             .max_w(effective_max_width)
             .children(body);

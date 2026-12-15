@@ -1,9 +1,11 @@
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 
-use crate::controls::button::PleasantButton;
+use crate::constants::DISABLED_OPACITY;
+use crate::controls::button::{PleasantButton, PleasantButtonKind};
 use crate::icons::PleasantIcon;
 use crate::theme::AppTheme;
+use crate::utils::elements::ElementIdExt;
 
 const CAPTION_BUTTON_WIDTH: Pixels = px(45.0);
 const CAPTION_ICON_SIZE: Pixels = px(12.0);
@@ -52,12 +54,25 @@ impl RenderOnce for PleasantCaptionButtons {
         let is_maximized = window.is_maximized();
         let inactive_fg = cx.global::<AppTheme>().colors.text_color_2();
 
-        let inactive_wrapper = |control_area: WindowControlArea, btn: PleasantButton| {
+        let make_button = |suffix: &'static str,
+                           kind: PleasantButtonKind,
+                           icon: PleasantIcon,
+                           area: WindowControlArea,
+                           on_click: fn(&mut Window)| {
+            let btn = PleasantButton::new(self.id.with_suffix(suffix))
+                .kind(kind)
+                .icon(icon.view().size(CAPTION_ICON_SIZE))
+                .w(CAPTION_BUTTON_WIDTH)
+                .h_full()
+                .px_0()
+                .rounded_none()
+                .on_click(move |_, window, _| on_click(window));
+
             div()
                 .h_full()
-                .window_control_area(control_area)
+                .window_control_area(area)
                 .when(!is_active, |this| {
-                    this.opacity(0.5)
+                    this.opacity(DISABLED_OPACITY)
                         .text_color(inactive_fg)
                         .hover(|s| s.opacity(1.0))
                 })
@@ -77,43 +92,31 @@ impl RenderOnce for PleasantCaptionButtons {
             .h_full()
             .items_stretch()
             .when(self.show_minimize, |this| {
-                let btn = PleasantButton::new((self.id.clone(), "min-btn"))
-                    .app_bar()
-                    .icon(PleasantIcon::MINUS.view().size(CAPTION_ICON_SIZE))
-                    .w(CAPTION_BUTTON_WIDTH)
-                    .h_full()
-                    .px_0()
-                    .rounded_none()
-                    .on_click(|_, window, _| {
-                        window.minimize_window();
-                    });
-                this.child(inactive_wrapper(WindowControlArea::Min, btn))
+                this.child(make_button(
+                    "min-btn",
+                    PleasantButtonKind::AppBar,
+                    PleasantIcon::MINUS,
+                    WindowControlArea::Min,
+                    |w| w.minimize_window(),
+                ))
             })
             .when(self.show_maximize, |this| {
-                let btn = PleasantButton::new((self.id.clone(), "max-btn"))
-                    .app_bar()
-                    .icon(maximize_icon.view().size(CAPTION_ICON_SIZE))
-                    .w(CAPTION_BUTTON_WIDTH)
-                    .h_full()
-                    .px_0()
-                    .rounded_none()
-                    .on_click(|_, window, _| {
-                        window.zoom_window();
-                    });
-                this.child(inactive_wrapper(WindowControlArea::Max, btn))
+                this.child(make_button(
+                    "max-btn",
+                    PleasantButtonKind::AppBar,
+                    maximize_icon,
+                    WindowControlArea::Max,
+                    |w| w.zoom_window(),
+                ))
             })
             .when(self.show_close, |this| {
-                let btn = PleasantButton::new((self.id.clone(), "close-btn"))
-                    .close()
-                    .icon(PleasantIcon::CLOSE.view().size(CAPTION_ICON_SIZE))
-                    .w(CAPTION_BUTTON_WIDTH)
-                    .h_full()
-                    .px_0()
-                    .rounded_none()
-                    .on_click(|_, window, _| {
-                        window.remove_window();
-                    });
-                this.child(inactive_wrapper(WindowControlArea::Close, btn))
+                this.child(make_button(
+                    "close-btn",
+                    PleasantButtonKind::Close,
+                    PleasantIcon::CLOSE,
+                    WindowControlArea::Close,
+                    Window::remove_window,
+                ))
             })
             .into_any_element()
     }

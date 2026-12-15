@@ -207,8 +207,9 @@ impl From<(Duration, PleasantEasing)> for TransitionSpec {
     }
 }
 
-pub fn use_transition<T: Lerp + 'static>(
+pub fn use_transition_from<T: Lerp + 'static>(
     id: impl Into<ElementId>,
+    initial: T,
     target: T,
     spec: impl Into<TransitionSpec>,
     window: &mut Window,
@@ -216,12 +217,22 @@ pub fn use_transition<T: Lerp + 'static>(
 ) -> T {
     let spec = spec.into();
     let state = window.use_keyed_state(id.into(), cx, |_, _| {
-        PleasantTransition::new(target, spec.duration).with_easing(spec.easing)
+        PleasantTransition::new(initial, spec.duration).with_easing(spec.easing)
     });
 
     state.update(cx, |transition, _| {
         transition.evaluate_with(target, spec.duration, spec.easing, window)
     })
+}
+
+pub fn use_transition<T: Lerp + 'static>(
+    id: impl Into<ElementId>,
+    target: T,
+    spec: impl Into<TransitionSpec>,
+    window: &mut Window,
+    cx: &mut App,
+) -> T {
+    use_transition_from(id, target, target, spec, window, cx)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -257,15 +268,7 @@ pub fn use_bool_transition(
     window: &mut Window,
     cx: &mut App,
 ) -> f32 {
-    let spec = spec.into();
-    let current_spec = if active { spec.enter } else { spec.exit };
-    use_transition(
-        id,
-        if active { 1.0_f32 } else { 0.0_f32 },
-        current_spec,
-        window,
-        cx,
-    )
+    use_bool_transition_from(id, active, active, spec, window, cx)
 }
 
 pub fn use_bool_transition_from(
@@ -280,12 +283,5 @@ pub fn use_bool_transition_from(
     let current = if active { spec.enter } else { spec.exit };
     let initial_val = if initial { 1.0_f32 } else { 0.0_f32 };
     let target_val = if active { 1.0_f32 } else { 0.0_f32 };
-
-    let state = window.use_keyed_state(id.into(), cx, |_, _| {
-        PleasantTransition::new(initial_val, current.duration).with_easing(current.easing)
-    });
-
-    state.update(cx, |transition, _| {
-        transition.evaluate_with(target_val, current.duration, current.easing, window)
-    })
+    use_transition_from(id, initial_val, target_val, current, window, cx)
 }

@@ -1,18 +1,17 @@
 use std::f32::consts::{PI, TAU};
-use std::time::{Duration, Instant};
 
-use gpui_base::Disableable;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use crate::system_accent::SystemAccent;
-use crate::theme::AppTheme;
+use crate::{impl_disableable, impl_styled};
+use crate::utils::color::ColorExt;
 use crate::utils::elements::ElementIdExt;
-use crate::utils::rem_scale::{spx, BASE_REM_SIZE};
-use crate::utils::transition::{use_transition, PleasantEasing, use_bool_transition};
+use crate::utils::progress::{
+    normalize_progress, progress_gradient_brush, use_indeterminate_elapsed, use_progress_visuals,
+    VALUE_TRANSITION_DURATION,
+};
+use crate::utils::rem_scale::{spx, window_rem_scale};
+use crate::utils::transition::{use_transition, PleasantEasing};
 
-const SWEEP_TRANSITION_DURATION: Duration = Duration::from_millis(250);
-const MODE_FADE_DURATION: Duration = Duration::from_millis(197);
-const COLOR_TRANSITION_DURATION: Duration = Duration::from_millis(500);
 const INDETERMINATE_CYCLE_SECS: f32 = 5.0;
 
 const DEFAULT_THICKNESS: f32 = 3.0;
@@ -33,11 +32,6 @@ const INDETERMINATE_KEYFRAMES: [(f32, f32, f32); 9] = [
     (0.875, 540.0, 50.0),
     (1.000, 720.0, 0.0),
 ];
-
-struct IndeterminateClock {
-    started_at: Instant,
-    frozen_elapsed: Option<f32>,
-}
 
 #[derive(IntoElement)]
 pub struct PleasantProgressRing {
@@ -133,57 +127,22 @@ impl PleasantProgressRing {
     }
 
     fn target_sweep_angle(&self) -> f32 {
-        let range = self.maximum - self.minimum;
-        if range.abs() <= f64::EPSILON {
-            return 0.0;
-        }
-        let ratio = ((self.value - self.minimum) / range).clamp(0.0, 1.0);
-        (ratio * (self.end_angle - self.start_angle)) as f32
+        let ratio = normalize_progress(self.value, self.minimum, self.maximum);
+        ratio * (self.end_angle - self.start_angle) as f32
     }
 }
 
-impl Disableable for PleasantProgressRing {
-    fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-}
-
-impl Styled for PleasantProgressRing {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_disableable!(PleasantProgressRing);
+impl_styled!(PleasantProgressRing);
 
 impl RenderOnce for PleasantProgressRing {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
-        let accent = *cx.global::<SystemAccent>();
-
-        let track_color = self
-            .background
-            .unwrap_or_else(|| theme.colors.control_color_3());
-
-        let (target_start, target_end) = if self.disabled {
-            let disabled_color = theme.colors.control_color_3();
-            (disabled_color, disabled_color)
-        } else if let Some(custom) = self.foreground {
-            (custom, custom)
-        } else {
-            (accent.color, accent.light_2)
-        };
-
-        let fg_start = use_transition(
-            self.id.with_suffix("fg-start"),
-            target_start,
-            (COLOR_TRANSITION_DURATION, PleasantEasing::EaseOut),
-            window,
-            cx,
-        );
-        let fg_end = use_transition(
-            self.id.with_suffix("fg-end"),
-            target_end,
-            (COLOR_TRANSITION_DURATION, PleasantEasing::EaseOut),
+        let visuals = use_progress_visuals(
+            &self.id,
+            self.background,
+            self.foreground,
+            self.disabled,
+            self.indeterminate,
             window,
             cx,
         );
@@ -191,45 +150,20 @@ impl RenderOnce for PleasantProgressRing {
         let animated_sweep = use_transition(
             self.id.with_suffix("sweep"),
             self.target_sweep_angle(),
-            (SWEEP_TRANSITION_DURATION, PleasantEasing::EaseOutCubic),
+            (VALUE_TRANSITION_DURATION, PleasantEasing::EaseOutCubic),
             window,
             cx,
         );
 
-        let indet_opacity = use_bool_transition(
-            self.id.with_suffix("indet-mode"),
-            self.indeterminate,
-            (MODE_FADE_DURATION, PleasantEasing::Linear),
-            window,
-            cx,
-        );
-        let det_opacity = 1.0 - indet_opacity;
-
-        let show_indeterminate = indet_opacity > 0.001;
+        let show_indeterminate = visuals.indet_opacity > 0.001;
         let (indet_start_deg, indet_sweep_deg) = if show_indeterminate {
-            let clock = window.use_keyed_state(self.id.with_suffix("indet-clock"), cx, |_, _| {
-                IndeterminateClock {
-                    started_at: Instant::now(),
-                    frozen_elapsed: None,
-                }
-            });
-
-            let elapsed = clock.update(cx, |c, _| {
-                if self.disabled {
-                    *c.frozen_elapsed
-                        .get_or_insert_with(|| c.started_at.elapsed().as_secs_f32())
-                } else {
-                    if let Some(frozen) = c.frozen_elapsed.take() {
-                        c.started_at = Instant::now() - Duration::from_secs_f32(frozen);
-                    }
-                    c.started_at.elapsed().as_secs_f32()
-                }
-            });
-
-            if !self.disabled {
-                window.request_animation_frame();
-            }
-
+            let elapsed = use_indeterminate_elapsed(
+                self.id.with_suffix("indet-clock"),
+                self.disabled,
+                true,
+                window,
+                cx,
+            );
             let cue = (elapsed % INDETERMINATE_CYCLE_SECS) / INDETERMINATE_CYCLE_SECS;
             sample_indeterminate_keyframes(cue)
         } else {
@@ -255,7 +189,7 @@ impl RenderOnce for PleasantProgressRing {
                     return;
                 }
 
-                let rem_scale = (f32::from(window.rem_size()) / BASE_REM_SIZE).max(0.01);
+                let rem_scale = window_rem_scale(window);
                 let thickness = (base_thickness * rem_scale).min(w.min(h) * 0.5).max(1.0);
 
                 let (ring_w, ring_h) = if preserve_aspect {
@@ -270,12 +204,17 @@ impl RenderOnce for PleasantProgressRing {
                 let cx = f32::from(bounds.left()) + w * 0.5;
                 let cy = f32::from(bounds.top()) + h * 0.5;
 
-                if det_opacity > 0.001 {
-                    let track_bg = with_opacity(track_color, det_opacity);
+                if visuals.det_opacity > 0.001 {
+                    let track_bg = visuals.track.multiply_alpha(visuals.det_opacity);
                     paint_ellipse_stroke(window, cx, cy, rx, ry, thickness, Background::from(track_bg));
 
                     if animated_sweep.abs() > 0.05 {
-                        let fill_bg = make_ring_brush(fg_start, fg_end, det_opacity);
+                        let fill_bg = progress_gradient_brush(
+                            visuals.fg_start,
+                            visuals.fg_end,
+                            135.0,
+                            visuals.det_opacity,
+                        );
                         paint_arc(
                             window,
                             cx,
@@ -290,8 +229,13 @@ impl RenderOnce for PleasantProgressRing {
                     }
                 }
 
-                if indet_opacity > 0.001 && indet_sweep_deg.abs() > 0.05 {
-                    let fill_bg = make_ring_brush(fg_start, fg_end, indet_opacity);
+                if visuals.indet_opacity > 0.001 && indet_sweep_deg.abs() > 0.05 {
+                    let fill_bg = progress_gradient_brush(
+                        visuals.fg_start,
+                        visuals.fg_end,
+                        135.0,
+                        visuals.indet_opacity,
+                    );
                     paint_arc(
                         window,
                         cx,
@@ -320,28 +264,6 @@ impl RenderOnce for PleasantProgressRing {
 
         root.style().refine(&self.style);
         root
-    }
-}
-
-#[inline]
-fn with_opacity(color: Rgba, opacity: f32) -> Rgba {
-    Rgba {
-        a: color.a * opacity,
-        ..color
-    }
-}
-
-fn make_ring_brush(start: Rgba, end: Rgba, opacity: f32) -> Background {
-    let s = with_opacity(start, opacity);
-    let e = with_opacity(end, opacity);
-    if s == e {
-        Background::from(s)
-    } else {
-        linear_gradient(
-            135.0,
-            linear_color_stop(s, 0.0),
-            linear_color_stop(e, 1.0),
-        )
     }
 }
 

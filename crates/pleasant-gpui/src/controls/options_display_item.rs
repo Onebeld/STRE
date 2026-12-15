@@ -4,9 +4,11 @@ use std::time::Duration;
 use gpui::*;
 use gpui_base::StyledExt;
 use gpui::prelude::FluentBuilder;
+use crate::constants::{CONTROL_CORNER_RADIUS, NORMAL_TRANSITION};
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::effects::smooth::SmoothCollapse;
 use crate::icons::{PleasantIcon, PleasantIconView};
+use crate::{impl_corner_radius, impl_on_click, impl_styled};
 use crate::theme::AppTheme;
 use crate::utils::callbacks::{ClickHandler, ToggleHandler};
 use crate::utils::elements::ElementIdExt;
@@ -16,10 +18,8 @@ use crate::utils::rem_scale::spx;
 use crate::utils::style::SurfaceStyle;
 use crate::utils::transition::{use_bool_transition, TransitionSpec, use_transition, PleasantEasing};
 
-const HOVER_DURATION: Duration = Duration::from_millis(100);
 const EXPAND_DURATION: Duration = Duration::from_millis(175);
 const COLLAPSE_DURATION: Duration = Duration::from_millis(75);
-const DEFAULT_CORNER_RADIUS: f32 = 8.0;
 
 #[derive(IntoElement)]
 pub struct OptionsDisplayItem {
@@ -50,7 +50,7 @@ impl OptionsDisplayItem {
             navigates: false,
             expands: false,
             default_expanded: false,
-            corner_radius: px(DEFAULT_CORNER_RADIUS),
+            corner_radius: CONTROL_CORNER_RADIUS,
             on_click: None,
             on_toggle: None,
             style: StyleRefinement::default(),
@@ -95,19 +95,6 @@ impl OptionsDisplayItem {
         self
     }
 
-    pub fn corner_radius(mut self, radius: Pixels) -> Self {
-        self.corner_radius = radius;
-        self
-    }
-
-    pub fn on_click(
-        mut self,
-        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.on_click = Some(Box::new(handler));
-        self
-    }
-
     pub fn on_toggle(
         mut self,
         handler: impl Fn(bool, &mut Window, &mut App) + 'static,
@@ -117,11 +104,9 @@ impl OptionsDisplayItem {
     }
 }
 
-impl Styled for OptionsDisplayItem {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_styled!(OptionsDisplayItem);
+impl_corner_radius!(OptionsDisplayItem);
+impl_on_click!(OptionsDisplayItem);
 
 impl RenderOnce for OptionsDisplayItem {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -147,7 +132,7 @@ impl RenderOnce for OptionsDisplayItem {
         let header_bg = use_transition(
             self.id.with_suffix("hover"),
             if pointer.is_hot() { bg_hover } else { bg_normal },
-            (HOVER_DURATION, PleasantEasing::EaseOut),
+            (NORMAL_TRANSITION, PleasantEasing::EaseOut),
             window,
             cx,
         );

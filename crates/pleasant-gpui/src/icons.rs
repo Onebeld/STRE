@@ -7,8 +7,15 @@ use image::{Frame, RgbaImage};
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{Options, Tree};
 use smallvec::smallvec;
+use crate::impl_styled;
 use crate::utils::bounds::content_bounds;
-use crate::utils::rotation::{quantize_angle, rotated_aabb_size, snap_bounds_to_device_pixels, snap_length_to_device_pixels, snap_px};
+use crate::utils::media::{
+    drop_render_images, measure_aspect_box, render_image_from_raw, style_max_size_px,
+    unpremultiply_channel,
+};
+use crate::utils::rotation::{
+    quantize_angle, rotated_aabb_size, snap_bounds_to_device_pixels, snap_length_to_device_pixels,
+};
 
 macro_rules! define_icons {
     (
@@ -161,14 +168,7 @@ fn evict_icon_cache(cx: &mut App, mut should_evict: impl FnMut(&RasterCacheKey) 
         return;
     }
 
-    cx.spawn(async move |cx: &mut AsyncApp| {
-        let _ = cx.update(|cx| {
-            for image in evicted {
-                cx.drop_image(image, None);
-            }
-        });
-    })
-        .detach();
+    drop_render_images(evicted, cx);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -291,11 +291,7 @@ impl PleasantIconView {
     }
 }
 
-impl Styled for PleasantIconView {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_styled!(PleasantIconView);
 
 impl Element for PleasantIconView {
     type RequestLayoutState = Style;
@@ -334,30 +330,18 @@ impl Element for PleasantIconView {
             style.aspect_ratio = Some(meta.aspect_ratio());
         }
 
-        let rem_size = window.rem_size();
-        let max_w_abs = match style.max_size.width {
-            Length::Definite(DefiniteLength::Absolute(len)) => {
-                Some(f32::from(len.to_pixels(rem_size)))
-            }
-            _ => None,
-        };
-        let max_h_abs = match style.max_size.height {
-            Length::Definite(DefiniteLength::Absolute(len)) => {
-                Some(f32::from(len.to_pixels(rem_size)))
-            }
-            _ => None,
-        };
+        let max_size = style_max_size_px(&style, rem_size);
 
         let layout_id = window.request_measured_layout(
             style.clone(),
             move |known_dimensions, available_space, _window, _cx| {
-                measure_svg(
-                    meta,
+                measure_aspect_box(
+                    meta.width,
+                    meta.height,
                     known_dimensions,
                     available_space,
-                    max_w_abs,
-                    max_h_abs,
-                    scale,
+                    max_size,
+                    Some(scale),
                 )
             },
         );
@@ -429,13 +413,15 @@ impl Element for PleasantIconView {
 
             let render_image = rasterize_cached(
                 icon.bytes,
-                kind,
-                base_w_px,
-                base_h_px,
-                pix_w,
-                pix_h,
-                angle_qdeg,
-                tint,
+                RasterParams {
+                    kind,
+                    base_w_px,
+                    base_h_px,
+                    pix_w,
+                    pix_h,
+                    angle_qdeg,
+                    color: tint,
+                },
             );
             let corner_radii = style.corner_radii.to_pixels(rem_size);
             let _ = window.paint_image(paint_bounds, paint_bounds, corner_radii, render_image, 0, false);
@@ -443,57 +429,15 @@ impl Element for PleasantIconView {
     }
 }
 
-fn measure_svg(
-    meta: SvgMeta,
-    known: Size<Option<Pixels>>,
-    available: Size<AvailableSpace>,
-    max_w_abs: Option<f32>,
-    max_h_abs: Option<f32>,
-    scale: f32,
-) -> Size<Pixels> {
-    let aspect = meta.aspect_ratio();
-
-    match (known.width, known.height) {
-        (Some(w), Some(h)) => size(w, h),
-        (Some(w), None) => size(w, px(snap_px(f32::from(w) / aspect, scale).max(1.0 / scale))),
-        (None, Some(h)) => size(px(snap_px(f32::from(h) * aspect, scale).max(1.0 / scale)), h),
-        (None, None) => {
-            let avail_w = match available.width {
-                AvailableSpace::Definite(w) => Some(f32::from(w)),
-                _ => None,
-            };
-            let avail_h = match available.height {
-                AvailableSpace::Definite(h) => Some(f32::from(h)),
-                _ => None,
-            };
-
-            let limit_w = match (avail_w, max_w_abs) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
-            let limit_h = match (avail_h, max_h_abs) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
-
-            let mut fit_scale = 1.0_f32;
-            if let Some(lw) = limit_w {
-                if meta.width > lw {
-                    fit_scale = fit_scale.min((lw / meta.width).max(0.0));
-                }
-            }
-            if let Some(lh) = limit_h {
-                if meta.height > lh {
-                    fit_scale = fit_scale.min((lh / meta.height).max(0.0));
-                }
-            }
-
-            size(
-                px(snap_px(meta.width * fit_scale, scale)),
-                px(snap_px(meta.height * fit_scale, scale)),
-            )
-        }
-    }
+#[derive(Clone, Copy)]
+struct RasterParams {
+    kind: IconKind,
+    base_w_px: u32,
+    base_h_px: u32,
+    pix_w: u32,
+    pix_h: u32,
+    angle_qdeg: u16,
+    color: Option<[u8; 4]>,
 }
 
 fn svg_meta(bytes: &'static [u8]) -> SvgMeta {
@@ -528,24 +472,15 @@ fn rgba_to_bytes(rgba: Rgba) -> [u8; 4] {
     [to_u8(rgba.r), to_u8(rgba.g), to_u8(rgba.b), to_u8(rgba.a)]
 }
 
-fn rasterize_cached(
-    raw_svg: &'static [u8],
-    kind: IconKind,
-    base_width_px: u32,
-    base_height_px: u32,
-    pix_w: u32,
-    pix_h: u32,
-    angle_qdeg: u16,
-    color: Option<[u8; 4]>,
-) -> Arc<RenderImage> {
+fn rasterize_cached(raw_svg: &'static [u8], params: RasterParams) -> Arc<RenderImage> {
     let key = RasterCacheKey {
         svg_ptr: raw_svg.as_ptr() as usize,
         svg_len: raw_svg.len(),
-        kind,
-        base_width_px,
-        base_height_px,
-        angle_qdeg,
-        color,
+        kind: params.kind,
+        base_width_px: params.base_w_px,
+        base_height_px: params.base_h_px,
+        angle_qdeg: params.angle_qdeg,
+        color: params.color,
     };
 
     {
@@ -555,34 +490,14 @@ fn rasterize_cached(
         }
     }
 
-    let rendered = rasterize_svg(
-        raw_svg,
-        kind,
-        base_width_px,
-        base_height_px,
-        pix_w,
-        pix_h,
-        angle_qdeg,
-        color,
-    )
-        .unwrap_or_else(|| Arc::clone(&EMPTY_IMAGE));
+    let rendered = rasterize_svg(raw_svg, params).unwrap_or_else(|| Arc::clone(&EMPTY_IMAGE));
 
     let mut cache = RASTER_CACHE.lock().expect("icon raster cache poisoned");
     Arc::clone(cache.entry(key).or_insert(rendered))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn rasterize_svg(
-    raw_svg: &[u8],
-    kind: IconKind,
-    base_width_px: u32,
-    base_height_px: u32,
-    pix_w: u32,
-    pix_h: u32,
-    angle_qdeg: u16,
-    color: Option<[u8; 4]>,
-) -> Option<Arc<RenderImage>> {
-    let svg_bytes: Cow<'_, [u8]> = match (kind, color) {
+fn rasterize_svg(raw_svg: &[u8], params: RasterParams) -> Option<Arc<RenderImage>> {
+    let svg_bytes: Cow<'_, [u8]> = match (params.kind, params.color) {
         (IconKind::Colored, Some([r, g, b, _])) => {
             let svg_str = std::str::from_utf8(raw_svg).ok()?;
             let hex = format!("#{r:02x}{g:02x}{b:02x}");
@@ -593,50 +508,47 @@ fn rasterize_svg(
 
     let tree = Tree::from_data(&svg_bytes, &Options::default()).ok()?;
     let svg_size = tree.size();
-    let sx = base_width_px as f32 / svg_size.width();
-    let sy = base_height_px as f32 / svg_size.height();
+    let sx = params.base_w_px as f32 / svg_size.width();
+    let sy = params.base_h_px as f32 / svg_size.height();
     let scale = sx.min(sy);
 
-    let transform = if angle_qdeg == 0 {
-        let dx = ((pix_w as f32 - svg_size.width() * scale) * 0.5).round();
-        let dy = ((pix_h as f32 - svg_size.height() * scale) * 0.5).round();
+    let transform = if params.angle_qdeg == 0 {
+        let dx = ((params.pix_w as f32 - svg_size.width() * scale) * 0.5).round();
+        let dy = ((params.pix_h as f32 - svg_size.height() * scale) * 0.5).round();
         Transform::from_row(scale, 0.0, 0.0, scale, dx, dy)
     } else {
-        let angle_deg = angle_qdeg as f32 * 0.25;
+        let angle_deg = params.angle_qdeg as f32 * 0.25;
         Transform::from_translate(-svg_size.width() * 0.5, -svg_size.height() * 0.5)
             .post_scale(scale, scale)
             .post_rotate(angle_deg)
-            .post_translate(pix_w as f32 * 0.5, pix_h as f32 * 0.5)
+            .post_translate(params.pix_w as f32 * 0.5, params.pix_h as f32 * 0.5)
     };
 
-    let mut pixmap = Pixmap::new(pix_w, pix_h)?;
+    let mut pixmap = Pixmap::new(params.pix_w, params.pix_h)?;
     resvg::render(&tree, transform, &mut pixmap.as_mut());
 
     let mut data = pixmap.take();
 
-    match kind {
+    match params.kind {
         IconKind::Monochrome => {
-            let [tr, tg, tb, ta] = color.unwrap_or([0, 0, 0, 255]);
+            let [tr, tg, tb, ta] = params.color.unwrap_or([0, 0, 0, 255]);
             let ta32 = ta as u32;
 
-            for pixel in data.chunks_exact_mut(4) {
+            for pixel in data.as_chunks_mut::<4>().0 {
                 let a = pixel[3];
                 if a == 0 {
-                    pixel.fill(0);
+                    *pixel = [0, 0, 0, 0];
                 } else {
                     let out_a = ((a as u32 * ta32 + 127) / 255) as u8;
-                    pixel[0] = tb;
-                    pixel[1] = tg;
-                    pixel[2] = tr;
-                    pixel[3] = out_a;
+                    *pixel = [tb, tg, tr, out_a];
                 }
             }
         }
         IconKind::Colored => {
-            for pixel in data.chunks_exact_mut(4) {
+            for pixel in data.as_chunks_mut::<4>().0 {
                 let a = pixel[3];
                 if a == 0 {
-                    pixel.fill(0);
+                    *pixel = [0, 0, 0, 0];
                     continue;
                 }
 
@@ -644,22 +556,19 @@ fn rasterize_svg(
                     (pixel[0], pixel[1], pixel[2])
                 } else {
                     let a32 = a as u32;
-                    let unpremul = |c: u8| -> u8 {
-                        ((c as u32 * 255 + a32 / 2) / a32).min(255) as u8
-                    };
-                    (unpremul(pixel[0]), unpremul(pixel[1]), unpremul(pixel[2]))
+                    (
+                        unpremultiply_channel(pixel[0], a32),
+                        unpremultiply_channel(pixel[1], a32),
+                        unpremultiply_channel(pixel[2], a32),
+                    )
                 };
 
-                pixel[0] = b;
-                pixel[1] = g;
-                pixel[2] = r;
-                pixel[3] = a;
+                *pixel = [b, g, r, a];
             }
         }
     }
 
-    let rgba_image = RgbaImage::from_raw(pix_w, pix_h, data)?;
-    Some(Arc::new(RenderImage::new(smallvec![Frame::new(rgba_image)])))
+    render_image_from_raw(params.pix_w, params.pix_h, data)
 }
 
 define_icons! {

@@ -1,23 +1,23 @@
 use std::cell::RefCell;
 use std::f32::consts::PI;
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui_base::input::{EditorScrollbarContext, EditorScrollbarRenderer, TextareaState};
-use gpui_base::{ScrollbarAxis, ScrollbarHandle as BaseScrollbarHandle};
+use gpui_base::{Disableable, ScrollbarAxis, ScrollbarHandle as BaseScrollbarHandle};
 
-use gpui_base::motion::{transition, Easing, Transition};
-use gpui_base::{Disableable};
 use gpui::*;
 use gpui::prelude::FluentBuilder;
+use crate::constants::{DISABLED_OPACITY, NORMAL_TRANSITION};
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIcon;
+use crate::{impl_disableable, impl_styled};
 use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
+use crate::utils::layout::{center, overlay_fill};
 use crate::utils::rem_scale::spx;
+use crate::utils::transition::{use_bool_transition, PleasantEasing};
 
-const EXPAND_DURATION: Duration = Duration::from_millis(100);
-const BAR_THICKNESS: f32 = 12.0;
+pub(crate) const BAR_THICKNESS: f32 = 12.0;
 const LINE_BUTTON_SIZE: f32 = 14.0;
 const THUMB_MAX_THICKNESS: f32 = 6.0;
 const THUMB_COLLAPSED_SCALE: f32 = 0.35;
@@ -322,18 +322,8 @@ impl<H: ScrollableHandle> PleasantScrollBar<H> {
     }
 }
 
-impl<H: ScrollableHandle> Disableable for PleasantScrollBar<H> {
-    fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-}
-
-impl<H: ScrollableHandle> Styled for PleasantScrollBar<H> {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_disableable!(PleasantScrollBar<H: ScrollableHandle>);
+impl_styled!(PleasantScrollBar<H: ScrollableHandle>);
 
 impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -411,10 +401,10 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
         };
 
         let is_expanded = !self.allow_auto_hide || is_hovered || is_dragging;
-        let expand_progress = transition(
+        let expand_progress = use_bool_transition(
             expand_id,
-            if is_expanded { 1.0_f32 } else { 0.0_f32 },
-            Transition::new(EXPAND_DURATION).easing(Easing::EaseInOut),
+            is_expanded,
+            (NORMAL_TRANSITION, PleasantEasing::EaseInOut),
             window,
             cx,
         );
@@ -727,7 +717,7 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
             .when(!is_vertical, |this| {
                 this.flex_row().h(spx(BAR_THICKNESS)).w_full()
             })
-            .when(self.disabled, |this| this.opacity(0.5))
+            .when(self.disabled, |this| this.opacity(DISABLED_OPACITY))
             .when(!self.disabled, |this| {
                 this.on_hover(move |&hovered, _window, cx| {
                     root_hover_state.update(cx, |s, cx| {
@@ -740,9 +730,7 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
             })
             .when(expand_progress > 0.01, |this| {
                 this.child(
-                    div()
-                        .absolute()
-                        .inset_0()
+                    overlay_fill()
                         .rounded(spx(6.0))
                         .bg(track_bg)
                         .opacity(expand_progress),
@@ -755,6 +743,54 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
         root.style().refine(&self.style);
         root.into_any_element()
     }
+}
+
+pub(crate) fn vertical_scrollbar_overlay<H: ScrollableHandle>(
+    id: ElementId,
+    handle: H,
+    inset_bottom: bool,
+    allow_auto_hide: bool,
+    line_step: Option<Pixels>,
+    disabled: bool,
+) -> Div {
+    let mut sb = PleasantScrollBar::vertical(id, handle)
+        .allow_auto_hide(allow_auto_hide)
+        .disabled(disabled);
+    if let Some(step) = line_step {
+        sb = sb.line_step(step);
+    }
+
+    div()
+        .absolute()
+        .top_0()
+        .right_0()
+        .when(inset_bottom, |d| d.bottom(spx(BAR_THICKNESS)))
+        .when(!inset_bottom, |d| d.bottom_0())
+        .child(sb)
+}
+
+pub(crate) fn horizontal_scrollbar_overlay<H: ScrollableHandle>(
+    id: ElementId,
+    handle: H,
+    inset_right: bool,
+    allow_auto_hide: bool,
+    line_step: Option<Pixels>,
+    disabled: bool,
+) -> Div {
+    let mut sb = PleasantScrollBar::horizontal(id, handle)
+        .allow_auto_hide(allow_auto_hide)
+        .disabled(disabled);
+    if let Some(step) = line_step {
+        sb = sb.line_step(step);
+    }
+
+    div()
+        .absolute()
+        .left_0()
+        .bottom_0()
+        .when(inset_right, |d| d.right(spx(BAR_THICKNESS)))
+        .when(!inset_right, |d| d.right_0())
+        .child(sb)
 }
 
 pub fn pleasant_textarea_scrollbar(
@@ -781,37 +817,26 @@ pub fn pleasant_textarea_scrollbar(
             return Empty.into_any_element();
         }
 
-        div()
-            .absolute()
-            .inset_0()
-            .size_full()
+        overlay_fill()
             .when(show_vertical, |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .right_0()
-                        .when(show_horizontal, |d| d.bottom(spx(BAR_THICKNESS)))
-                        .when(!show_horizontal, |d| d.bottom_0())
-                        .child(
-                            PleasantScrollBar::vertical(base_id.with_suffix("v-bar"), ctx.clone())
-                                .allow_auto_hide(allow_auto_hide),
-                        ),
-                )
+                this.child(vertical_scrollbar_overlay(
+                    base_id.with_suffix("v-bar"),
+                    ctx.clone(),
+                    show_horizontal,
+                    allow_auto_hide,
+                    None,
+                    false,
+                ))
             })
             .when(show_horizontal, |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .bottom_0()
-                        .when(show_vertical, |d| d.right(spx(BAR_THICKNESS)))
-                        .when(!show_vertical, |d| d.right_0())
-                        .child(
-                            PleasantScrollBar::horizontal(base_id.with_suffix("h-bar"), ctx)
-                                .allow_auto_hide(allow_auto_hide),
-                        ),
-                )
+                this.child(horizontal_scrollbar_overlay(
+                    base_id.with_suffix("h-bar"),
+                    ctx,
+                    show_vertical,
+                    allow_auto_hide,
+                    None,
+                    false,
+                ))
             })
             .into_any_element()
     })
@@ -832,11 +857,8 @@ fn render_line_button(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let mut btn = div()
+    let mut btn = center()
         .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
         .rounded(spx(99.0))
         .when(is_vertical, |this| {
             this.w(spx(BAR_THICKNESS)).h(spx(LINE_BUTTON_SIZE))

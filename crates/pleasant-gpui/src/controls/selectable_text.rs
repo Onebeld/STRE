@@ -129,10 +129,10 @@ impl RenderOnce for PleasantSelectableText {
                             is_dark,
                             items,
                             move |cmd, cx| {
-                                if cmd == CMD_COPY {
-                                    if let Some(text) = selected {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(text));
-                                    }
+                                if cmd == CMD_COPY
+                                    && let Some(text) = selected
+                                {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(text));
                                 }
                             },
                             cx,
@@ -440,7 +440,7 @@ impl Element for SelectableTextElement {
         let layout_id = window.request_measured_layout(
             Style::default(),
             move |known_dimensions, available_space, window, cx| {
-                let wrap_width = known_dimensions.width.or_else(|| match available_space.width {
+                let wrap_width = known_dimensions.width.or(match available_space.width {
                     AvailableSpace::Definite(w) => Some(w),
                     _ => None,
                 });

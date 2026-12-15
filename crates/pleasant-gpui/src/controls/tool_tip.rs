@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use crate::constants::CONTROL_CORNER_RADIUS;
+use crate::constants::{CONTROL_CORNER_RADIUS, TOOLTIP_FADE_DURATION};
 use crate::controls::popup::{PopupAlign, PopupPlacement, PleasantPopup, use_anchor_bounds};
 use crate::effects::shadow::ShadowPreset;
 use crate::{impl_corner_radius, impl_styled};
@@ -10,7 +10,6 @@ use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::rem_scale::spx;
 
-const TOOLTIP_FADE_DURATION: Duration = Duration::from_millis(200);
 const DEFAULT_SHOW_DELAY: Duration = Duration::from_millis(400);
 const DEFAULT_MAX_WIDTH: Pixels = px(450.0);
 const TOOLTIP_PRIORITY: usize = 10;

@@ -14,8 +14,19 @@ impl ThemeColors {
     }
 }
 
-pub trait ColorExt {
+#[inline]
+pub fn contrast_rgba(bg: Rgba) -> Rgba {
+    let luminance = 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b;
+    if luminance > 155.0 / 255.0 {
+        rgb(0x111827)
+    } else {
+        rgb(0xffffff)
+    }
+}
+
+pub trait ColorExt: Sized {
     fn with_alpha(self, alpha: f32) -> Self;
+    fn multiply_alpha(self, factor: f32) -> Self;
     fn contrast_foreground(self) -> Hsla;
 }
 
@@ -27,13 +38,33 @@ impl ColorExt for Rgba {
     }
 
     #[inline]
+    fn multiply_alpha(mut self, factor: f32) -> Self {
+        self.a *= factor;
+        self
+    }
+
+    #[inline]
     fn contrast_foreground(self) -> Hsla {
-        let luminance = 0.2126 * self.r + 0.7152 * self.g + 0.0722 * self.b;
-        if luminance > 155.0 / 255.0 {
-            rgb(0x111827).into()
-        } else {
-            rgb(0xffffff).into()
-        }
+        contrast_rgba(self).into()
+    }
+}
+
+impl ColorExt for Hsla {
+    #[inline]
+    fn with_alpha(mut self, alpha: f32) -> Self {
+        self.a = alpha;
+        self
+    }
+
+    #[inline]
+    fn multiply_alpha(mut self, factor: f32) -> Self {
+        self.a *= factor;
+        self
+    }
+
+    #[inline]
+    fn contrast_foreground(self) -> Hsla {
+        contrast_rgba(Rgba::from(self)).into()
     }
 }
 
@@ -62,4 +93,41 @@ pub fn lerp_color(from: Hsla, to: Hsla, t: f32) -> Hsla {
         b: a.b + (b.b - a.b) * t,
         a: a.a + (b.a - a.a) * t,
     }.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pack_and_unpack_rgb_roundtrip() {
+        assert_eq!(unpack_rgb(0x123456), (18.0, 52.0, 86.0));
+        assert_eq!(pack_rgb(18.0, 52.0, 86.0), 0x123456);
+        assert_eq!(pack_rgb(-10.0, 300.0, 128.4), 0x00FF80);
+    }
+
+    #[test]
+    fn contrast_foreground_chooses_dark_on_light_and_light_on_dark() {
+        assert_eq!(contrast_rgba(rgb(0xffffff)), rgb(0x111827));
+        assert_eq!(contrast_rgba(rgb(0x000000)), rgb(0xffffff));
+        let white_hsla: Hsla = rgb(0xffffff).into();
+        assert_eq!(white_hsla.contrast_foreground(), rgb(0x111827).into());
+    }
+
+    #[test]
+    fn alpha_helpers_update_alpha_correctly() {
+        let base = rgb(0x336699);
+        assert!((base.with_alpha(0.4).a - 0.4).abs() < 1e-6);
+        assert!((base.with_alpha(0.8).multiply_alpha(0.5).a - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn lerp_color_interpolates_endpoints() {
+        let a: Hsla = rgb(0x000000).into();
+        let b: Hsla = rgb(0xffffff).into();
+        let mid = Rgba::from(lerp_color(a, b, 0.5));
+        assert!((mid.r - 0.5).abs() < 1e-4);
+        assert!((mid.g - 0.5).abs() < 1e-4);
+        assert!((mid.b - 0.5).abs() < 1e-4);
+    }
 }

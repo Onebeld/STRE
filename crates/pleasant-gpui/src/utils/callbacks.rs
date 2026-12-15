@@ -1,6 +1,7 @@
 use std::rc::Rc;
-use gpui::{App, ClickEvent, Window};
+use gpui::{AnyElement, App, ClickEvent, Window};
 
+pub type ElementRenderer = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 pub type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 pub type ActionHandler = Box<dyn Fn(&mut Window, &mut App) + 'static>;
 pub type ValueHandler<T> = Box<dyn Fn(T, &mut Window, &mut App) + 'static>;

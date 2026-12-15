@@ -1,18 +1,15 @@
-use std::time::{Duration, Instant};
-
-use gpui_base::Disableable;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::constants::ROUNDED_CONTROL_CORNER_RADIUS;
-use crate::system_accent::SystemAccent;
-use crate::theme::AppTheme;
+use crate::{impl_corner_radius, impl_disableable, impl_styled};
 use crate::utils::elements::ElementIdExt;
+use crate::utils::progress::{
+    normalize_progress, progress_gradient_brush, use_indeterminate_elapsed, use_progress_visuals,
+    VALUE_TRANSITION_DURATION,
+};
 use crate::utils::rem_scale::spx;
-use crate::utils::transition::{use_transition, PleasantEasing, use_bool_transition};
+use crate::utils::transition::{use_transition, PleasantEasing};
 
-const VALUE_TRANSITION_DURATION: Duration = Duration::from_millis(250);
-const MODE_FADE_DURATION: Duration = Duration::from_millis(197);
-const COLOR_TRANSITION_DURATION: Duration = Duration::from_millis(500);
 const INDETERMINATE_CYCLE_SECS: f32 = 2.0;
 
 const DEFAULT_MIN_LENGTH: f32 = 200.0;
@@ -26,10 +23,6 @@ pub enum ProgressBarOrientation {
     #[default]
     Horizontal,
     Vertical,
-}
-
-struct IndeterminateClock {
-    started_at: Instant,
 }
 
 #[derive(IntoElement)]
@@ -114,75 +107,30 @@ impl PleasantProgressBar {
         self
     }
 
-    pub fn corner_radius(mut self, radius: Pixels) -> Self {
-        self.corner_radius = radius;
-        self
-    }
-
     fn normalized_value(&self) -> f32 {
-        let range = self.maximum - self.minimum;
-        if range <= f64::EPSILON {
-            return 0.0;
-        }
-        ((self.value - self.minimum) / range).clamp(0.0, 1.0) as f32
+        normalize_progress(self.value, self.minimum, self.maximum)
     }
 }
 
-impl Disableable for PleasantProgressBar {
-    fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-}
-
-impl Styled for PleasantProgressBar {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_disableable!(PleasantProgressBar);
+impl_styled!(PleasantProgressBar);
+impl_corner_radius!(PleasantProgressBar);
 
 impl RenderOnce for PleasantProgressBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
-        let accent = *cx.global::<SystemAccent>();
         let is_horizontal = self.orientation == ProgressBarOrientation::Horizontal;
-
-        let track_bg = self.background.unwrap_or_else(|| theme.colors.control_color_3());
-
-        let (target_start, target_end) = if self.disabled {
-            let disabled_color = theme.colors.control_color_3();
-            (disabled_color, disabled_color)
-        } else if let Some(custom) = self.foreground {
-            (custom, custom)
-        } else {
-            (accent.color, accent.light_2)
-        };
-
-        let fg_start = use_transition(
-            self.id.with_suffix("fg-start"),
-            target_start,
-            (COLOR_TRANSITION_DURATION, PleasantEasing::EaseOut),
-            window,
-            cx,
-        );
-        let fg_end = use_transition(
-            self.id.with_suffix("fg-end"),
-            target_end,
-            (COLOR_TRANSITION_DURATION, PleasantEasing::EaseOut),
+        let visuals = use_progress_visuals(
+            &self.id,
+            self.background,
+            self.foreground,
+            self.disabled,
+            self.indeterminate,
             window,
             cx,
         );
 
-        let indicator_bg = if fg_start == fg_end {
-            Background::from(fg_start)
-        } else {
-            let angle = if is_horizontal { 90.0 } else { 0.0 };
-            linear_gradient(
-                angle,
-                linear_color_stop(fg_start, 0.0),
-                linear_color_stop(fg_end, 1.0),
-            )
-        };
+        let angle = if is_horizontal { 90.0 } else { 0.0 };
+        let indicator_bg = progress_gradient_brush(visuals.fg_start, visuals.fg_end, angle, 1.0);
 
         let animated_ratio = use_transition(
             self.id.with_suffix("value"),
@@ -192,29 +140,17 @@ impl RenderOnce for PleasantProgressBar {
             cx,
         );
 
-        let indet_opacity = use_bool_transition(
-            self.id.with_suffix("indet-mode"),
-            self.indeterminate,
-            (MODE_FADE_DURATION, PleasantEasing::Linear),
-            window,
-            cx,
-        );
-        let det_opacity = 1.0 - indet_opacity;
-
-        let show_determinate = det_opacity > 0.001 && animated_ratio > 0.0001;
-        let show_indeterminate = indet_opacity > 0.001;
+        let show_determinate = visuals.det_opacity > 0.001 && animated_ratio > 0.0001;
+        let show_indeterminate = visuals.indet_opacity > 0.001;
 
         let (bar1_pos, bar2_pos) = if show_indeterminate {
-            let clock = window.use_keyed_state(self.id.with_suffix("indet-clock"), cx, |_, _| {
-                IndeterminateClock {
-                    started_at: Instant::now(),
-                }
-            });
-
-            let elapsed = clock.read(cx).started_at.elapsed().as_secs_f32();
-            if !self.disabled {
-                window.request_animation_frame();
-            }
+            let elapsed = use_indeterminate_elapsed(
+                self.id.with_suffix("indet-clock"),
+                self.disabled,
+                false,
+                window,
+                cx,
+            );
 
             let cycle_t = (elapsed % INDETERMINATE_CYCLE_SECS) / INDETERMINATE_CYCLE_SECS;
 
@@ -236,7 +172,7 @@ impl RenderOnce for PleasantProgressBar {
             .relative()
             .overflow_hidden()
             .rounded(self.corner_radius)
-            .bg(track_bg)
+            .bg(visuals.track)
             .when(is_horizontal, |this| {
                 this.min_w(spx(DEFAULT_MIN_LENGTH)).h(spx(DEFAULT_THICKNESS))
             })
@@ -244,13 +180,12 @@ impl RenderOnce for PleasantProgressBar {
                 this.w(spx(DEFAULT_THICKNESS)).min_h(spx(DEFAULT_MIN_LENGTH))
             })
             .when(show_determinate, |this| {
-                let bg = indicator_bg.clone();
                 this.child(
                     div()
                         .absolute()
-                        .opacity(det_opacity)
+                        .opacity(visuals.det_opacity)
                         .rounded(self.corner_radius)
-                        .bg(bg)
+                        .bg(indicator_bg)
                         .when(is_horizontal, |bar| {
                             bar.top_0().bottom_0().left_0().w(relative(animated_ratio))
                         })
@@ -260,26 +195,24 @@ impl RenderOnce for PleasantProgressBar {
                 )
             })
             .when(show_indeterminate, |this| {
-                let bg1 = indicator_bg.clone();
-                let bg2 = indicator_bg;
                 this.child(
                     div()
                         .absolute()
                         .inset_0()
-                        .opacity(indet_opacity)
+                        .opacity(visuals.indet_opacity)
                         .child(indeterminate_bar(
                             is_horizontal,
                             bar1_pos,
                             INDET_BAR1_SIZE,
                             self.corner_radius,
-                            bg1,
+                            indicator_bg,
                         ))
                         .child(indeterminate_bar(
                             is_horizontal,
                             bar2_pos,
                             INDET_BAR2_SIZE,
                             self.corner_radius,
-                            bg2,
+                            indicator_bg,
                         )),
                 )
             });

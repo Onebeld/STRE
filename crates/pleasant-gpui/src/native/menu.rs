@@ -30,8 +30,7 @@ impl NativeMenuItem {
 
 #[cfg(target_os = "windows")]
 pub(crate) fn show_windows_system_menu(window: &Window, pos: Point<Pixels>, cx: &App) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
     use windows::Win32::Graphics::Gdi::ClientToScreen;
     use windows::Win32::UI::WindowsAndMessaging::{
         EnableMenuItem, GetSystemMenu, PostMessageW, TrackPopupMenu, MF_BYCOMMAND, MF_ENABLED,
@@ -39,19 +38,10 @@ pub(crate) fn show_windows_system_menu(window: &Window, pos: Point<Pixels>, cx: 
         WM_SYSCOMMAND,
     };
 
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+    let Some(hwnd_raw) = super::windows::window_hwnd_raw(window) else {
         return;
     };
-    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
-        return;
-    };
-    let hwnd_raw = win32.hwnd.get();
-
-    let scale = window.scale_factor();
-    let mut pt = POINT {
-        x: (f32::from(pos.x) * scale).round() as i32,
-        y: (f32::from(pos.y) * scale).round() as i32,
-    };
+    let mut pt = super::windows::client_point(window, pos);
     let maximized = window.is_maximized();
 
     cx.foreground_executor()
@@ -103,27 +93,18 @@ pub fn show_native_menu_async(
     on_select: impl FnOnce(usize, &mut App) + 'static,
     cx: &mut App,
 ) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows::core::PCWSTR;
-    use windows::Win32::Foundation::{HWND, POINT};
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Gdi::ClientToScreen;
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, DestroyMenu, LoadCursorW, SetCursor, TrackPopupMenu,
         IDC_ARROW, MF_ENABLED, MF_GRAYED, MF_STRING, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     };
 
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+    let Some(hwnd_raw) = super::windows::window_hwnd_raw(window) else {
         return;
     };
-    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
-        return;
-    };
-    let hwnd_raw = win32.hwnd.get();
-    let scale = window.scale_factor();
-    let mut pt = POINT {
-        x: (f32::from(pos.x) * scale).round() as i32,
-        y: (f32::from(pos.y) * scale).round() as i32,
-    };
+    let mut pt = super::windows::client_point(window, pos);
 
     cx.spawn(async move |cx| {
         let selected_id = unsafe {
@@ -162,7 +143,7 @@ pub fn show_native_menu_async(
         };
 
         if selected_id != 0 {
-            let _ = cx.update(|cx| on_select(selected_id, cx));
+            cx.update(|cx| on_select(selected_id, cx));
         }
     })
         .detach();

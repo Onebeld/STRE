@@ -3,6 +3,14 @@ use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use crate::utils::color::{pack_rgb, unpack_rgb};
 
+const DEFAULT_CRITICAL_COLOR: u32 = 0xC42B1CFF;
+const DEFAULT_SUCCESS_COLOR: u32 = 0x0F7B0FFF;
+const DEFAULT_CAUTION_COLOR: u32 = 0xECB500FF;
+const DEFAULT_NEUTRAL_COLOR: u32 = 0x4B6ACAFF;
+const DEFAULT_DANGER_COLOR: u32 = 0xD72F1EFF;
+const DEFAULT_DANGER_BORDER_COLOR: u32 = 0xB72B1DFF;
+const DEFAULT_DANGER_SELECTED_COLOR: u32 = 0xB93C22FF;
+
 macro_rules! define_theme_colors {
     ($($field:ident),* $(,)?) => {
         #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -39,6 +47,7 @@ macro_rules! define_theme_presets {
                         is_dark: $is_dark,
                         colors: ThemeColors {
                             $( $field: $val, )*
+                            ..ThemeColors::DEFAULT_SEMANTICS
                         },
                     }
                 }
@@ -79,6 +88,32 @@ define_theme_colors! {
     danger_color,
     danger_border_color,
     danger_selected_color,
+}
+
+impl ThemeColors {
+    const DEFAULT_SEMANTICS: Self = Self {
+        text_color_1: 0,
+        text_color_2: 0,
+        text_color_3: 0,
+        control_color_1: 0,
+        control_color_2: 0,
+        control_color_3: 0,
+        control_dark_color_1: 0,
+        control_dark_color_2: 0,
+        control_dark_color_3: 0,
+        control_border_color: 0,
+        background_color_1: 0,
+        background_color_2: 0,
+        background_color_3: 0,
+        background_color_4: 0,
+        critical_color: DEFAULT_CRITICAL_COLOR,
+        success_color: DEFAULT_SUCCESS_COLOR,
+        caution_color: DEFAULT_CAUTION_COLOR,
+        neutral_color: DEFAULT_NEUTRAL_COLOR,
+        danger_color: DEFAULT_DANGER_COLOR,
+        danger_border_color: DEFAULT_DANGER_BORDER_COLOR,
+        danger_selected_color: DEFAULT_DANGER_SELECTED_COLOR,
+    };
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -156,15 +191,6 @@ define_theme_presets! {
             background_color_2: 0xE6E6E6FF,
             background_color_3: 0xDEDEDEFF,
             background_color_4: 0xD9D9D9FF,
-
-            critical_color: 0xC42B1CFF,
-            success_color: 0x0F7B0FFF,
-            caution_color: 0xECB500FF,
-            neutral_color: 0x4B6ACAFF,
-
-            danger_color: 0xD72F1EFF,
-            danger_border_color: 0xB72B1DFF,
-            danger_selected_color: 0xB93C22FF
         }
     },
     dark {
@@ -189,15 +215,6 @@ define_theme_presets! {
             background_color_2: 0x252525FF,
             background_color_3: 0x313131FF,
             background_color_4: 0x3F3F3FFF,
-
-            critical_color: 0xC42B1CFF,
-            success_color: 0x0F7B0FFF,
-            caution_color: 0xECB500FF,
-            neutral_color: 0x4B6ACAFF,
-
-            danger_color: 0xD72F1EFF,
-            danger_border_color: 0xB72B1DFF,
-            danger_selected_color: 0xB93C22FF
         }
     },
     mint {
@@ -222,15 +239,6 @@ define_theme_presets! {
             background_color_2: 0xBDDECCFF,
             background_color_3: 0xADD9BFFF,
             background_color_4: 0x99CCAFFF,
-
-            critical_color: 0xC42B1CFF,
-            success_color: 0x0F7B0FFF,
-            caution_color: 0xECB500FF,
-            neutral_color: 0x4B6ACAFF,
-
-            danger_color: 0xD72F1EFF,
-            danger_border_color: 0xB72B1DFF,
-            danger_selected_color: 0xB93C22FF
         }
     },
     strawberry {
@@ -255,15 +263,6 @@ define_theme_presets! {
             background_color_2: 0xEDCAD0FF,
             background_color_3: 0xEDBEC7FF,
             background_color_4: 0xEDB2BEFF,
-
-            critical_color: 0xC42B1CFF,
-            success_color: 0x0F7B0FFF,
-            caution_color: 0xECB500FF,
-            neutral_color: 0x4B6ACAFF,
-
-            danger_color: 0xD72F1EFF,
-            danger_border_color: 0xB72B1DFF,
-            danger_selected_color: 0xB93C22FF
         }
     },
     ice {
@@ -288,15 +287,6 @@ define_theme_presets! {
             background_color_2: 0xC2EDEDFF,
             background_color_3: 0xB8E6E6FF,
             background_color_4: 0xA6DEDEFF,
-
-            critical_color: 0xC42B1CFF,
-            success_color: 0x0F7B0FFF,
-            caution_color: 0xECB500FF,
-            neutral_color: 0x4B6ACAFF,
-
-            danger_color: 0xD72F1EFF,
-            danger_border_color: 0xB72B1DFF,
-            danger_selected_color: 0xB93C22FF
         }
     },
     sunny {
@@ -321,15 +311,6 @@ define_theme_presets! {
             background_color_2: 0xDBD3A4FF,
             background_color_3: 0xD4CA94FF,
             background_color_4: 0xCCC185FF,
-
-            critical_color: 0xC42B1CFF,
-            success_color: 0x0F7B0FFF,
-            caution_color: 0xECB500FF,
-            neutral_color: 0x4B6ACAFF,
-
-            danger_color: 0xD72F1EFF,
-            danger_border_color: 0xB72B1DFF,
-            danger_selected_color: 0xB93C22FF
         }
     },
     spruce {
@@ -354,15 +335,6 @@ define_theme_presets! {
             background_color_2: 0x1A402DFF,
             background_color_3: 0x204533FF,
             background_color_4: 0x274C3AFF,
-
-            critical_color: 0xC42B1CFF,
-            success_color: 0x0F7B0FFF,
-            caution_color: 0xECB500FF,
-            neutral_color: 0x4B6ACAFF,
-
-            danger_color: 0xD72F1EFF,
-            danger_border_color: 0xB72B1DFF,
-            danger_selected_color: 0xB93C22FF
         }
     },
     cherry {
@@ -387,15 +359,6 @@ define_theme_presets! {
             background_color_2: 0x3B151BFF,
             background_color_3: 0x45191FFF,
             background_color_4: 0x521D24FF,
-
-            critical_color: 0xC42B1CFF,
-            success_color: 0x0F7B0FFF,
-            caution_color: 0xECB500FF,
-            neutral_color: 0x4B6ACAFF,
-
-            danger_color: 0xD72F1EFF,
-            danger_border_color: 0xB72B1DFF,
-            danger_selected_color: 0xB93C22FF
         }
     },
     cave {
@@ -420,11 +383,6 @@ define_theme_presets! {
             background_color_2: 0x283030FF,
             background_color_3: 0x303838FF,
             background_color_4: 0x384040FF,
-
-            critical_color: 0xC42B1CFF,
-            success_color: 0x0F7B0FFF,
-            caution_color: 0xECB500FF,
-            neutral_color: 0x4B6ACAFF,
 
             danger_color: 0xA71F0EFF,
             danger_border_color: 0x871B0DFF,
@@ -455,13 +413,6 @@ define_theme_presets! {
             background_color_4: 0x434A54FF,
 
             critical_color: 0xFF4B4BFF,
-            success_color: 0x0F7B0FFF,
-            caution_color: 0xECB500FF,
-            neutral_color: 0x4B6ACAFF,
-
-            danger_color: 0xD72F1EFF,
-            danger_border_color: 0xB72B1DFF,
-            danger_selected_color: 0xB93C22FF
         }
     }
 }
@@ -563,5 +514,36 @@ impl AppTheme {
             g + (255.0 - g) * amount,
             b + (255.0 - b) * amount,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presets_preserve_ids_dark_flags_and_semantic_overrides() {
+        let presets = AppTheme::presets();
+        assert_eq!(presets.len(), 10);
+
+        let light = AppTheme::light();
+        assert_eq!(light.id, ThemeId::Light);
+        assert!(!light.is_dark);
+        assert_eq!(light.colors.critical_color(), rgba(DEFAULT_CRITICAL_COLOR));
+        assert_eq!(light.colors.danger_color(), rgba(DEFAULT_DANGER_COLOR));
+
+        let cave = AppTheme::cave();
+        assert_eq!(cave.id, ThemeId::Cave);
+        assert!(cave.is_dark);
+        assert_eq!(cave.colors.danger_color(), rgba(0xA71F0EFF));
+        assert_eq!(cave.colors.danger_border_color(), rgba(0x871B0DFF));
+        assert_eq!(cave.colors.danger_selected_color(), rgba(0x892C12FF));
+        assert_eq!(cave.colors.success_color(), rgba(DEFAULT_SUCCESS_COLOR));
+
+        let lunar = AppTheme::lunar();
+        assert_eq!(lunar.id, ThemeId::Lunar);
+        assert!(lunar.is_dark);
+        assert_eq!(lunar.colors.critical_color(), rgba(0xFF4B4BFF));
+        assert_eq!(lunar.colors.danger_color(), rgba(DEFAULT_DANGER_COLOR));
     }
 }

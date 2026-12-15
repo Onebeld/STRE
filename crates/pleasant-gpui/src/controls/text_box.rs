@@ -1,7 +1,12 @@
-use crate::constants::{CONTROL_CORNER_RADIUS, NORMAL_TRANSITION, ROUNDED_CONTROL_CORNER_RADIUS, TEXTAREA_SCROLL_STEP};
+use crate::constants::{
+    CONTROL_CORNER_RADIUS, DISABLED_OPACITY, NORMAL_TRANSITION, ROUNDED_CONTROL_CORNER_RADIUS,
+    TEXTAREA_SCROLL_STEP,
+};
 use crate::controls::scroll_bar::{pleasant_textarea_scrollbar, textarea_text_overflows_y};
 use crate::controls::tool_tip::TooltipExt;
-use crate::effects::scroll_physics::{PleasantScrollPhysics, PleasantScrollPhysicsConfig};
+use crate::effects::scroll_physics::{
+    step_scroll_physics, HasScrollPhysics, PleasantScrollPhysics, PleasantScrollPhysicsConfig,
+};
 use crate::icons::PleasantIcon;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
@@ -83,6 +88,16 @@ struct TextBoxChromeState {
     mask_initialized: bool,
     scrollbar_ctx: Rc<RefCell<Option<EditorScrollbarContext>>>,
     scroll_physics: PleasantScrollPhysics,
+}
+
+impl HasScrollPhysics for TextBoxChromeState {
+    fn physics(&self) -> &PleasantScrollPhysics {
+        &self.scroll_physics
+    }
+
+    fn physics_mut(&mut self) -> &mut PleasantScrollPhysics {
+        &mut self.scroll_physics
+    }
 }
 
 #[derive(IntoElement)]
@@ -169,11 +184,6 @@ impl PleasantTextBox {
 
     pub fn read_only(mut self, read_only: bool) -> Self {
         self.read_only = read_only;
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
         self
     }
 
@@ -275,10 +285,10 @@ impl RenderOnce for PleasantTextBox {
             (c.revealed, init_mask, c.scrollbar_ctx.clone())
         });
 
-        if needs_mask_init {
-            if let TextBoxBackend::SingleLine(ref state) = self.backend {
-                state.update(cx, |s, cx| s.set_masked(true, window, cx));
-            }
+        if needs_mask_init
+            && let TextBoxBackend::SingleLine(ref state) = self.backend
+        {
+            state.update(cx, |s, cx| s.set_masked(true, window, cx));
         }
 
         let physics_cfg = PleasantScrollPhysicsConfig {
@@ -289,44 +299,39 @@ impl RenderOnce for PleasantTextBox {
             scroll_step: TEXTAREA_SCROLL_STEP,
         };
 
-        if let TextBoxBackend::MultiLine(ref textarea) = self.backend {
-            if let Some(ctx) = scrollbar_ctx_slot.borrow().clone() {
-                if chrome.read(cx).scroll_physics.needs_step(&ctx, physics_cfg) {
-                    let needs_next =
-                        chrome.update(cx, |c, _| c.scroll_physics.step(&ctx, physics_cfg));
-                    textarea.update(cx, |_, cx| cx.notify());
-                    if needs_next {
-                        window.request_animation_frame();
-                    }
-                }
-            }
+        if let TextBoxBackend::MultiLine(ref textarea) = self.backend
+            && let Some(ctx) = scrollbar_ctx_slot.borrow().clone()
+            && step_scroll_physics(&chrome, &ctx, physics_cfg, window, cx)
+        {
+            textarea.update(cx, |_, cx| cx.notify());
         }
 
         let show_clear =
             self.clearable && !is_multiline && !self.read_only && !self.disabled && !is_empty;
         let show_reveal = self.password && !is_multiline && !self.disabled && !is_empty;
 
+        macro_rules! configure_editor {
+            ($s:expr, $cx:expr) => {
+                $s.set_editor_style(editor_style);
+                $s.set_disabled(self.disabled, $cx);
+                $s.set_readonly(self.read_only, $cx);
+                if let Some(label) = self.label.clone() {
+                    $s.set_accessibility(InputAccessibility::new(None).with_label(Some(label)));
+                }
+            };
+        }
+
         let inner_input: AnyElement = match &self.backend {
             TextBoxBackend::SingleLine(state) => {
                 state.update(cx, |s, cx| {
-                    s.set_editor_style(editor_style);
-                    s.set_disabled(self.disabled, cx);
-                    s.set_readonly(self.read_only, cx);
-                    if let Some(label) = self.label.clone() {
-                        s.set_accessibility(InputAccessibility::new(None).with_label(Some(label)));
-                    }
+                    configure_editor!(s, cx);
                 });
                 Input::new(state).into_any_element()
             }
             TextBoxBackend::MultiLine(state) => {
                 let sb_id = self.id.with_suffix("scrollbar");
                 state.update(cx, |s, cx| {
-                    s.set_editor_style(editor_style);
-                    s.set_disabled(self.disabled, cx);
-                    s.set_readonly(self.read_only, cx);
-                    if let Some(label) = self.label.clone() {
-                        s.set_accessibility(InputAccessibility::new(None).with_label(Some(label)));
-                    }
+                    configure_editor!(s, cx);
                     s.set_scrollbar_renderer(Some(pleasant_textarea_scrollbar(
                         sb_id,
                         state.clone(),
@@ -510,7 +515,7 @@ impl RenderOnce for PleasantTextBox {
                     .text_size(spx(12.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(text_secondary)
-                    .when(self.disabled, |this| this.opacity(0.5))
+                    .when(self.disabled, |this| this.opacity(DISABLED_OPACITY))
                     .when(!self.disabled, |this| {
                         this.cursor_default()
                             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
