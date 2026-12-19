@@ -1,3 +1,5 @@
+//! Internal bounding-box geometry helpers (padding and border inset calculations).
+
 use gpui::{point, Bounds, Pixels, Style, size, px};
 
 pub(crate) fn content_bounds(bounds: Bounds<Pixels>, style: &Style, rem_size: Pixels) -> Bounds<Pixels> {

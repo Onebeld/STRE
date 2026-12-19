@@ -6,6 +6,7 @@ use crate::controls::button::{PleasantButton, PleasantButtonKind};
 use crate::icons::PleasantIcon;
 use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
+use crate::utils::rem_scale::px_to_spx;
 
 const CAPTION_BUTTON_WIDTH: Pixels = px(45.0);
 const CAPTION_ICON_SIZE: Pixels = px(12.0);
@@ -61,7 +62,7 @@ impl RenderOnce for PleasantCaptionButtons {
                            on_click: fn(&mut Window)| {
             let btn = PleasantButton::new(self.id.with_suffix(suffix))
                 .kind(kind)
-                .icon(icon.view().size(CAPTION_ICON_SIZE))
+                .icon(icon.view().size(px_to_spx(CAPTION_ICON_SIZE)))
                 .w(CAPTION_BUTTON_WIDTH)
                 .h_full()
                 .px_0()

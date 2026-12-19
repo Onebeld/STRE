@@ -1,3 +1,20 @@
+//! Single-line and multi-line text input controls.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use gpui_base::input::InputState;
+//! use pleasant_gpui::controls::text_box::PleasantTextBox;
+//!
+//! # fn example(state: Entity<InputState>) {
+//! let input = PleasantTextBox::new("search-box", &state)
+//!     .label("Search")
+//!     .clearable(true);
+//! # let _ = input;
+//! # }
+//! ```
+
 use crate::constants::{
     CONTROL_CORNER_RADIUS, DISABLED_OPACITY, NORMAL_TRANSITION, ROUNDED_CONTROL_CORNER_RADIUS,
     TEXTAREA_SCROLL_STEP,
@@ -25,6 +42,7 @@ use crate::utils::layout::{center, h_stack, v_stack};
 use crate::utils::rem_scale::{px_to_spx, spx};
 use crate::utils::style::PleasantStyledExt;
 
+/// Visual chrome variant for [`PleasantTextBox`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PleasantTextBoxKind {
     #[default]
@@ -100,6 +118,7 @@ impl HasScrollPhysics for TextBoxChromeState {
     }
 }
 
+/// Text editor supporting labels, password masking, clear button, error text, and scrollbars.
 #[derive(IntoElement)]
 pub struct PleasantTextBox {
     id: ElementId,
@@ -117,6 +136,7 @@ pub struct PleasantTextBox {
 }
 
 impl PleasantTextBox {
+    /// Creates a single-line text box backed by `state`.
     pub fn new(id: impl Into<ElementId>, state: &Entity<InputState>) -> Self {
         Self::with_backend(
             id.into(),
@@ -125,6 +145,7 @@ impl PleasantTextBox {
         )
     }
 
+    /// Creates a multi-line text area backed by `state`.
     pub fn multiline(id: impl Into<ElementId>, state: &Entity<TextareaState>) -> Self {
         Self::with_backend(
             id.into(),

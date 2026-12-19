@@ -1,3 +1,20 @@
+//! Virtualized, smoothly scrollable selectable list control ([`PleasantListBox`]).
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::list_box::PleasantListBox;
+//!
+//! let list = PleasantListBox::new("items-list")
+//!     .items(["First", "Second", "Third"])
+//!     .selected_index(Some(0))
+//!     .on_change(|index, _window, _cx| {
+//!         let _ = index;
+//!     });
+//! # let _ = list;
+//! ```
+
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -351,6 +368,7 @@ impl ListBoxState {
     }
 }
 
+/// Virtualized vertical list view with keyboard/pointer selection and inertial scrolling.
 #[derive(IntoElement)]
 pub struct PleasantListBox {
     id: ElementId,
@@ -376,6 +394,7 @@ pub struct PleasantListBox {
 }
 
 impl PleasantListBox {
+    /// Creates an empty [`PleasantListBox`] with `40px` default item height.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),

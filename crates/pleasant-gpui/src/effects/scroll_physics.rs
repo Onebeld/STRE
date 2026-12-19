@@ -1,3 +1,22 @@
+//! Smooth wheel interpolation and drag-to-scroll inertia physics for scrollable containers.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::effects::scroll_physics::{PleasantScrollPhysics, PleasantScrollPhysicsConfig};
+//!
+//! let mut physics = PleasantScrollPhysics::default();
+//! let _cfg = PleasantScrollPhysicsConfig {
+//!     can_scroll_x: false,
+//!     can_scroll_y: true,
+//!     animated_scroll: true,
+//!     inertia_enabled: true,
+//!     scroll_step: 20.0,
+//! };
+//! let _ = physics.is_pointer_down();
+//! ```
+
 use std::time::{Duration, Instant};
 use gpui::*;
 use crate::controls::scroll_bar::ScrollableHandle;
@@ -11,6 +30,7 @@ const STOP_EPSILON: f64 = 0.35;
 const MAX_INERTIA_PAUSE: Duration = Duration::from_millis(100);
 const CLICK_SUPPRESS_AFTER_DRAG: Duration = Duration::from_millis(50);
 
+/// Runtime flags controlling animated wheel stepping and drag inertia.
 #[derive(Clone, Copy)]
 pub struct PleasantScrollPhysicsConfig {
     pub can_scroll_x: bool,
@@ -20,6 +40,7 @@ pub struct PleasantScrollPhysicsConfig {
     pub scroll_step: f64,
 }
 
+/// Stateful per-container scroll physics controller integrating wheel targets and drag velocity.
 #[derive(Default)]
 pub struct PleasantScrollPhysics {
     target_offset: Option<(f64, f64)>,

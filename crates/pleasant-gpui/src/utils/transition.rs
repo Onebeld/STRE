@@ -1,7 +1,20 @@
+//! Easing curves, interpolated value state machines, and keyed GPUI frame-transition hooks.
+//!
+//! # Example
+//!
+//! ```rust
+//! use pleasant_gpui::utils::transition::{Lerp, PleasantEasing};
+//!
+//! let eased = PleasantEasing::EaseOutCubic.apply(0.5);
+//! assert!(eased > 0.5);
+//! assert_eq!(0.0_f32.lerp(10.0, 0.25), 2.5);
+//! ```
+
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::time::{Duration, Instant};
 use gpui::{App, ElementId, Hsla, Rgba, Window};
 
+/// Standard easing curves used across PleasantUI control transitions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PleasantEasing {
     Linear,
@@ -41,7 +54,9 @@ impl PleasantEasing {
     }
 }
 
+/// Trait for visual values that interpolate smoothly between animation frames.
 pub trait Lerp: Copy + PartialEq {
+    /// Interpolates linearly from `self` toward `target` at normalized fraction `t` (`0.0..=1.0`).
     fn lerp(self, target: Self, t: f32) -> Self;
 }
 
@@ -76,6 +91,7 @@ impl Lerp for Hsla {
     }
 }
 
+/// Stateful value transition tracker evaluated inside render passes.
 #[derive(Debug, Clone)]
 pub struct PleasantTransition<T: Lerp> {
     from: T,
@@ -165,6 +181,7 @@ impl<T: Lerp> PleasantTransition<T> {
     }
 }
 
+/// Duration and easing curve specification for a one-way transition.
 #[derive(Debug, Clone, Copy)]
 pub struct TransitionSpec {
     pub duration: Duration,
@@ -207,6 +224,7 @@ impl From<(Duration, PleasantEasing)> for TransitionSpec {
     }
 }
 
+/// Evaluates a keyed transition toward `target` during element rendering.
 pub fn use_transition_from<T: Lerp + 'static>(
     id: impl Into<ElementId>,
     initial: T,
@@ -235,6 +253,7 @@ pub fn use_transition<T: Lerp + 'static>(
     use_transition_from(id, target, target, spec, window, cx)
 }
 
+/// Asymmetric enter/exit [`TransitionSpec`] pair for boolean toggles.
 #[derive(Debug, Clone, Copy)]
 pub struct DirectionalSpec {
     pub enter: TransitionSpec,
@@ -261,6 +280,7 @@ impl From<TransitionSpec> for DirectionalSpec {
     }
 }
 
+/// Keyed boolean transition returning an eased `0.0..=1.0` progress scalar.
 pub fn use_bool_transition(
     id: impl Into<ElementId>,
     active: bool,

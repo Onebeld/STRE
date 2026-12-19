@@ -1,5 +1,18 @@
+//! Corner-rounding helpers for stacked or grouped control lists.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::utils::controls::grouped_corners;
+//!
+//! let middle = grouped_corners(div().rounded(px(8.0)), 1, 3);
+//! # let _ = middle;
+//! ```
+
 use gpui::Styled;
 
+/// Adjusts top/bottom corners of item `index` inside a vertically stacked group of `total` items.
 pub fn grouped_corners<E: Styled>(el: E, index: usize, total: usize) -> E {
     if total <= 1 {
         el

@@ -1,9 +1,27 @@
+//! XAML-style 2D grid layout ([`GridElement`]) with `Auto`, `Fixed`, and `Star` tracks, spans, and splitters.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::panels::grid::{GridElement, GridItem, GridLength};
+//!
+//! let grid = GridElement::new()
+//!     .columns([GridLength::fixed(px(200.0)), GridLength::STAR])
+//!     .rows([GridLength::auto(), GridLength::STAR])
+//!     .item(GridItem::new("Sidebar").at(0, 0).row_span(2))
+//!     .item(GridItem::new("Header").at(0, 1))
+//!     .item(GridItem::new("Content").at(1, 1));
+//! # let _ = grid;
+//! ```
+
 use std::rc::Rc;
 use gpui::*;
 use crate::controls::panels::common::grid_splitter::GridSplitter;
 use crate::impl_styled;
 use crate::utils::bounds::content_bounds;
 
+/// Sizing rule for a grid row or column track.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GridLength {
     Auto,
@@ -45,6 +63,7 @@ impl From<AbsoluteLength> for GridLength {
     }
 }
 
+/// Row or column definition carrying a [`GridLength`] and optional min/max bounds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TrackDef {
     pub size: GridLength,
@@ -169,6 +188,7 @@ impl GridSizes {
 
 pub type GridResizeCallback = Rc<dyn Fn(&GridSizes, &mut Window, &mut App)>;
 
+/// Persistent track sizes and layout metrics entity used with [`GridSplitter`].
 #[derive(Debug, Clone, Default)]
 pub struct GridState {
     pub columns: Vec<TrackDef>,
@@ -444,6 +464,7 @@ struct PendingSplitter {
     build: SplitterBuilder,
 }
 
+/// Child cell placement inside [`GridElement`] with row/column indices, spans, and alignment.
 pub struct GridItem {
     element: AnyElement,
     row: usize,
@@ -510,6 +531,7 @@ impl GridItem {
     }
 }
 
+/// Two-dimensional layout container supporting auto, fixed, and proportional star tracks.
 pub struct GridElement {
     id: Option<ElementId>,
     state: Option<Entity<GridState>>,

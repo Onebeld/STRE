@@ -1,3 +1,19 @@
+//! Deferred positioned overlay popup primitive used by menus, pickers, combo boxes, and tooltips.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::popup::{PleasantPopup, PopupAlign, PopupPlacement};
+//!
+//! let popup = PleasantPopup::new("my-popup")
+//!     .open(true)
+//!     .placement(PopupPlacement::Bottom)
+//!     .align(PopupAlign::Start)
+//!     .child(div().p_2().child("Popup content"));
+//! # let _ = popup;
+//! ```
+
 use std::time::Duration;
 
 use gpui::*;
@@ -9,6 +25,7 @@ use crate::theme::AppTheme;
 use crate::utils::callbacks::ActionHandler;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::InteractiveExt;
+use crate::utils::rem_scale::{px_to_spx, window_rem_scale};
 use crate::utils::transition::{use_bool_transition_from, TransitionSpec};
 
 const DEFAULT_OPEN_DURATION: Duration = Duration::from_millis(150);
@@ -18,6 +35,7 @@ const POINTER_CURSOR_OFFSET: f32 = 16.0;
 
 type PopupContent = Box<dyn FnOnce(Pixels, &mut Window, &mut App) -> AnyElement>;
 
+/// Placement strategy for [`PleasantPopup`] relative to anchor bounds or pointer position.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PopupPlacement {
     #[default]
@@ -28,8 +46,10 @@ pub enum PopupPlacement {
     Right,
     Pointer,
     PointerFixed,
+    AtPoint,
 }
 
+/// Cross-axis alignment of [`PleasantPopup`] relative to its anchor edge.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PopupAlign {
     #[default]
@@ -38,6 +58,7 @@ pub enum PopupAlign {
     End,
 }
 
+/// Animated deferred overlay container with click-outside dismissal and elevation shadows.
 #[derive(IntoElement)]
 pub struct PleasantPopup {
     id: ElementId,
@@ -65,6 +86,7 @@ pub struct PleasantPopup {
 }
 
 impl PleasantPopup {
+    /// Creates a closed [`PleasantPopup`] with default open/close timings and elevation shadow.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
@@ -227,7 +249,12 @@ impl RenderOnce for PleasantPopup {
         let (bounds_state, bounds_tracker) =
             use_bounds_state(self.id.with_suffix("bounds"), true, window, cx);
 
-        let Some(anchor) = self.anchor_bounds else {
+        let Some(anchor) = self.anchor_bounds.or_else(|| {
+            (self.placement == PopupPlacement::AtPoint)
+                .then_some(self.pointer_position)
+                .flatten()
+                .map(|pos| Bounds::new(pos, Size::default()))
+        }) else {
             return Empty.into_any_element();
         };
 
@@ -240,21 +267,24 @@ impl RenderOnce for PleasantPopup {
         let popup_bg: Hsla = theme.colors.background_color_1().into();
         let border_color: Hsla = theme.colors.control_color_2().into();
 
+        let scale = window_rem_scale(window);
+        let gap = self.gap * scale;
+        let window_margin = self.window_margin * scale;
         let viewport = window.viewport_size();
         let border_chrome = px(2.0);
-        let max_window_space = (viewport.height - self.window_margin * 2.0).max(px(32.0));
+        let max_window_space = (viewport.height - window_margin * 2.0).max(px(32.0 * scale));
 
         let space_below =
-            (viewport.height - anchor.bottom() - self.gap - self.window_margin).max(px(0.0));
-        let space_above = (anchor.top() - self.gap - self.window_margin).max(px(0.0));
+            (viewport.height - anchor.bottom() - gap - window_margin).max(px(0.0));
+        let space_above = (anchor.top() - gap - window_margin).max(px(0.0));
 
         let resolved_placement = match self.placement {
             PopupPlacement::Auto => {
                 let needed = self
                     .preferred_height
                     .or(self.max_height)
-                    .unwrap_or(px(200.0))
-                    .min(px(240.0));
+                    .unwrap_or(px(200.0 * scale))
+                    .min(px(240.0 * scale));
                 if space_below < needed + border_chrome && space_above > space_below {
                     PopupPlacement::Top
                 } else {
@@ -265,17 +295,17 @@ impl RenderOnce for PleasantPopup {
         };
 
         let usable_space = match resolved_placement {
-            PopupPlacement::Top if space_above >= px(64.0) => space_above,
-            PopupPlacement::Bottom if space_below >= px(64.0) => space_below,
+            PopupPlacement::Top if space_above >= px(64.0 * scale) => space_above,
+            PopupPlacement::Bottom if space_below >= px(64.0 * scale) => space_below,
             _ => max_window_space,
         };
 
-        let mut available_height = (usable_space - border_chrome).max(px(32.0));
+        let mut available_height = (usable_space - border_chrome).max(px(32.0 * scale));
         if let Some(max_h) = self.max_height {
             available_height = available_height.min(max_h);
         }
 
-        let max_window_width = (viewport.width - self.window_margin * 2.0).max(px(64.0));
+        let max_window_width = (viewport.width - window_margin * 2.0).max(px(64.0 * scale));
         let effective_max_width = self
             .max_width
             .map(|w| w.min(max_window_width))
@@ -288,27 +318,27 @@ impl RenderOnce for PleasantPopup {
                 .unwrap_or(available_height + border_chrome)
         });
 
-        let slide = self.slide_distance * (1.0 - progress);
+        let slide = self.slide_distance * scale * (1.0 - progress);
 
         let (anchor_pos, slide_x, slide_y) = match resolved_placement {
             PopupPlacement::Top => {
                 let x = Self::align_axis(anchor.left(), anchor.size.width, popup_width, self.align);
-                let y = (anchor.top() - self.gap - popup_height).max(self.window_margin);
+                let y = (anchor.top() - gap - popup_height).max(window_margin);
                 (point(x, y), px(0.0), px(slide))
             }
             PopupPlacement::Bottom | PopupPlacement::Auto => {
                 let x = Self::align_axis(anchor.left(), anchor.size.width, popup_width, self.align);
-                let y = anchor.bottom() + self.gap;
+                let y = anchor.bottom() + gap;
                 (point(x, y), px(0.0), px(-slide))
             }
             PopupPlacement::Left => {
-                let x = (anchor.left() - self.gap - popup_width).max(self.window_margin);
+                let x = (anchor.left() - gap - popup_width).max(window_margin);
                 let y =
                     Self::align_axis(anchor.top(), anchor.size.height, popup_height, self.align);
                 (point(x, y), px(slide), px(0.0))
             }
             PopupPlacement::Right => {
-                let x = anchor.right() + self.gap;
+                let x = anchor.right() + gap;
                 let y =
                     Self::align_axis(anchor.top(), anchor.size.height, popup_height, self.align);
                 (point(x, y), px(-slide), px(0.0))
@@ -318,10 +348,16 @@ impl RenderOnce for PleasantPopup {
                     .pointer_position
                     .unwrap_or_else(|| point(anchor.center().x, anchor.bottom()));
                 (
-                    point(pos.x, pos.y + px(POINTER_CURSOR_OFFSET) + self.gap),
+                    point(pos.x, pos.y + px(POINTER_CURSOR_OFFSET * scale) + gap),
                     px(0.0),
                     px(0.0),
                 )
+            }
+            PopupPlacement::AtPoint => {
+                let pos = self
+                    .pointer_position
+                    .unwrap_or_else(|| point(anchor.left(), anchor.top()));
+                (pos, px(0.0), px(-slide))
             }
         };
 
@@ -340,7 +376,7 @@ impl RenderOnce for PleasantPopup {
             .when(self.match_anchor_width, |this| {
                 this.min_w(anchor.size.width)
             })
-            .rounded(self.corner_radius)
+            .rounded(px_to_spx(self.corner_radius))
             .bg(popup_bg)
             .border_1()
             .border_color(border_color)

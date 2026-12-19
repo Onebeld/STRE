@@ -1,22 +1,41 @@
+//! Window title bar variants ([`TitleBarType`]) and custom Pleasant chrome header.
+
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::theme::AppTheme;
 use crate::controls::chrome::caption_buttons::PleasantCaptionButtons;
 use crate::native::menu::show_windows_system_menu;
+use crate::utils::rem_scale::spx;
 
 const MACOS_TRAFFIC_LIGHTS_INSET: Pixels = px(76.0);
 const NAV_VIEW_LEFT_OFFSET: Pixels = px(45.0);
 
+/// Chrome title bar height and padding preset passed to [`PleasantWindowOptions`](crate::controls::chrome::PleasantWindowOptions).
+///
+/// # Example
+///
+/// ```rust
+/// use pleasant_gpui::controls::chrome::title_bar::TitleBarType;
+///
+/// let bar = TitleBarType::ClassicExtended;
+/// assert!(!bar.is_compact());
+/// assert!(f32::from(bar.height()) >= 36.0);
+/// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TitleBarType {
+    /// Standard window title bar (`32px` Windows / `24px` macOS).
     #[default]
     Classic,
+    /// Taller title bar (`44px` Windows / `36px` macOS) suitable for tabs or search inputs.
     ClassicExtended,
+    /// Extended title bar reserving left offset for a navigation view toggle button.
     NavigationViewClassicExtended,
+    /// Compact utility title bar (`27px` Windows / `23px` macOS).
     Compact,
 }
 
 impl TitleBarType {
+    /// Returns the OS-appropriate title bar height in device-independent [`Pixels`].
     pub fn height(self) -> Pixels {
         let is_macos = cfg!(target_os = "macos");
         match self {
@@ -32,10 +51,12 @@ impl TitleBarType {
         }
     }
 
+    /// Returns `true` for [`TitleBarType::Compact`].
     pub fn is_compact(self) -> bool {
         matches!(self, Self::Compact)
     }
 
+    /// Additional left inset reserved for navigation chrome when applicable.
     pub fn left_offset(self) -> Pixels {
         match self {
             Self::NavigationViewClassicExtended => NAV_VIEW_LEFT_OFFSET,
@@ -98,7 +119,7 @@ impl PleasantTitleBar {
 
     pub fn title(self, text: impl Into<SharedString>) -> Self {
         let text = text.into();
-        self.title_element(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).child(text))
+        self.title_element(div().text_size(spx(12.0)).font_weight(FontWeight::MEDIUM).child(text))
     }
 
     pub fn subtitle(mut self, text: impl Into<SharedString>) -> Self {
@@ -142,9 +163,9 @@ impl RenderOnce for PleasantTitleBar {
             self.icon.is_some() || self.title.is_some() || self.subtitle.is_some();
 
         let title_panel_ml = if self.title_bar_type.is_compact() {
-            px(0.0)
+            spx(0.0)
         } else {
-            px(5.0)
+            spx(5.0)
         };
 
         let left_offset = self.title_bar_type.left_offset();
@@ -203,14 +224,14 @@ impl RenderOnce for PleasantTitleBar {
                                 .flex()
                                 .flex_row()
                                 .items_center()
-                                .gap(px(5.0))
+                                .gap(spx(5.0))
                                 .when_some(self.icon, |row, icon_src| {
                                     row.child(
                                         div()
-                                            .w(px(16.0))
-                                            .h(px(16.0))
-                                            .ml(px(10.0))
-                                            .mr(px(5.0))
+                                            .w(spx(16.0))
+                                            .h(spx(16.0))
+                                            .ml(spx(10.0))
+                                            .mr(spx(5.0))
                                             .opacity(inactive_opacity)
                                             .child(icon_src)
                                     )
@@ -228,8 +249,8 @@ impl RenderOnce for PleasantTitleBar {
                                 .when_some(self.subtitle, |row, subtitle| {
                                     row.child(
                                         div()
-                                            .ml(px(3.0))
-                                            .text_size(px(12.0))
+                                            .ml(spx(3.0))
+                                            .text_size(spx(12.0))
                                             .text_color(theme.colors.text_color_3())
                                             .child(subtitle),
                                     )

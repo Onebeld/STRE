@@ -1,3 +1,18 @@
+//! Queued floating toast/snackbar notifications ([`PleasantSnackbar`]).
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::overlay::snackbar::{NotificationType, PleasantSnackbar};
+//!
+//! # fn notify(window: &mut Window, cx: &mut App) {
+//! let _handle = PleasantSnackbar::new("Settings saved")
+//!     .notification_type(NotificationType::Success)
+//!     .show(window, cx);
+//! # }
+//! ```
+
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -29,6 +44,7 @@ type CustomActionBuilder = Rc<dyn Fn(&SnackbarHandle, &mut Window, &mut App) -> 
 type ClosingHandler = Box<dyn Fn(SnackbarCloseReason, &mut Window, &mut App) -> bool>;
 type ClosedHandler = Box<dyn FnOnce(SnackbarCloseReason, &mut App)>;
 
+/// Semantic severity category determining icon and accent stripe of [`PleasantSnackbar`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum NotificationType {
     #[default]
@@ -58,6 +74,7 @@ impl NotificationType {
     }
 }
 
+/// Reason a [`PleasantSnackbar`] closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SnackbarCloseReason {
     Timeout,
@@ -66,6 +83,7 @@ pub enum SnackbarCloseReason {
     Programmatic,
 }
 
+/// Handle allowing programmatic dismissal of a queued or visible [`PleasantSnackbar`].
 #[derive(Clone)]
 pub struct SnackbarHandle {
     id: OverlayId,
@@ -96,6 +114,7 @@ impl SnackbarHandle {
     }
 }
 
+/// Queued, animated floating notification banner rendered through [`PleasantOverlayHost`].
 pub struct PleasantSnackbar {
     message: SharedString,
     title: Option<SharedString>,

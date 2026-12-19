@@ -1,3 +1,15 @@
+//! Color contrast selection, alpha adjustment, RGB packing, and linear interpolation.
+//!
+//! # Example
+//!
+//! ```rust
+//! use pleasant_gpui::utils::color::{pack_rgb, unpack_rgb};
+//!
+//! let hex = pack_rgb(37.0, 99.0, 235.0);
+//! assert_eq!(hex, 0x2563EB);
+//! assert_eq!(unpack_rgb(hex), (37.0, 99.0, 235.0));
+//! ```
+
 use gpui::{rgb, Hsla, Rgba};
 use crate::theme::ThemeColors;
 use crate::utils::interactive::PointerState;
@@ -14,6 +26,7 @@ impl ThemeColors {
     }
 }
 
+/// Selects dark or white foreground contrast color based on relative luminance of `bg`.
 #[inline]
 pub fn contrast_rgba(bg: Rgba) -> Rgba {
     let luminance = 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b;
@@ -24,9 +37,13 @@ pub fn contrast_rgba(bg: Rgba) -> Rgba {
     }
 }
 
+/// Ergonomic alpha and accessible contrast helpers for `Rgba` and `Hsla`.
 pub trait ColorExt: Sized {
+    /// Returns a copy with alpha replaced by `alpha`.
     fn with_alpha(self, alpha: f32) -> Self;
+    /// Returns a copy with alpha multiplied by `factor`.
     fn multiply_alpha(self, factor: f32) -> Self;
+    /// Chooses dark or light text color contrasting with `self`.
     fn contrast_foreground(self) -> Hsla;
 }
 
@@ -68,6 +85,7 @@ impl ColorExt for Hsla {
     }
 }
 
+/// Unpacks a `0xRRGGBB` integer into `(r, g, b)` floats (`0.0..=255.0`).
 pub fn unpack_rgb(hex: u32) -> (f32, f32, f32) {
     (
         ((hex >> 16) & 0xff) as f32,
@@ -76,6 +94,7 @@ pub fn unpack_rgb(hex: u32) -> (f32, f32, f32) {
     )
 }
 
+/// Packs `(r, g, b)` channel values (`0.0..=255.0`) into a `0xRRGGBB` integer.
 pub fn pack_rgb(r: f32, g: f32, b: f32) -> u32 {
     let r = r.clamp(0.0, 255.0).round() as u32;
     let g = g.clamp(0.0, 255.0).round() as u32;
@@ -83,6 +102,7 @@ pub fn pack_rgb(r: f32, g: f32, b: f32) -> u32 {
     (r << 16) | (g << 8) | b
 }
 
+/// Linearly interpolates between `from` and `to` in RGBA space by factor `t`.
 pub fn lerp_color(from: Hsla, to: Hsla, t: f32) -> Hsla {
     let a = Rgba::from(from);
     let b = Rgba::from(to);

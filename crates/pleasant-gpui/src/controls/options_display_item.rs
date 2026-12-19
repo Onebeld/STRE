@@ -1,3 +1,20 @@
+//! Settings-style option card supporting header, description, icon, action slot, and expansion.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::options_display_item::OptionsDisplayItem;
+//! use pleasant_gpui::controls::toggle_switch::PleasantToggleSwitch;
+//! use pleasant_gpui::icons::PleasantIcon;
+//!
+//! let row = OptionsDisplayItem::new("sync-option", "Cloud Sync")
+//!     .description("Automatically keep workspace preferences synchronized.")
+//!     .icon(PleasantIcon::ALERT_CIRCLE)
+//!     .action_button(PleasantToggleSwitch::new("sync-switch").checked(true));
+//! # let _ = row;
+//! ```
+
 use std::f32::consts::PI;
 use std::time::Duration;
 
@@ -21,6 +38,7 @@ use crate::utils::transition::{use_bool_transition, TransitionSpec, use_transiti
 const EXPAND_DURATION: Duration = Duration::from_millis(175);
 const COLLAPSE_DURATION: Duration = Duration::from_millis(75);
 
+/// Display row for settings pages with optional navigation chevron or collapsible details.
 #[derive(IntoElement)]
 pub struct OptionsDisplayItem {
     id: ElementId,
@@ -39,6 +57,7 @@ pub struct OptionsDisplayItem {
 }
 
 impl OptionsDisplayItem {
+    /// Creates an [`OptionsDisplayItem`] with the given `id` and `header` title.
     pub fn new(id: impl Into<ElementId>, header: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),

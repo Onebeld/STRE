@@ -1,15 +1,9 @@
+use crate::vectors::AppIcons;
 use gpui::*;
-use rust_i18n::t;
-use pleasant_gpui::controls::button::{PleasantButton};
-use pleasant_gpui::controls::overlay::message_box::MessageBox;
-use pleasant_gpui::controls::overlay::snackbar::PleasantSnackbar;
-use pleasant_gpui::controls::progress_bar::PleasantProgressBar;
-use pleasant_gpui::controls::progress_ring::PleasantProgressRing;
-use pleasant_gpui::controls::selectable_text::PleasantSelectableText;
-use pleasant_gpui::images::PleasantImage;
-use pleasant_gpui::theme::AppTheme;
+use pleasant_gpui::controls::button::PleasantButton;
 use pleasant_gpui::utils::rem_scale::spx;
-use crate::vectors::{AppIcons};
+use rust_i18n::t;
+use crate::modals::export_dialog::show_export_dialog;
 
 pub enum HomeEvent {
     OpenSettings,
@@ -18,7 +12,7 @@ pub enum HomeEvent {
 
 pub struct HomePage;
 
-impl EventEmitter<HomeEvent> for HomePage { }
+impl EventEmitter<HomeEvent> for HomePage {}
 
 impl HomePage {
     pub fn new() -> HomePage {
@@ -41,6 +35,7 @@ impl Render for HomePage {
                     .flex()
                     .gap_2()
                     .items_center()
+                    .mb_5()
                     .child(
                         AppIcons::APP_LOGO_ICON.view().size(px(50.0))
                     )
@@ -51,13 +46,13 @@ impl Render for HomePage {
                     )
             )
             .child(
-                PleasantButton::new("btn-message")
-                    .icon(AppIcons::SETTINGS_ICON)
-                    .label("Тест")
+                PleasantButton::new("btn-extract")
+                    .accent()
+                    .medium()
+                    .label(t!("home.extract-tunings"))
+                    .w_72()
                     .on_click(cx.listener(|_this, _event, window, cx| {
-                        PleasantSnackbar::new("Настройки успешно сохранены")
-                            .success()
-                            .show(window, cx);
+                        let result = show_export_dialog(window, cx);
                     }))
             )
             .child(

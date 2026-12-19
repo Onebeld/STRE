@@ -1,3 +1,19 @@
+//! Embedded vector icons, tinted SVG rasterization cache, and custom icon macros.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::icons::PleasantIcon;
+//! use pleasant_gpui::utils::rem_scale::spx;
+//!
+//! let icon = PleasantIcon::CHECK
+//!     .view()
+//!     .size(spx(16.0))
+//!     .color(hsla(0.58, 0.8, 0.5, 1.0));
+//! # let _ = icon;
+//! ```
+
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::panic::Location;
@@ -49,6 +65,18 @@ macro_rules! define_icons {
     };
 }
 
+/// Declares strongly typed [`PleasantIcon`] constants embedded at compile time from SVG files.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// pleasant_gpui::pleasant_icons! {
+///     pub struct AppIcons;
+///     monochrome "assets/icons" {
+///         LOGO => "logo.svg",
+///     }
+/// }
+/// ```
 #[macro_export]
 macro_rules! pleasant_icons {
     (
@@ -141,10 +169,12 @@ static EMPTY_IMAGE: LazyLock<Arc<RenderImage>> = LazyLock::new(|| {
     Arc::new(RenderImage::new(smallvec![Frame::new(rgba)]))
 });
 
+/// Evicts only tinted monochrome icon textures from the raster cache (e.g. after a theme switch).
 pub fn clear_tinted_icon_cache(cx: &mut App) {
     evict_icon_cache(cx, |key| key.color.is_some());
 }
 
+/// Evicts all rasterized SVG icon textures from the cache.
 pub fn clear_all_icon_cache(cx: &mut App) {
     evict_icon_cache(cx, |_| true);
 }
@@ -171,9 +201,12 @@ fn evict_icon_cache(cx: &mut App, mut should_evict: impl FnMut(&RasterCacheKey) 
     drop_render_images(evicted, cx);
 }
 
+/// Determines whether an SVG icon inherits foreground tint or keeps original embedded colors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IconKind {
+    /// Tinted to the active text/explicit color (unless the SVG lacks `currentColor` rules).
     Monochrome,
+    /// Rendered with its native multi-color palette.
     Colored,
 }
 
@@ -194,6 +227,7 @@ impl SvgMeta {
     }
 }
 
+/// Lightweight handle to an embedded SVG icon asset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PleasantIcon {
     bytes: &'static [u8],
@@ -201,6 +235,7 @@ pub struct PleasantIcon {
 }
 
 impl PleasantIcon {
+    /// Constructs a monochrome [`PleasantIcon`] from static SVG bytes.
     pub const fn monochrome(bytes: &'static [u8]) -> Self {
         Self {
             bytes,
@@ -208,6 +243,7 @@ impl PleasantIcon {
         }
     }
 
+    /// Constructs a full-color [`PleasantIcon`] from static SVG bytes.
     pub const fn colored(bytes: &'static [u8]) -> Self {
         Self {
             bytes,
@@ -215,14 +251,17 @@ impl PleasantIcon {
         }
     }
 
+    /// Returns the raw SVG byte slice.
     pub const fn svg_bytes(self) -> &'static [u8] {
         self.bytes
     }
 
+    /// Returns the [`IconKind`] tint mode of this icon.
     pub const fn kind(self) -> IconKind {
         self.kind
     }
 
+    /// Creates a configurable [`PleasantIconView`] element for rendering in GPUI.
     pub fn view(self) -> PleasantIconView {
         PleasantIconView::new(self)
     }
@@ -246,6 +285,7 @@ impl IntoElement for PleasantIcon {
     }
 }
 
+/// GPUI element that rasterizes and renders a [`PleasantIcon`] with optional rotation and tint.
 pub struct PleasantIconView {
     icon: PleasantIcon,
     style: StyleRefinement,
@@ -255,6 +295,7 @@ pub struct PleasantIconView {
 }
 
 impl PleasantIconView {
+    /// Creates a new view wrapping `icon`.
     pub fn new(icon: PleasantIcon) -> Self {
         Self {
             icon,
@@ -265,26 +306,31 @@ impl PleasantIconView {
         }
     }
 
+    /// Rotates the icon clockwise by `radians`.
     pub fn rotate(mut self, radians: impl Into<Radians>) -> Self {
         self.rotation = Some(radians.into());
         self
     }
 
+    /// Rotates the icon clockwise by `degrees`.
     pub fn rotate_deg(mut self, degrees: f32) -> Self {
         self.rotation = Some(Radians(degrees.to_radians()));
         self
     }
 
+    /// Forces monochrome tinting regardless of the underlying [`IconKind`].
     pub fn monochrome(mut self) -> Self {
         self.kind_override = Some(IconKind::Monochrome);
         self
     }
 
+    /// Preserves the SVG's embedded colors regardless of the underlying [`IconKind`].
     pub fn colored(mut self) -> Self {
         self.kind_override = Some(IconKind::Colored);
         self
     }
 
+    /// Overrides the tint color applied when rendering as monochrome.
     pub fn color(mut self, color: impl Into<Hsla>) -> Self {
         self.color_override = Some(color.into());
         self

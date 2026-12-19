@@ -1,3 +1,21 @@
+//! Drop-down selection control backed by a virtualized [`PleasantPopup`] list.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::combo_box::PleasantComboBox;
+//!
+//! let combo = PleasantComboBox::new("preset")
+//!     .placeholder("Choose a preset")
+//!     .items(["Light", "Dark", "System"])
+//!     .selected_index(Some(2))
+//!     .on_change(|idx, _window, _cx| {
+//!         let _ = idx;
+//!     });
+//! # let _ = combo;
+//! ```
+
 use std::rc::Rc;
 
 use gpui::*;
@@ -34,6 +52,7 @@ struct ComboBoxState {
     scroll_handle: VirtualScrollHandle,
 }
 
+/// Selectable drop-down control supporting string items or custom item renderers.
 #[derive(IntoElement)]
 pub struct PleasantComboBox {
     id: ElementId,
@@ -49,6 +68,7 @@ pub struct PleasantComboBox {
 }
 
 impl PleasantComboBox {
+    /// Creates an empty [`PleasantComboBox`] with the given `id`.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
@@ -64,11 +84,13 @@ impl PleasantComboBox {
         }
     }
 
+    /// Populates the list from string-convertible labels.
     pub fn items(mut self, items: impl IntoIterator<Item = impl Into<SharedString>>) -> Self {
         self.items = text_renderers(items);
         self
     }
 
+    /// Appends a single custom-rendered item row.
     pub fn item<E: IntoElement>(
         mut self,
         render: impl Fn(&mut Window, &mut App) -> E + 'static,
@@ -77,6 +99,7 @@ impl PleasantComboBox {
         self
     }
 
+    /// Populates the list by mapping typed values `T` through a custom row renderer.
     pub fn items_with<T: 'static, E: IntoElement>(
         mut self,
         items: impl IntoIterator<Item = T>,
@@ -86,31 +109,37 @@ impl PleasantComboBox {
         self
     }
 
+    /// Sets the selected item index, or `None` for placeholder state.
     pub fn selected_index(mut self, index: Option<usize>) -> Self {
         self.selected_index = index;
         self
     }
 
+    /// Sets placeholder text displayed when no item is selected.
     pub fn placeholder(mut self, text: impl Into<SharedString>) -> Self {
         self.placeholder = Some(text.into());
         self
     }
 
+    /// Caps the drop-down popup height (in base `1.0x` pixels, scaled automatically).
     pub fn max_drop_down_height(mut self, height: Pixels) -> Self {
         self.max_drop_down_height = height;
         self
     }
 
+    /// Caps the drop-down popup width (in base `1.0x` pixels, scaled automatically).
     pub fn max_drop_down_width(mut self, width: Pixels) -> Self {
         self.max_drop_down_width = width;
         self
     }
 
+    /// Highlights the trigger border with the theme error color.
     pub fn error(mut self, error: bool) -> Self {
         self.error = error;
         self
     }
 
+    /// Registers a callback invoked with the newly selected item index.
     pub fn on_change(
         mut self,
         handler: impl Fn(usize, &mut Window, &mut App) + 'static,
@@ -160,13 +189,14 @@ impl RenderOnce for PleasantComboBox {
             Some(
                 canvas(
                     move |_bounds, window, cx| {
+                        let scale = window_rem_scale(window);
                         let mut max_w = 0.0_f32;
                         for render_item in &sample {
                             let mut el = render_item(window, cx);
                             let size = el.layout_as_root(
                                 Size {
                                     width: AvailableSpace::MaxContent,
-                                    height: AvailableSpace::Definite(px(ITEM_HEIGHT)),
+                                    height: AvailableSpace::Definite(px(ITEM_HEIGHT * scale)),
                                 },
                                 window,
                                 cx,
@@ -174,7 +204,7 @@ impl RenderOnce for PleasantComboBox {
                             max_w = max_w.max(f32::from(size.width));
                         }
 
-                        let measured = px(max_w + ITEM_HORIZONTAL_CHROME * window_rem_scale(window));
+                        let measured = px(max_w + ITEM_HORIZONTAL_CHROME * scale);
 
                         measure_state.update(cx, |s, cx| {
                             if s.measured_content_width != Some(measured) {
@@ -277,21 +307,25 @@ impl RenderOnce for PleasantComboBox {
         let items = self.items;
         let list_id = self.id.with_suffix("list");
 
+        let scale = window_rem_scale(window);
+        let scaled_item_h = ITEM_HEIGHT * scale;
         let preferred_height = if item_count == 0 {
-            px(56.0)
+            px(56.0 * scale)
         } else {
-            px(item_count as f32 * ITEM_HEIGHT + 8.0)
+            px(item_count as f32 * scaled_item_h + 8.0 * scale)
         };
 
-        let anchor_w = trigger_bounds.map(|b| b.size.width).unwrap_or(px(64.0));
-        let max_popup_w = self.max_drop_down_width.max(anchor_w);
+        let anchor_w = trigger_bounds
+            .map(|b| b.size.width)
+            .unwrap_or_else(|| px(64.0 * scale));
+        let max_popup_w = (self.max_drop_down_width * scale).max(anchor_w);
         let border_w = px(2.0);
 
         let popup = PleasantPopup::new(self.id.with_suffix("popup"))
             .open(is_open)
             .anchor_bounds(trigger_bounds)
             .max_width(max_popup_w)
-            .max_height(self.max_drop_down_height)
+            .max_height(self.max_drop_down_height * scale)
             .preferred_height(preferred_height)
             .on_dismiss(move |_window, cx| {
                 dismiss_state.update(cx, |s, cx| {
@@ -311,13 +345,16 @@ impl RenderOnce for PleasantComboBox {
                         .child("No elements")
                         .into_any_element()
                 } else {
-                    let total_list_h = px(item_count as f32 * ITEM_HEIGHT);
-                    let max_list_h = (available_height - px(8.0)).max(px(ITEM_HEIGHT));
+                    let scale = window_rem_scale(window);
+                    let scaled_item_h = ITEM_HEIGHT * scale;
+                    let total_list_h = px(item_count as f32 * scaled_item_h);
+                    let max_list_h =
+                        (available_height - px(8.0 * scale)).max(px(scaled_item_h));
                     let list_height = total_list_h.min(max_list_h);
                     let has_scrollbar = total_list_h > max_list_h + px(1.0);
 
                     let extra_sb = if has_scrollbar {
-                        px(SCROLLBAR_RESERVE * window_rem_scale(window))
+                        px(SCROLLBAR_RESERVE * scale)
                     } else {
                         px(0.0)
                     };
@@ -335,7 +372,7 @@ impl RenderOnce for PleasantComboBox {
                         .child(
                             PleasantListBox::new(list_id)
                                 .preset(ListItemPreset::ComboBox)
-                                .item_height(px(ITEM_HEIGHT))
+                                .item_height(px(scaled_item_h))
                                 .w(list_width)
                                 .h(list_height)
                                 .track_scroll(scroll_handle)

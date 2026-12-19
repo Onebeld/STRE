@@ -1,3 +1,21 @@
+//! Two-state and tri-state checkbox control with animated check/indeterminate glyphs.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::check_box::PleasantCheckBox;
+//!
+//! let checkbox = PleasantCheckBox::new("terms")
+//!     .checked(Some(true))
+//!     .three_state(false)
+//!     .label("Accept license")
+//!     .on_change(|next, _window, _cx| {
+//!         let _ = next;
+//!     });
+//! # let _ = checkbox;
+//! ```
+
 use std::rc::Rc;
 use gpui::*;
 use gpui::prelude::FluentBuilder;
@@ -9,7 +27,7 @@ use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, PointerState, StatefulInteractiveExt};
 use crate::utils::layout::{center, h_stack};
-use crate::utils::rem_scale::spx;
+use crate::utils::rem_scale::{px_to_spx, spx};
 use crate::utils::style::PleasantStyledExt;
 use crate::utils::transition::{use_transition, Lerp};
 
@@ -79,6 +97,7 @@ impl CheckBoxVisual {
 
 type ChangeHandler = Rc<dyn Fn(&Option<bool>, &mut Window, &mut App) + 'static>;
 
+/// Interactive checkbox supporting `Some(true)`, `Some(false)`, and `None` (indeterminate).
 #[derive(IntoElement)]
 pub struct PleasantCheckBox {
     id: ElementId,
@@ -92,6 +111,7 @@ pub struct PleasantCheckBox {
 }
 
 impl PleasantCheckBox {
+    /// Creates an unchecked [`PleasantCheckBox`] with the given `id`.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
@@ -105,25 +125,30 @@ impl PleasantCheckBox {
         }
     }
 
+    /// Sets the checked state (`Some(true)` checked, `Some(false)` unchecked, `None` indeterminate).
     pub fn checked(mut self, checked: impl Into<Option<bool>>) -> Self {
         self.checked = checked.into();
         self
     }
 
+    /// Enables cycling through checked, indeterminate, and unchecked states on click.
     pub fn three_state(mut self, enabled: bool) -> Self {
         self.three_state = enabled;
         self
     }
 
+    /// Sets plain text label content beside the checkbox indicator.
     pub fn label(self, label: impl Into<SharedString>) -> Self {
         self.content(label.into())
     }
 
+    /// Sets custom element content beside the checkbox indicator.
     pub fn content(mut self, element: impl IntoElement) -> Self {
         self.content = Some(element.into_any_element());
         self
     }
 
+    /// Registers a callback invoked with the next state when the checkbox is toggled.
     pub fn on_change(
         mut self,
         handler: impl Fn(&Option<bool>, &mut Window, &mut App) + 'static,
@@ -180,7 +205,7 @@ impl RenderOnce for PleasantCheckBox {
                 center()
                     .relative()
                     .size(spx(24.0))
-                    .rounded(self.corner_radius)
+                    .rounded(px_to_spx(self.corner_radius))
                     .border_1()
                     .bg(visual.bg)
                     .border_color(visual.border)

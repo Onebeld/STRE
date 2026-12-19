@@ -1,7 +1,24 @@
+//! Edge-docking layout panel ([`DockPanel`]) inspired by XAML's `DockPanel`.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::panels::dock_panel::DockPanel;
+//!
+//! let panel = DockPanel::new()
+//!     .spacing(px(8.0))
+//!     .top(div().h(px(32.0)))
+//!     .left(div().w(px(180.0)))
+//!     .fill(div().flex_1());
+//! # let _ = panel;
+//! ```
+
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::impl_styled;
 
+/// Edge against which a child is docked inside [`DockPanel`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dock {
     Left,
@@ -15,6 +32,7 @@ struct DockEntry {
     element: AnyElement,
 }
 
+/// Panel that arranges children along edges (`top`, `bottom`, `left`, `right`) around a `fill` child.
 #[derive(IntoElement)]
 pub struct DockPanel {
     entries: Vec<DockEntry>,

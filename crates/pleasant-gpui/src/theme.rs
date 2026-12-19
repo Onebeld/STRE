@@ -1,3 +1,16 @@
+//! Theme palettes, preset definitions, and global [`AppTheme`] management.
+//!
+//! # Example
+//!
+//! ```rust
+//! use pleasant_gpui::theme::{AppTheme, ThemeId};
+//!
+//! let presets = AppTheme::presets();
+//! assert!(presets.iter().any(|t| t.id == ThemeId::Dark));
+//! let dark = AppTheme::dark();
+//! assert!(dark.is_dark);
+//! ```
+
 use gpui::{rgba, Rgba, Global, App, WindowAppearance, SharedString, Window};
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
@@ -13,6 +26,7 @@ const DEFAULT_DANGER_SELECTED_COLOR: u32 = 0xB93C22FF;
 
 macro_rules! define_theme_colors {
     ($($field:ident),* $(,)?) => {
+        /// Semantic color tokens backing an [`AppTheme`].
         #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
         pub struct ThemeColors {
             $( $field: u32, )*
@@ -20,6 +34,7 @@ macro_rules! define_theme_colors {
 
         impl ThemeColors {
             $(
+                /// Returns this theme color token as a GPUI [`Rgba`].
                 pub fn $field(&self) -> Rgba {
                     rgba(self.$field)
                 }
@@ -116,14 +131,19 @@ impl ThemeColors {
     };
 }
 
+/// User-selectable theme entry covering system-following, built-in presets, or custom themes.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ThemeOption {
+    /// Automatically follow the OS light/dark appearance.
     System,
+    /// Use one of the built-in [`AppTheme`] presets.
     Preset(AppTheme),
+    /// User-defined custom theme.
     Custom,
 }
 
 impl ThemeOption {
+    /// Returns the localized display title for this option.
     pub fn title(&self) -> SharedString {
         match self {
             Self::System => t!("theme.system").into(),
@@ -132,6 +152,7 @@ impl ThemeOption {
         }
     }
 
+    /// Returns `true` when this option corresponds to `id`.
     pub fn matches(&self, id: &ThemeId) -> bool {
         match (self, id) {
             (Self::System, ThemeId::System) => true,
@@ -142,6 +163,7 @@ impl ThemeOption {
     }
 }
 
+/// Identifier of an active or stored theme.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub enum ThemeId {
     System,
@@ -158,11 +180,27 @@ pub enum ThemeId {
     Custom(String)
 }
 
+/// Complete theme definition registered as a GPUI [`Global`].
+///
+/// # Example
+///
+/// ```rust,no_run
+/// # use gpui::App;
+/// use pleasant_gpui::theme::AppTheme;
+///
+/// # fn switch_theme(cx: &mut App) {
+/// AppTheme::apply(AppTheme::dark(), cx);
+/// # }
+/// ```
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AppTheme {
+    /// Unique identifier for the theme.
     pub id: ThemeId,
+    /// Optional custom display name (used for [`ThemeId::Custom`]).
     pub title: Option<String>,
+    /// Whether this palette targets dark surfaces.
     pub is_dark: bool,
+    /// Color tokens used by controls and chrome.
     pub colors: ThemeColors,
 }
 
@@ -418,6 +456,7 @@ define_theme_presets! {
 }
 
 impl AppTheme {
+    /// Creates a custom [`AppTheme`] from an explicit [`ThemeColors`] palette.
     pub fn new_custom(
         id: impl Into<String>,
         title: impl Into<String>,
@@ -432,12 +471,14 @@ impl AppTheme {
         }
     }
 
+    /// Sets `theme` as the active global [`AppTheme`], clears tinted SVG caches, and refreshes windows.
     pub fn apply(theme: AppTheme, cx: &mut App) {
         cx.set_global(theme);
         crate::icons::clear_tinted_icon_cache(cx);
         cx.refresh_windows();
     }
 
+    /// Returns the localized display title of this theme.
     pub fn title(&self) -> SharedString {
         match &self.id {
             ThemeId::System => t!("theme.system").into(),
@@ -459,6 +500,7 @@ impl AppTheme {
         }
     }
 
+    /// Resolves a system-following [`AppTheme`] from a GPUI [`WindowAppearance`].
     pub fn from_system_appearance(appearance: WindowAppearance) -> Self {
         let mut theme = match appearance {
             WindowAppearance::Light | WindowAppearance::VibrantLight => Self::light(),
@@ -469,6 +511,7 @@ impl AppTheme {
         theme
     }
 
+    /// Returns all selectable [`ThemeOption`] entries (`System`, presets, and `Custom`).
     pub fn available_options() -> Vec<ThemeOption> {
         let presets = Self::presets();
         let mut options = Vec::with_capacity(presets.len() + 2);
@@ -478,6 +521,7 @@ impl AppTheme {
         options
     }
 
+    /// Applies `option` as the active theme if it differs from the current [`AppTheme`].
     pub fn select_option(option: &ThemeOption, window: &Window, cx: &mut App) -> bool {
         if option.matches(&cx.global::<AppTheme>().id) {
             return false;

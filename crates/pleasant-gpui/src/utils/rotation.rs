@@ -1,3 +1,5 @@
+//! Internal rotation angle quantization and device-pixel alignment helpers for views.
+
 use gpui::{point, px, size, Bounds, Pixels, Radians, Length, DefiniteLength};
 
 pub(crate) fn quantize_angle(rotation: Option<Radians>) -> u16 {

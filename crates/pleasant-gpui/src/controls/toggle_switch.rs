@@ -1,3 +1,20 @@
+//! Animated on/off toggle switch control with optional header and state labels.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::toggle_switch::PleasantToggleSwitch;
+//!
+//! let switch = PleasantToggleSwitch::new("dark-mode")
+//!     .checked(true)
+//!     .label("Dark theme")
+//!     .on_change(|enabled, _window, _cx| {
+//!         let _ = enabled;
+//!     });
+//! # let _ = switch;
+//! ```
+
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -76,6 +93,7 @@ impl ToggleVisual {
 
 type ChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
+/// Pill-shaped boolean toggle switch with smooth knob slide and press expansion.
 #[derive(IntoElement)]
 pub struct PleasantToggleSwitch {
     id: ElementId,
@@ -91,6 +109,7 @@ pub struct PleasantToggleSwitch {
 }
 
 impl PleasantToggleSwitch {
+    /// Creates an off-state [`PleasantToggleSwitch`] with the given `id`.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
@@ -106,16 +125,19 @@ impl PleasantToggleSwitch {
         }
     }
 
+    /// Sets whether the switch is on (`true`) or off (`false`).
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
         self
     }
 
+    /// Places the switch pill to the right of its label/state content.
     pub fn right_toggle(mut self, enabled: bool) -> Self {
         self.right_toggle = enabled;
         self
     }
 
+    /// Sets a plain text header label for the switch.
     pub fn label(self, label: impl Into<SharedString>) -> Self {
         self.header(label.into())
     }

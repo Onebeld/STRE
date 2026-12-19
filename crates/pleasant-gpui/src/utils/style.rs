@@ -1,6 +1,20 @@
+//! Resolved border/corner extraction and common disabled surface styling helpers.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::utils::style::{PleasantStyledExt, ResolvedCorners};
+//!
+//! let mut s = StyleRefinement::default();
+//! let top_rounded = ResolvedCorners::from_style(&s, px(8.0)).top_only();
+//! let _ = (top_rounded, div().disabled_style(true));
+//! ```
+
 use gpui::*;
 use crate::constants::DISABLED_OPACITY;
 
+/// Per-corner [`AbsoluteLength`] values resolved from a [`StyleRefinement`].
 #[derive(Debug, Clone, Copy)]
 pub struct ResolvedCorners {
     pub top_left: AbsoluteLength,
@@ -13,7 +27,7 @@ impl ResolvedCorners {
     const ZERO: AbsoluteLength = AbsoluteLength::Pixels(px(0.0));
 
     pub fn from_style(style: &StyleRefinement, default_radius: Pixels) -> Self {
-        let fallback = AbsoluteLength::Pixels(default_radius);
+        let fallback = AbsoluteLength::Rems(crate::utils::rem_scale::px_to_spx(default_radius));
         Self {
             top_left: style.corner_radii.top_left.unwrap_or(fallback),
             top_right: style.corner_radii.top_right.unwrap_or(fallback),
@@ -23,7 +37,7 @@ impl ResolvedCorners {
     }
 
     pub fn take_from(style: &mut StyleRefinement, default_radius: Pixels) -> Self {
-        let fallback = AbsoluteLength::Pixels(default_radius);
+        let fallback = AbsoluteLength::Rems(crate::utils::rem_scale::px_to_spx(default_radius));
         Self {
             top_left: style.corner_radii.top_left.take().unwrap_or(fallback),
             top_right: style.corner_radii.top_right.take().unwrap_or(fallback),
@@ -48,6 +62,22 @@ impl ResolvedCorners {
         }
     }
 
+    pub fn left_only(self) -> Self {
+        Self {
+            top_right: Self::ZERO,
+            bottom_right: Self::ZERO,
+            ..self
+        }
+    }
+
+    pub fn right_only(self) -> Self {
+        Self {
+            top_left: Self::ZERO,
+            bottom_left: Self::ZERO,
+            ..self
+        }
+    }
+
     pub fn apply_to<E: Styled>(self, element: &mut E) {
         let cr = &mut element.style().corner_radii;
         cr.top_left = Some(self.top_left);
@@ -57,6 +87,7 @@ impl ResolvedCorners {
     }
 }
 
+/// Extracted surface corners, background fill, and border stroke widths from a root [`StyleRefinement`].
 #[derive(Clone)]
 pub struct SurfaceStyle {
     pub corners: ResolvedCorners,
@@ -125,7 +156,9 @@ impl SurfaceStyle {
     }
 }
 
+/// Extension trait providing disabled opacity and cursor styling on any [`Styled`] element.
 pub trait PleasantStyledExt: Styled + Sized {
+    /// Applies disabled opacity (`0.5`) and `not-allowed` cursor when `disabled` is `true`.
     fn disabled_style(self, disabled: bool) -> Self {
         if disabled {
             self.opacity(DISABLED_OPACITY).cursor_not_allowed()

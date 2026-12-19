@@ -1,5 +1,10 @@
+//! Window-scoped overlay host ([`PleasantOverlayHost`]) for modal dialogs, message boxes, and snackbars.
+
+/// Modal content dialog builder ([`content_dialog::ContentDialog`]).
 pub mod content_dialog;
+/// Standard confirmation and prompt dialogs ([`message_box::MessageBox`]).
 pub mod message_box;
+/// Floating toast notifications ([`snackbar::PleasantSnackbar`]).
 pub mod snackbar;
 
 use std::collections::HashMap;
@@ -10,15 +15,18 @@ use crate::utils::layout::overlay_fill;
 
 static NEXT_OVERLAY_ID: AtomicU64 = AtomicU64::new(1);
 
+/// Unique identifier assigned to a modal or floating overlay entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OverlayId(u64);
 
 impl OverlayId {
+    /// Allocates a monotonically increasing unique [`OverlayId`].
     pub fn next() -> Self {
         Self(NEXT_OVERLAY_ID.fetch_add(1, Ordering::Relaxed))
     }
 }
 
+/// Alignment anchor for non-modal floating overlays such as [`snackbar::PleasantSnackbar`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum OverlayAlignment {
     TopLeft,
@@ -49,6 +57,7 @@ struct OverlayRegistry {
 
 impl Global for OverlayRegistry {}
 
+/// Per-window overlay container hosting modal backdrops and floating notifications.
 pub struct PleasantOverlayHost {
     window_id: WindowId,
     modals: Vec<ModalSlot>,

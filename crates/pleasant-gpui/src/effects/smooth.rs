@@ -1,8 +1,22 @@
+//! Smooth height, slide, and opacity expand/collapse container ([`SmoothCollapse`]).
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::effects::smooth::SmoothCollapse;
+//!
+//! let section = SmoothCollapse::new("details-collapse", true)
+//!     .child(div().p_2().child("Revealed body"));
+//! # let _ = section;
+//! ```
+
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::{impl_parent_element, impl_styled};
+use crate::utils::rem_scale::spx;
 use crate::utils::transition::{use_bool_transition, DirectionalSpec, PleasantEasing};
 
 const DEFAULT_DURATION: Duration = Duration::from_millis(200);
@@ -13,6 +27,7 @@ struct CollapseState {
     measured_height: f32,
 }
 
+/// Animates child height, vertical slide offset, and opacity when `open` toggles.
 #[derive(IntoElement)]
 pub struct SmoothCollapse {
     id: ElementId,
@@ -116,7 +131,7 @@ impl RenderOnce for SmoothCollapse {
             .when(self.fade && !is_fully_open, |this| this.opacity(progress))
             .when(self.slide && !is_fully_open, |this| {
                 let offset_y = -(measured_height * 0.25).min(24.0) * (1.0 - progress);
-                this.top(px(offset_y))
+                this.top(spx(offset_y))
             })
             .child(height_probe)
             .children(self.children);

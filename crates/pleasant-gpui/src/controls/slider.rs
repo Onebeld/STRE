@@ -1,0 +1,659 @@
+//! Continuous or stepped range slider supporting horizontal/vertical tracks, tick bars,
+//! pointer dragging, scroll wheel nudges, and keyboard navigation.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::slider::{PleasantSlider, TickPlacement};
+//!
+//! let slider = PleasantSlider::new("brightness")
+//!     .minimum(0.0)
+//!     .maximum(100.0)
+//!     .default_value(75.0)
+//!     .step(5.0)
+//!     .tick_frequency(25.0)
+//!     .tick_placement(TickPlacement::BottomRight)
+//!     .on_change(|value, _window, _cx| {
+//!         let _ = value;
+//!     });
+//! # let _ = slider;
+//! ```
+
+use std::rc::Rc;
+use std::time::Duration;
+
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use crate::constants::DISABLED_OPACITY;
+use crate::{impl_disableable, impl_styled};
+use crate::system_accent::SystemAccent;
+use crate::theme::AppTheme;
+use crate::utils::callbacks::SharedValueHandler;
+use crate::utils::elements::ElementIdExt;
+use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
+use crate::utils::layout::center;
+use crate::utils::rem_scale::{spx, window_rem_scale};
+use crate::utils::transition::{use_transition, PleasantEasing};
+
+const THUMB_SCALE_DURATION: Duration = Duration::from_millis(167);
+const THUMB_OUTER_SIZE: f32 = 18.0;
+const THUMB_INNER_BASE: f32 = 12.0;
+const TRACK_THICKNESS: f32 = 4.0;
+const TICK_BAR_HEIGHT: f32 = 4.0;
+
+/// Axis along which [`PleasantSlider`] renders its track and thumb.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SliderOrientation {
+    #[default]
+    Horizontal,
+    Vertical,
+}
+
+/// Side(s) of the [`PleasantSlider`] track where tick marks are drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TickPlacement {
+    #[default]
+    None,
+    TopLeft,
+    BottomRight,
+    Outside,
+}
+
+impl TickPlacement {
+    fn show_leading(self) -> bool {
+        matches!(self, Self::TopLeft | Self::Outside)
+    }
+
+    fn show_trailing(self) -> bool {
+        matches!(self, Self::BottomRight | Self::Outside)
+    }
+}
+
+struct SliderState {
+    value: f64,
+    is_dragging: bool,
+    track_bounds: Option<Bounds<Pixels>>,
+    focus_handle: FocusHandle,
+}
+
+/// Interactive slider supporting pointer scrubbing, ticks, and wheel/keyboard stepping.
+#[derive(IntoElement)]
+pub struct PleasantSlider {
+    id: ElementId,
+    value: Option<f64>,
+    default_value: f64,
+    minimum: f64,
+    maximum: f64,
+    step: f64,
+    tick_frequency: f64,
+    snap_to_ticks: bool,
+    tick_placement: TickPlacement,
+    ticks: Vec<f64>,
+    orientation: SliderOrientation,
+    disabled: bool,
+    on_change: Option<SharedValueHandler<f64>>,
+    style: StyleRefinement,
+}
+
+impl PleasantSlider {
+    /// Creates a horizontal [`PleasantSlider`] with range `0.0..=100.0`.
+    pub fn new(id: impl Into<ElementId>) -> Self {
+        Self {
+            id: id.into(),
+            value: None,
+            default_value: 0.0,
+            minimum: 0.0,
+            maximum: 100.0,
+            step: 0.0,
+            tick_frequency: 0.0,
+            snap_to_ticks: false,
+            tick_placement: TickPlacement::None,
+            ticks: Vec::new(),
+            orientation: SliderOrientation::Horizontal,
+            disabled: false,
+            on_change: None,
+            style: StyleRefinement::default(),
+        }
+    }
+
+    pub fn value(mut self, value: f64) -> Self {
+        self.value = Some(value);
+        self
+    }
+
+    pub fn default_value(mut self, value: f64) -> Self {
+        self.default_value = value;
+        self
+    }
+
+    pub fn minimum(mut self, min: f64) -> Self {
+        self.minimum = min;
+        self
+    }
+
+    pub fn maximum(mut self, max: f64) -> Self {
+        self.maximum = max;
+        self
+    }
+
+    pub fn step(mut self, step: f64) -> Self {
+        self.step = step.max(0.0);
+        self
+    }
+
+    pub fn tick_frequency(mut self, freq: f64) -> Self {
+        self.tick_frequency = freq.max(0.0);
+        self
+    }
+
+    pub fn snap_to_ticks(mut self, snap: bool) -> Self {
+        self.snap_to_ticks = snap;
+        self
+    }
+
+    pub fn tick_placement(mut self, placement: TickPlacement) -> Self {
+        self.tick_placement = placement;
+        self
+    }
+
+    pub fn ticks(mut self, ticks: impl IntoIterator<Item = f64>) -> Self {
+        self.ticks = ticks.into_iter().collect();
+        self
+    }
+
+    pub fn orientation(mut self, orientation: SliderOrientation) -> Self {
+        self.orientation = orientation;
+        self
+    }
+
+    pub fn horizontal(self) -> Self {
+        self.orientation(SliderOrientation::Horizontal)
+    }
+
+    pub fn vertical(self) -> Self {
+        self.orientation(SliderOrientation::Vertical)
+    }
+
+    pub fn on_change(
+        mut self,
+        handler: impl Fn(f64, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl_disableable!(PleasantSlider);
+impl_styled!(PleasantSlider);
+
+impl RenderOnce for PleasantSlider {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let min = self.minimum;
+        let max = self.maximum.max(min);
+        let default_val = self.default_value.clamp(min, max);
+
+        let state = window.use_keyed_state(self.id.with_suffix("slider-state"), cx, |_, cx| {
+            SliderState {
+                value: default_val,
+                is_dragging: false,
+                track_bounds: None,
+                focus_handle: cx.focus_handle(),
+            }
+        });
+
+        let controlled = self.value.is_some();
+        let raw_value = self.value.unwrap_or_else(|| state.read(cx).value);
+        let current_value = snap_slider_value(
+            raw_value,
+            min,
+            max,
+            self.step,
+            self.tick_frequency,
+            self.snap_to_ticks,
+            &self.ticks,
+        );
+        let ratio = value_to_ratio(current_value, min, max);
+
+        let (pointer_state, pointer) =
+            use_pointer_state(self.id.with_suffix("ptr"), self.disabled, window, cx);
+
+        if self.disabled && state.read(cx).is_dragging {
+            state.update(cx, |s, _| s.is_dragging = false);
+        }
+
+        let is_dragging = !self.disabled && state.read(cx).is_dragging;
+        let is_hot = !self.disabled && (pointer.is_hot() || is_dragging);
+
+        let target_thumb_scale = if self.disabled {
+            1.167_f32
+        } else if pointer.pressed || is_dragging {
+            0.71_f32
+        } else if pointer.hovered {
+            1.167_f32
+        } else {
+            0.86_f32
+        };
+
+        let thumb_scale = use_transition(
+            self.id.with_suffix("thumb-scale"),
+            target_thumb_scale,
+            (THUMB_SCALE_DURATION, PleasantEasing::EaseOut),
+            window,
+            cx,
+        );
+
+        let theme = cx.global::<AppTheme>().clone();
+        let accent = *cx.global::<SystemAccent>();
+        let is_horizontal = self.orientation == SliderOrientation::Horizontal;
+
+        let track_bg = theme.colors.control_color_3();
+        let fill_bg = if is_hot { accent.light_3 } else { accent.light_2 };
+        let thumb_inner_color = if is_hot { accent.light_2 } else { accent.light_1 };
+        let thumb_outer_bg = theme.colors.control_color_1();
+        let thumb_outer_border = theme.colors.control_border_color();
+        let tick_color: Hsla = accent.light_1.into();
+
+        let step = self.step;
+        let tick_freq = self.tick_frequency;
+        let snap_ticks = self.snap_to_ticks;
+        let ticks = self.ticks;
+        let on_change = self.on_change;
+
+        let apply_value = {
+            let state = state.clone();
+            let ticks = ticks.clone();
+            let on_change = on_change.clone();
+            move |next_raw: f64, window: &mut Window, cx: &mut App| {
+                let snapped = snap_slider_value(
+                    next_raw,
+                    min,
+                    max,
+                    step,
+                    tick_freq,
+                    snap_ticks,
+                    &ticks,
+                );
+                let prev = if controlled {
+                    current_value
+                } else {
+                    state.read(cx).value
+                };
+                if !controlled {
+                    state.update(cx, |s, cx| {
+                        if (s.value - snapped).abs() > 1e-9 {
+                            s.value = snapped;
+                            cx.notify();
+                        }
+                    });
+                }
+                if (snapped - prev).abs() > 1e-9
+                    && let Some(ref cb) = on_change
+                {
+                    cb(snapped, window, cx);
+                }
+            }
+        };
+
+        let track_state = state.clone();
+        let drag_state = state.clone();
+        let drag_apply = apply_value.clone();
+        let disabled = self.disabled;
+
+        let track_observer = canvas(
+            move |bounds, _window, cx| {
+                if track_state.read(cx).track_bounds != Some(bounds) {
+                    track_state.update(cx, |s, _| s.track_bounds = Some(bounds));
+                }
+            },
+            move |bounds, _, window, cx| {
+                if disabled || !drag_state.read(cx).is_dragging {
+                    return;
+                }
+
+                let move_state = drag_state.clone();
+                let move_apply = drag_apply.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Bubble {
+                        return;
+                    }
+                    if event.pressed_button != Some(MouseButton::Left) {
+                        move_state.update(cx, |s, cx| {
+                            if s.is_dragging {
+                                s.is_dragging = false;
+                                cx.notify();
+                            }
+                        });
+                        return;
+                    }
+                    if !move_state.read(cx).is_dragging {
+                        return;
+                    }
+                    let next_ratio = position_to_ratio(
+                        event.position,
+                        bounds,
+                        is_horizontal,
+                        window_rem_scale(window),
+                    );
+                    move_apply(ratio_to_value(next_ratio, min, max), window, cx);
+                });
+
+                let up_state = drag_state.clone();
+                window.on_mouse_event(move |_event: &MouseUpEvent, phase, _window, cx| {
+                    if phase != DispatchPhase::Bubble {
+                        return;
+                    }
+                    up_state.update(cx, |s, cx| {
+                        if s.is_dragging {
+                            s.is_dragging = false;
+                            cx.notify();
+                        }
+                    });
+                });
+            },
+        )
+            .absolute()
+            .inset_0()
+            .size_full();
+
+        let thumb_element = center()
+            .size(spx(THUMB_OUTER_SIZE))
+            .rounded_full()
+            .border_1()
+            .border_color(thumb_outer_border)
+            .bg(thumb_outer_bg)
+            .child(
+                div()
+                    .size(spx(THUMB_INNER_BASE * thumb_scale))
+                    .rounded_full()
+                    .bg(thumb_inner_color),
+            );
+
+        let rail_content = div()
+            .relative()
+            .size_full()
+            .when(is_horizontal, |this| this.flex().items_center())
+            .when(!is_horizontal, |this| this.flex().justify_center())
+            .child(
+                div()
+                    .relative()
+                    .overflow_hidden()
+                    .rounded(spx(2.0))
+                    .bg(track_bg)
+                    .when(is_horizontal, |this| {
+                        this.w_full().h(spx(TRACK_THICKNESS))
+                    })
+                    .when(!is_horizontal, |this| {
+                        this.h_full().w(spx(TRACK_THICKNESS))
+                    })
+                    .child(
+                        div()
+                            .absolute()
+                            .rounded(spx(2.0))
+                            .bg(fill_bg)
+                            .when(is_horizontal, |this| {
+                                this.top_0().bottom_0().left_0().w(relative(ratio))
+                            })
+                            .when(!is_horizontal, |this| {
+                                this.left_0().right_0().bottom_0().h(relative(ratio))
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .when(is_horizontal, |this| {
+                        this.top_0()
+                            .bottom_0()
+                            .left(relative(ratio))
+                            .ml(spx(-THUMB_OUTER_SIZE * 0.5))
+                            .flex()
+                            .items_center()
+                    })
+                    .when(!is_horizontal, |this| {
+                        this.left_0()
+                            .right_0()
+                            .bottom(relative(ratio))
+                            .mb(spx(-THUMB_OUTER_SIZE * 0.5))
+                            .flex()
+                            .justify_center()
+                    })
+                    .child(thumb_element),
+            );
+
+        let track_area = div()
+            .id(self.id.with_suffix("track"))
+            .relative()
+            .when(is_horizontal, |this| {
+                this.w_full().h(spx(THUMB_OUTER_SIZE))
+            })
+            .when(!is_horizontal, |this| {
+                this.h_full().w(spx(THUMB_OUTER_SIZE))
+            })
+            .child(
+                div()
+                    .size_full()
+                    .when(is_horizontal, |this| this.px(spx(THUMB_OUTER_SIZE * 0.5)))
+                    .when(!is_horizontal, |this| this.py(spx(THUMB_OUTER_SIZE * 0.5)))
+                    .child(rail_content),
+            )
+            .child(track_observer)
+            .when(!self.disabled, |this| {
+                let down_state = state.clone();
+                let down_apply = apply_value.clone();
+                this.on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                    cx.stop_propagation();
+                    let bounds = down_state.read(cx).track_bounds;
+                    down_state.update(cx, |s, cx| {
+                        s.focus_handle.focus(window, cx);
+                        s.is_dragging = true;
+                        cx.notify();
+                    });
+                    if let Some(bounds) = bounds {
+                        let next_ratio = position_to_ratio(
+                            event.position,
+                            bounds,
+                            is_horizontal,
+                            window_rem_scale(window),
+                        );
+                        down_apply(ratio_to_value(next_ratio, min, max), window, cx);
+                    }
+                })
+            });
+
+        let show_ticks = self.tick_placement != TickPlacement::None
+            && (self.tick_frequency > 0.0 || !ticks.is_empty());
+        let leading_ticks = show_ticks && self.tick_placement.show_leading();
+        let trailing_ticks = show_ticks && self.tick_placement.show_trailing();
+
+        let make_tick_bar = |ticks_list: Vec<f64>| {
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _cx| {
+                    let inset = THUMB_OUTER_SIZE * 0.5 * window_rem_scale(window);
+                    let ratios = collect_tick_ratios(min, max, tick_freq, &ticks_list);
+                    for r in ratios {
+                        let rect = if is_horizontal {
+                            let span = (f32::from(bounds.size.width) - inset * 2.0).max(0.0);
+                            let x = bounds.left() + px(inset + span * r);
+                            Bounds::new(point(x, bounds.top()), size(px(1.0), bounds.size.height))
+                        } else {
+                            let span = (f32::from(bounds.size.height) - inset * 2.0).max(0.0);
+                            let y = bounds.bottom() - px(inset + span * r);
+                            Bounds::new(point(bounds.left(), y), size(bounds.size.width, px(1.0)))
+                        };
+                        window.paint_quad(fill(rect, tick_color));
+                    }
+                },
+            )
+            .when(is_horizontal, |this| {
+                this.w_full().h(spx(TICK_BAR_HEIGHT))
+            })
+            .when(!is_horizontal, |this| {
+                this.h_full().w(spx(TICK_BAR_HEIGHT))
+            })
+        };
+
+        let focus_handle = state.read(cx).focus_handle.clone();
+        let key_step = if self.step > 0.0 {
+            self.step
+        } else if self.tick_frequency > 0.0 {
+            self.tick_frequency
+        } else {
+            ((max - min) / 100.0).max(1e-6)
+        };
+
+        let mut root = div()
+            .id(self.id)
+            .flex()
+            .when(is_horizontal, |this| {
+                this.flex_col().min_w(spx(100.0)).gap(spx(4.0))
+            })
+            .when(!is_horizontal, |this| {
+                this.flex_row().min_h(spx(100.0)).gap(spx(4.0))
+            })
+            .when(self.disabled, |this| this.opacity(DISABLED_OPACITY).cursor_not_allowed())
+            .when(!self.disabled, |this| {
+                this.cursor_pointer()
+                    .track_focus(&focus_handle)
+                    .track_pointer(&pointer_state)
+                    .on_key_down(move |ev, window, cx| {
+                        let next = match ev.keystroke.key.as_str() {
+                            "left" | "down" => Some(current_value - key_step),
+                            "right" | "up" => Some(current_value + key_step),
+                            "home" => Some(min),
+                            "end" => Some(max),
+                            _ => None,
+                        };
+                        if let Some(val) = next {
+                            cx.stop_propagation();
+                            apply_value(val, window, cx);
+                        }
+                    })
+            })
+            .when(leading_ticks, |this| this.child(make_tick_bar(ticks.clone())))
+            .child(track_area)
+            .when(trailing_ticks, |this| this.child(make_tick_bar(ticks)));
+
+        root.style().refine(&self.style);
+        root
+    }
+}
+
+fn position_to_ratio(
+    pos: Point<Pixels>,
+    bounds: Bounds<Pixels>,
+    is_horizontal: bool,
+    scale: f32,
+) -> f32 {
+    let inset = THUMB_OUTER_SIZE * 0.5 * scale.max(0.01);
+    if is_horizontal {
+        let span = (f32::from(bounds.size.width) - inset * 2.0).max(1.0);
+        ((f32::from(pos.x - bounds.left()) - inset) / span).clamp(0.0, 1.0)
+    } else {
+        let span = (f32::from(bounds.size.height) - inset * 2.0).max(1.0);
+        ((f32::from(bounds.bottom() - pos.y) - inset) / span).clamp(0.0, 1.0)
+    }
+}
+
+pub(crate) fn value_to_ratio(value: f64, min: f64, max: f64) -> f32 {
+    let span = max - min;
+    if span <= f64::EPSILON {
+        return 0.0;
+    }
+    ((value - min) / span).clamp(0.0, 1.0) as f32
+}
+
+pub(crate) fn ratio_to_value(ratio: f32, min: f64, max: f64) -> f64 {
+    min + (max - min) * (ratio.clamp(0.0, 1.0) as f64)
+}
+
+pub(crate) fn snap_slider_value(
+    value: f64,
+    min: f64,
+    max: f64,
+    step: f64,
+    tick_frequency: f64,
+    snap_to_ticks: bool,
+    ticks: &[f64],
+) -> f64 {
+    let clamped = value.clamp(min, max);
+    if snap_to_ticks {
+        if !ticks.is_empty() {
+            return ticks
+                .iter()
+                .copied()
+                .filter(|t| *t >= min && *t <= max)
+                .min_by(|a, b| (a - clamped).abs().total_cmp(&(b - clamped).abs()))
+                .unwrap_or(clamped);
+        }
+        if tick_frequency > 0.0 {
+            let n = ((clamped - min) / tick_frequency).round();
+            return (min + n * tick_frequency).clamp(min, max);
+        }
+    }
+    if step > 0.0 {
+        let n = ((clamped - min) / step).round();
+        return (min + n * step).clamp(min, max);
+    }
+    clamped
+}
+
+fn collect_tick_ratios(min: f64, max: f64, tick_frequency: f64, ticks: &[f64]) -> Vec<f32> {
+    if !ticks.is_empty() {
+        return ticks
+            .iter()
+            .copied()
+            .filter(|t| *t >= min && *t <= max)
+            .map(|t| value_to_ratio(t, min, max))
+            .collect();
+    }
+    if tick_frequency <= 0.0 || max <= min {
+        return Vec::new();
+    }
+    let count = (((max - min) / tick_frequency).floor() as usize).min(200);
+    (0..=count)
+        .map(|i| value_to_ratio((min + i as f64 * tick_frequency).min(max), min, max))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{point, px, size, Bounds};
+    use super::{position_to_ratio, ratio_to_value, snap_slider_value, value_to_ratio};
+
+    #[test]
+    fn ratio_conversions_clamp_and_map_endpoints() {
+        assert_eq!(value_to_ratio(50.0, 0.0, 100.0), 0.5);
+        assert_eq!(value_to_ratio(-5.0, 0.0, 100.0), 0.0);
+        assert_eq!(value_to_ratio(150.0, 0.0, 100.0), 1.0);
+        assert_eq!(value_to_ratio(10.0, 10.0, 10.0), 0.0);
+        assert_eq!(ratio_to_value(0.25, 0.0, 200.0), 50.0);
+    }
+
+    #[test]
+    fn position_to_ratio_tracks_thumb_center_across_edges_and_scales() {
+        let bounds = Bounds::new(point(px(10.0), px(20.0)), size(px(218.0), px(18.0)));
+        assert_eq!(position_to_ratio(point(px(19.0), px(29.0)), bounds, true, 1.0), 0.0);
+        assert_eq!(position_to_ratio(point(px(119.0), px(29.0)), bounds, true, 1.0), 0.5);
+        assert_eq!(position_to_ratio(point(px(219.0), px(29.0)), bounds, true, 1.0), 1.0);
+        assert_eq!(position_to_ratio(point(px(10.0), px(29.0)), bounds, true, 1.0), 0.0);
+
+        let scaled_bounds = Bounds::new(point(px(0.0), px(0.0)), size(px(227.0), px(27.0)));
+        // At 1.5x scale, inset = 13.5px and usable span = 200px
+        assert_eq!(position_to_ratio(point(px(13.5), px(13.5)), scaled_bounds, true, 1.5), 0.0);
+        assert_eq!(position_to_ratio(point(px(113.5), px(13.5)), scaled_bounds, true, 1.5), 0.5);
+        assert_eq!(position_to_ratio(point(px(213.5), px(13.5)), scaled_bounds, true, 1.5), 1.0);
+    }
+
+    #[test]
+    fn snap_slider_value_respects_ticks_and_step() {
+        assert_eq!(snap_slider_value(23.0, 0.0, 100.0, 5.0, 0.0, false, &[]), 25.0);
+        assert_eq!(snap_slider_value(17.0, 0.0, 100.0, 5.0, 10.0, true, &[]), 20.0);
+        assert_eq!(
+            snap_slider_value(33.0, 0.0, 100.0, 1.0, 0.0, true, &[0.0, 25.0, 75.0, 100.0]),
+            25.0
+        );
+        assert_eq!(snap_slider_value(150.0, 0.0, 100.0, 5.0, 0.0, false, &[]), 100.0);
+    }
+}

@@ -83,7 +83,7 @@ impl Render for SettingsPage {
                         .on_click(cx.listener(|_, _, _, cx| {
                             cx.emit(SettingsEvent::GoBack);
                         }))
-                        .with_tooltip("go_back_tooltip", t!("common.back"), false))
+                        .with_tooltip("go_back_tooltip", t!("pleasant_gpui.common.back"), false))
                     .child(AppIcons::SETTINGS_ICON
                         .view()
                         .size(px(24.0)))

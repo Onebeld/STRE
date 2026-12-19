@@ -1,5 +1,24 @@
+//! Pointer hover/press tracking hooks and concise keyboard/mouse event extensions.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::utils::interactive::{use_pointer_state, InteractiveExt, StatefulInteractiveExt};
+//!
+//! # fn interactive_box(window: &mut Window, cx: &mut App) -> Stateful<Div> {
+//! let (ptr_state, ptr) = use_pointer_state("box-ptr", false, window, cx);
+//! let _hot = ptr.is_hot();
+//! div()
+//!     .id("box")
+//!     .track_pointer(&ptr_state)
+//!     .on_enter(|_window, _cx| {})
+//! # }
+//! ```
+
 use gpui::*;
 
+/// Snapshot of pointer hover and left-button press state.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PointerState {
     pub hovered: bool,
@@ -12,6 +31,7 @@ impl PointerState {
     }
 }
 
+/// Keyed state hook returning the reactive [`PointerState`] entity and current snapshot.
 pub fn use_pointer_state(
     id: impl Into<ElementId>,
     disabled: bool,
@@ -31,20 +51,33 @@ pub fn use_pointer_state(
     (state, snapshot)
 }
 
+/// Attaches hover and left mouse press listeners synced into a [`PointerState`] entity.
 pub trait StatefulInteractiveExt: StatefulInteractiveElement + Sized {
+    /// Registers hover and left-mouse down/up handlers updating `state`.
     fn track_pointer(self, state: &Entity<PointerState>) -> Self {
+        self.track_pointer_with_hover(state, |_, _, _| {})
+    }
+
+    /// Registers hover and left-mouse down/up handlers updating `state`, forwarding hover changes
+    /// to `on_hover` so callers avoid registering a second `.on_hover` listener on the element.
+    fn track_pointer_with_hover(
+        self,
+        state: &Entity<PointerState>,
+        on_hover: impl Fn(bool, &mut Window, &mut App) + 'static,
+    ) -> Self {
         let hover_s = state.clone();
         let down_s = state.clone();
         let up_s = state.clone();
         let up_out_s = state.clone();
 
-        self.on_hover(move |&hovered, _window, cx| {
+        self.on_hover(move |&hovered, window, cx| {
             hover_s.update(cx, |s, cx| {
                 if s.hovered != hovered {
                     s.hovered = hovered;
                     cx.notify();
                 }
             });
+            on_hover(hovered, window, cx);
         })
             .on_mouse_down(MouseButton::Left, move |_, _window, cx| {
                 down_s.update(cx, |s, cx| {
@@ -77,6 +110,7 @@ pub trait StatefulInteractiveExt: StatefulInteractiveElement + Sized {
 
 impl<E: StatefulInteractiveElement> StatefulInteractiveExt for E {}
 
+/// Shorthand click-stop, double-click, and key-handling extensions on [`InteractiveElement`].
 pub trait InteractiveExt: InteractiveElement + Sized {
     fn stop_click_propagation(self) -> Self {
         self.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -118,7 +152,9 @@ pub trait InteractiveExt: InteractiveElement + Sized {
 
 impl<E: InteractiveElement> InteractiveExt for E {}
 
+/// Platform-aware command/control modifier check on GPUI [`Keystroke`]s.
 pub trait KeystrokeExt {
+    /// Returns `true` when Cmd (macOS) or Ctrl (other platforms) is held.
     fn is_primary(&self) -> bool;
 }
 

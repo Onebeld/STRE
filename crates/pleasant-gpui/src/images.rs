@@ -1,3 +1,19 @@
+//! Raster image source loading, background decoding, and high-quality resampled rendering.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::images::{ImageScaleMode, PleasantImage};
+//! use pleasant_gpui::utils::rem_scale::spx;
+//!
+//! let img = PleasantImage::from_path("avatar.png")
+//!     .view()
+//!     .scale_mode(ImageScaleMode::Exact)
+//!     .size(spx(64.0));
+//! # let _ = img;
+//! ```
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -19,10 +35,13 @@ use crate::utils::media::{
 };
 use crate::utils::rotation::{centered_bounds, quantize_angle, rotated_aabb_size};
 
+/// Controls how raster images are resized to match display dimensions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ImageScaleMode {
+    /// Generates and reuses power-of-two mipmap levels for smooth downscaling.
     #[default]
     Mipmap,
+    /// Resizes directly to exact device-pixel target bounds.
     Exact,
 }
 
@@ -81,24 +100,28 @@ thread_local! {
     static THREAD_RESIZER: RefCell<Resizer> = RefCell::new(Resizer::new());
 }
 
+/// Cloneable handle to static, file-backed, or in-memory raster image bytes.
 #[derive(Debug, Clone)]
 pub struct PleasantImage {
     data: ImageSourceData,
 }
 
 impl PleasantImage {
+    /// Creates an image source backed by compile-time static bytes.
     pub const fn from_static(bytes: &'static [u8]) -> Self {
         Self {
             data: ImageSourceData::Static(bytes),
         }
     }
 
+    /// Creates an image source loaded lazily from `path`.
     pub fn from_path(path: impl Into<PathBuf>) -> Self {
         Self {
             data: ImageSourceData::Path(Arc::new(path.into())),
         }
     }
 
+    /// Creates an image source backed by decoded/encoded byte buffer `bytes`.
     pub fn from_bytes(bytes: impl Into<Arc<[u8]>>) -> Self {
         let id = NEXT_DYNAMIC_ID.fetch_add(1, Ordering::Relaxed);
         Self {
@@ -119,6 +142,7 @@ impl PleasantImage {
         }
     }
 
+    /// Creates a [`PleasantImageView`] element that renders this image.
     pub fn view(&self) -> PleasantImageView {
         PleasantImageView::new(self.clone())
     }
@@ -161,6 +185,7 @@ impl IntoElement for PleasantImage {
     }
 }
 
+/// GPUI element that paints a [`PleasantImage`] with optional rotation, filtering, and placeholder.
 pub struct PleasantImageView {
     image: PleasantImage,
     style: StyleRefinement,
@@ -171,6 +196,7 @@ pub struct PleasantImageView {
 }
 
 impl PleasantImageView {
+    /// Creates a new image view wrapping `image`.
     pub fn new(image: PleasantImage) -> Self {
         Self {
             image,
@@ -182,31 +208,37 @@ impl PleasantImageView {
         }
     }
 
+    /// Rotates the rendered image clockwise by `radians`.
     pub fn rotate(mut self, radians: impl Into<Radians>) -> Self {
         self.rotation = Some(radians.into());
         self
     }
 
+    /// Rotates the rendered image clockwise by `degrees`.
     pub fn rotate_deg(mut self, degrees: f32) -> Self {
         self.rotation = Some(Radians(degrees.to_radians()));
         self
     }
 
+    /// Sets the resizing strategy ([`ImageScaleMode`]).
     pub fn scale_mode(mut self, mode: ImageScaleMode) -> Self {
         self.scale_mode = mode;
         self
     }
 
+    /// Shorthand for `.scale_mode(ImageScaleMode::Exact)`.
     pub fn exact(mut self) -> Self {
         self.scale_mode = ImageScaleMode::Exact;
         self
     }
 
+    /// Sets the resampling [`FilterType`] (default `Lanczos3`).
     pub fn filter(mut self, filter: FilterType) -> Self {
         self.filter = filter;
         self
     }
 
+    /// Sets a background fill shown while asynchronous decoding is in progress.
     pub fn placeholder(mut self, color: impl Into<Hsla>) -> Self {
         self.placeholder = Some(color.into());
         self
@@ -354,6 +386,7 @@ impl Element for PleasantImageView {
     }
 }
 
+/// Evicts all cached dimensions, decoded frames, and mipmaps associated with `image`.
 pub fn evict_image(image: &PleasantImage, cx: &mut App) {
     let key = image.cache_key();
 

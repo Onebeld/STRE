@@ -1,3 +1,16 @@
+//! Read-only selectable text control supporting word/line drag selection and native copy menu.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::selectable_text::PleasantSelectableText;
+//!
+//! let text = PleasantSelectableText::new("license-id", "MIT OR Apache-2.0")
+//!     .copy_label("Copy text");
+//! # let _ = text;
+//! ```
+
 use std::ops::Range;
 
 use crate::constants::FONT_SIZE;
@@ -14,6 +27,7 @@ use gpui::*;
 
 const CMD_COPY: usize = 1;
 
+/// Selectable read-only text block with clipboard copy shortcut (`Ctrl/Cmd+C`) and context menu.
 #[derive(IntoElement)]
 pub struct PleasantSelectableText {
     id: ElementId,
@@ -26,6 +40,7 @@ pub struct PleasantSelectableText {
 }
 
 impl PleasantSelectableText {
+    /// Creates a [`PleasantSelectableText`] element displaying `text`.
     pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),

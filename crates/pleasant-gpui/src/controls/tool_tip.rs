@@ -1,3 +1,18 @@
+//! Delayed hover tooltip configuration and [`TooltipExt`] attachment trait.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::button::PleasantButton;
+//! use pleasant_gpui::controls::tool_tip::TooltipExt;
+//!
+//! let btn = PleasantButton::new("refresh")
+//!     .label("Refresh")
+//!     .with_tooltip("refresh-tip", "Reload data (F5)", false);
+//! # let _ = btn;
+//! ```
+
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder;
@@ -8,12 +23,13 @@ use crate::effects::shadow::ShadowPreset;
 use crate::{impl_corner_radius, impl_styled};
 use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
-use crate::utils::rem_scale::spx;
+use crate::utils::rem_scale::{px_to_spx, spx};
 
 const DEFAULT_SHOW_DELAY: Duration = Duration::from_millis(400);
 const DEFAULT_MAX_WIDTH: Pixels = px(450.0);
 const TOOLTIP_PRIORITY: usize = 10;
 
+/// Visual configuration for a tooltip popup attached via [`TooltipHost`] or [`TooltipExt`].
 pub struct PleasantToolTip {
     content: Option<AnyElement>,
     placement: PopupPlacement,
@@ -41,40 +57,48 @@ impl Default for PleasantToolTip {
 }
 
 impl PleasantToolTip {
+    /// Creates a tooltip displaying plain text `text`.
     pub fn text(text: impl Into<SharedString>) -> Self {
         Self::default().content(text.into())
     }
 
+    /// Sets custom element content inside the tooltip popup.
     pub fn content(mut self, element: impl IntoElement) -> Self {
         self.content = Some(element.into_any_element());
         self
     }
 
+    /// Sets popup placement relative to the host element or cursor.
     pub fn placement(mut self, placement: PopupPlacement) -> Self {
         self.placement = placement;
         self
     }
 
+    /// Sets cross-axis alignment relative to the host bounds.
     pub fn align(mut self, align: PopupAlign) -> Self {
         self.align = align;
         self
     }
 
+    /// Sets pixel spacing between anchor/cursor and the tooltip surface.
     pub fn gap(mut self, gap: Pixels) -> Self {
         self.gap = gap;
         self
     }
 
+    /// Sets the hover delay before displaying the tooltip (default `400ms`).
     pub fn show_delay(mut self, delay: Duration) -> Self {
         self.show_delay = delay;
         self
     }
 
+    /// Caps the maximum tooltip width (`450px` at `1.0x` scale by default).
     pub fn max_width(mut self, width: Pixels) -> Self {
         self.max_width = width;
         self
     }
 
+    /// Sets the elevation shadow preset used by the tooltip popup.
     pub fn shadow(mut self, shadow: ShadowPreset) -> Self {
         self.shadow = shadow;
         self
@@ -103,6 +127,7 @@ impl TooltipState {
     }
 }
 
+/// Wrapper element returned by [`TooltipExt`] that manages hover timing and popup visibility.
 #[derive(IntoElement)]
 pub struct TooltipHost {
     id: ElementId,
@@ -154,7 +179,7 @@ impl RenderOnce for TooltipHost {
             .priority(TOOLTIP_PRIORITY)
             .px(spx(8.0))
             .py(spx(6.0))
-            .max_w(self.tooltip.max_width)
+            .max_w(px_to_spx(self.tooltip.max_width))
             .text_size(spx(12.0))
             .font_weight(FontWeight::NORMAL)
             .text_color(text_color)
@@ -228,7 +253,9 @@ impl RenderOnce for TooltipHost {
     }
 }
 
+/// Extension trait allowing any GPUI element to attach a [`PleasantToolTip`].
 pub trait TooltipExt: IntoElement + Sized {
+    /// Wraps `self` with a plain-text tooltip shown on hover unless `disable` is `true`.
     fn with_tooltip(
         self,
         id: impl Into<ElementId>,
@@ -244,6 +271,7 @@ pub trait TooltipExt: IntoElement + Sized {
         }
     }
 
+    /// Wraps `self` with a customized [`PleasantToolTip`] builder closure.
     fn with_tooltip_config(
         self,
         id: impl Into<ElementId>,

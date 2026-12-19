@@ -19,6 +19,7 @@ log = { workspace = true }
 sys-locale = "0.3.2"
 fern = { version = "0.7.1", features = ["date-based", "colored"] }
 chrono = "0.4.45"
+winreg = "0.56.0"
 
 [build-dependencies]
 cargo-lock = "11.1.0"
@@ -42,7 +43,7 @@ path = "src/main.rs"
 
 [package.metadata.winresource]
 ProductName = "STRE"
-FileDescription = "Tuning Reference Tree Explorer for The Sims™"
+FileDescription = "Sims™ Tree Reference Explorer"
 CompanyName = "Onebeld"
 LegalCopyright = "Copyright © Dmitry Zhutkov (Onebeld) 2026"
 OriginalFileName = "STRE.exe"

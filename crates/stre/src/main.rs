@@ -12,6 +12,7 @@ pub mod logging;
 pub mod helpers;
 pub mod models;
 pub mod modals;
+pub mod common;
 
 use std::{env, io};
 use std::io::{Error, ErrorKind};

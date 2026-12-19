@@ -1,6 +1,21 @@
+//! Convenience builders and extension trait for `gpui_base` text input entities.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::utils::input::{input_state, InputEntityExt};
+//!
+//! # fn init_field(window: &mut Window, cx: &mut App) {
+//! let state = input_state("Enter name...", "", window, cx);
+//! assert!(state.is_blank(cx));
+//! # }
+//! ```
+
 use gpui_base::input::{InputState, TextareaState};
 use gpui::*;
 
+/// Creates a single-line `InputState` entity initialized with `placeholder` and `initial` text.
 pub fn input_state(
     placeholder: impl Into<SharedString>,
     initial: impl Into<SharedString>,
@@ -16,6 +31,7 @@ pub fn input_state(
     state
 }
 
+/// Creates a multi-line `TextareaState` entity initialized with `placeholder` and `initial` text.
 pub fn textarea_state(
     placeholder: impl Into<SharedString>,
     initial: impl Into<SharedString>,
@@ -31,12 +47,19 @@ pub fn textarea_state(
     state
 }
 
+/// Ergonomic text reading and mutation helpers for `Entity<InputState>`.
 pub trait InputEntityExt {
+    /// Returns the current text value.
     fn text(&self, cx: &App) -> SharedString;
+    /// Returns the whitespace-trimmed text as an owned `String`.
     fn trimmed(&self, cx: &App) -> String;
+    /// Returns `true` when the trimmed text is empty.
     fn is_blank(&self, cx: &App) -> bool;
+    /// Replaces the text contents with `value`.
     fn set_text(&self, value: impl Into<SharedString>, window: &mut Window, cx: &mut App);
+    /// Clears all text contents.
     fn clear(&self, window: &mut Window, cx: &mut App);
+    /// Focuses the input element in `window`.
     fn focus_in(&self, window: &mut Window, cx: &mut App);
 }
 

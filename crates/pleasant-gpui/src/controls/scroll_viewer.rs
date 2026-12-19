@@ -1,3 +1,18 @@
+//! Scrollable viewport container with inertial wheel/drag physics and overlay scroll bars.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::scroll_viewer::{PleasantScrollViewer, ScrollBarVisibility};
+//!
+//! let viewer = PleasantScrollViewer::new("main-scroll")
+//!     .vertical_scroll_bar(ScrollBarVisibility::Auto)
+//!     .horizontal_scroll_bar(ScrollBarVisibility::Disabled)
+//!     .child(div().h(px(1200.0)));
+//! # let _ = viewer;
+//! ```
+
 use crate::controls::scroll_bar::{horizontal_scrollbar_overlay, vertical_scrollbar_overlay};
 use crate::effects::scroll_physics::{
     attach_drag_handlers, register_drag_listeners, step_scroll_physics, HasScrollPhysics,
@@ -12,11 +27,15 @@ const DEFAULT_SCROLL_STEP: f32 = 15.0;
 const SCROLL_EPSILON: f32 = 2.0;
 const METRICS_EPSILON: f32 = 0.5;
 
+/// Visibility mode for scroll bars inside [`PleasantScrollViewer`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ScrollBarVisibility {
+    /// Scrolling along this axis is disabled.
     Disabled,
+    /// Show scroll bar when content overflows the viewport.
     #[default]
     Auto,
+    /// Always permit and display scrolling along this axis.
     Visible,
 }
 
@@ -52,6 +71,7 @@ impl HasScrollPhysics for ScrollViewerState {
     }
 }
 
+/// Scrollable container supporting smooth animated wheel scrolling and overlay scroll bars.
 #[derive(IntoElement)]
 pub struct PleasantScrollViewer {
     id: ElementId,
@@ -68,6 +88,7 @@ pub struct PleasantScrollViewer {
 }
 
 impl PleasantScrollViewer {
+    /// Creates a [`PleasantScrollViewer`] with vertical scrolling enabled by default.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),

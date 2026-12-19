@@ -1,6 +1,20 @@
+//! UTF-8 character boundary navigation, word range detection, and selection [`TextRun`] splitting.
+//!
+//! # Example
+//!
+//! ```rust
+//! use pleasant_gpui::utils::text::{next_char_boundary, prev_char_boundary, word_range_at};
+//!
+//! let text = "hello world";
+//! assert_eq!(word_range_at(text, 2), 0..5);
+//! assert_eq!(prev_char_boundary(text, 5), 4);
+//! assert_eq!(next_char_boundary(text, 5), 6);
+//! ```
+
 use std::ops::Range;
 use gpui::*;
 
+/// Steps backward by one UTF-8 scalar from byte `offset`.
 #[inline]
 pub fn prev_char_boundary(text: &str, offset: usize) -> usize {
     text[..offset.min(text.len())]
@@ -10,6 +24,7 @@ pub fn prev_char_boundary(text: &str, offset: usize) -> usize {
         .unwrap_or(0)
 }
 
+/// Steps forward by one UTF-8 scalar from byte `offset`.
 #[inline]
 pub fn next_char_boundary(text: &str, offset: usize) -> usize {
     let clamped = offset.min(text.len());
@@ -20,6 +35,7 @@ pub fn next_char_boundary(text: &str, offset: usize) -> usize {
         .unwrap_or(text.len())
 }
 
+/// Finds the byte range of the alphanumeric/underscore word surrounding byte `offset`.
 pub fn word_range_at(text: &str, offset: usize) -> Range<usize> {
     if text.is_empty() {
         return 0..0;
@@ -49,6 +65,7 @@ pub fn word_range_at(text: &str, offset: usize) -> Range<usize> {
     }
 }
 
+/// Splits a slice's `TextRun` sequence into normal and selected foreground spans.
 pub fn build_selection_runs(
     len: usize,
     raw_range: &Range<usize>,

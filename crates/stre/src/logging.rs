@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 use fern::colors::{Color, ColoredLevelConfig};
+use pleasant_gpui::helpers::string::StrOrEmpty;
 
 pub fn get_log_folder() -> PathBuf {
     let exe_dir = std::env::current_exe()
@@ -21,10 +22,10 @@ pub fn init_logging(log_dir: &Path) -> gpui::Result<(), fern::InitError> {
     let file_config = fern::Dispatch::new()
         .format(|out, message, record| {
             out.finish(format_args!(
-                "[{} {} {}] {}",
+                "[{}] [{}] [{}] {}",
                 chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
                 record.level(),
-                record.target(),
+                record.target().or_empty("unknown"),
                 message
             ))
         })
@@ -46,10 +47,10 @@ pub fn init_logging(log_dir: &Path) -> gpui::Result<(), fern::InitError> {
         let stdout_config = fern::Dispatch::new()
             .format(move |out, message, record| {
                 out.finish(format_args!(
-                    "[{} {} {}] {}",
+                    "[{}] [{}] [{}] {}",
                     chrono::Local::now().format("%H:%M:%S"),
                     colors.color(record.level()),
-                    record.target(),
+                    record.target().or_empty("unknown"),
                     message
                 ))
             })
@@ -102,3 +103,4 @@ pub fn cleanup_old_logs(log_dir: &Path, max_age_days: u64) {
         }
     }
 }
+

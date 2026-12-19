@@ -1,4 +1,22 @@
+//! Custom Pleasant window chrome, title bar configuration, and top-level window creation.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::chrome::{open_pleasant_window, PleasantWindowOptions};
+//! use pleasant_gpui::controls::chrome::title_bar::TitleBarType;
+//!
+//! # fn launch(cx: &mut App) {
+//! let options = PleasantWindowOptions::centered(size(px(960.0), px(640.0)), cx)
+//!     .title("My App")
+//!     .title_bar_type(TitleBarType::ClassicExtended);
+//! let _task = open_pleasant_window(options, cx, |_window, cx| cx.new(|_| EmptyView));
+//! # }
+//! ```
+
 mod caption_buttons;
+/// Title bar layout styles ([`title_bar::TitleBarType`]).
 pub mod title_bar;
 
 use std::rc::Rc;
@@ -17,6 +35,7 @@ use crate::utils::transition::PleasantTransition;
 
 const BACKGROUND_OPACITY_DURATION: Duration = Duration::from_millis(200);
 
+/// Configuration options passed to [`open_pleasant_window`].
 pub struct PleasantWindowOptions {
     pub bounds: Option<WindowBounds>,
     pub title: Option<SharedString>,
@@ -65,6 +84,7 @@ impl PleasantWindowOptions {
         self
     }
 
+    /// Creates a [`PleasantWindowOptions`] centered on screen with the given pixel `size`.
     pub fn centered(size: Size<Pixels>, cx: &App) -> Self {
         let bounds = Bounds::centered(None, size, cx);
         Self::default().bounds(WindowBounds::Windowed(bounds))
@@ -384,6 +404,7 @@ impl Render for PleasantWindow {
     }
 }
 
+/// Opens a themed PleasantUI desktop window hosting `build_content` with overlay and chrome support.
 pub fn open_pleasant_window<V: Render + 'static>(
     options: PleasantWindowOptions,
     cx: &mut App,

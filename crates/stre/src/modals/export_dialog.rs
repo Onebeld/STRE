@@ -1,10 +1,14 @@
 use gpui_base::input::InputState;
 use gpui::*;
+use gpui_base::{h_flex, StyledExt};
+use rust_i18n::t;
 use pleasant_gpui::controls::button::PleasantButton;
 use pleasant_gpui::controls::overlay::content_dialog::{ContentDialog, DialogHandle, DialogResultFuture};
 use pleasant_gpui::controls::text_box::PleasantTextBox;
 use pleasant_gpui::theme::AppTheme;
 use pleasant_gpui::utils::rem_scale::spx;
+use pleasant_gpui::utils::style::ResolvedCorners;
+use crate::common::define_path::locate_sims4;
 
 #[derive(Debug, Clone)]
 pub struct ExportData {
@@ -17,6 +21,36 @@ struct ExportView {
 }
 
 impl ExportView {
+    fn open_folder_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(SharedString::from(t!("system.select-folder")))
+        });
+
+        let window_handle = window.window_handle();
+
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = receiver.await {
+                if let Some(folder_path) = paths.into_iter().next() {
+                    let path_str = folder_path.to_string_lossy().to_string();
+
+                    window_handle.update(cx, |_, window, cx| {
+                        this.update(cx, |view, cx| {
+                            view.path_input.update(cx, |state, cx| {
+                                state.set_value(path_str, window, cx);
+                            })
+                        })
+                            .ok();
+                    })
+                    .ok();
+                }
+            }
+        })
+        .detach();
+    }
+
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.path_input.read(cx).value().trim().to_string();
 
@@ -43,27 +77,28 @@ impl Render for ExportView {
                         div()
                             .text_size(spx(18.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Новый проект"),
+                            .child(t!("home.extract-tunings")),
                     )
                     .child(
                         PleasantTextBox::new("dlg-project-path", &self.path_input)
-                            .label("Папка")
+                            .label(t!("home.export-dialog.input"))
                             .clearable(true),
                     ),
             )
             .child(
-                div()
+                h_flex()
                     .w_full()
-                    .h(spx(72.0))
+                    .h(spx(100.0))
                     .px(spx(20.0))
                     .bg(theme.colors.background_color_2())
-                    .flex()
+                    .flex_1()
                     .items_center()
-                    .justify_end()
                     .gap(spx(10.0))
                     .child(
                         PleasantButton::new("dlg-cancel")
-                            .label("Отмена")
+                            .label(t!("system.cancel"))
+                            .flex_1()
+                            .w_auto()
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.handle.dismiss(window, cx);
                             })),
@@ -71,7 +106,9 @@ impl Render for ExportView {
                     .child(
                         PleasantButton::new("dlg-create")
                             .accent()
-                            .label("Экспорт")
+                            .flex_1()
+                            .w_auto()
+                            .label(t!("home.export-dialog.extract"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.submit(window, cx);
                             })),
@@ -86,6 +123,14 @@ pub fn show_export_dialog(
 ) -> DialogResultFuture<ExportData> {
     let path_input = cx.new(|cx| InputState::new(window, cx).placeholder("C:\\Projects"));
     let initial_focus = path_input.focus_handle(cx);
+    
+    if let Some(path) = locate_sims4() {
+        let path_str = path.to_string_lossy().to_string();
+        
+        path_input.update(cx, |state, cx| {
+            state.set_value(path_str, window, cx);
+        })
+    }
 
     ContentDialog::<ExportData>::new()
         .min_width(px(420.0))

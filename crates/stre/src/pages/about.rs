@@ -80,7 +80,7 @@ impl Render for AboutPage {
                         .on_click(cx.listener(|_, _, _, cx| {
                             cx.emit(AboutEvent::GoBack);
                         }))
-                        .with_tooltip("go_back_tooltip", t!("common.back"), false)
+                        .with_tooltip("go_back_tooltip", t!("pleasant_gpui.common.back"), false)
                     )
                     .child(AppIcons::INFORMATION_ICON
                         .view()

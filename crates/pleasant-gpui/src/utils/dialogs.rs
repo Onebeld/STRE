@@ -1,9 +1,31 @@
+//! High-level modal confirmation dialog and footer layout helpers.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::utils::dialogs::confirm_dialog;
+//!
+//! # fn prompt(window: &mut Window, cx: &mut App) {
+//! let _future = confirm_dialog(
+//!     "Discard changes?",
+//!     "Unsaved edits will be lost.",
+//!     "Discard",
+//!     "Keep editing",
+//!     true,
+//!     window,
+//!     cx,
+//! );
+//! # }
+//! ```
+
 use gpui::*;
 use crate::controls::overlay::content_dialog::DialogResultFuture;
 use crate::controls::overlay::message_box::{MessageBox, MessageBoxButton, MessageBoxButtonResult};
 use crate::theme::AppTheme;
 use crate::utils::rem_scale::spx;
 
+/// Displays a two-button confirmation [`MessageBox`] resolving to the clicked button result.
 pub fn confirm_dialog(
     title: impl Into<SharedString>,
     text: impl Into<SharedString>,
@@ -25,6 +47,7 @@ pub fn confirm_dialog(
     mb.show(window, cx)
 }
 
+/// Standard `80px` modal footer action bar containing `buttons`.
 pub fn dialog_footer(buttons: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
     let bg = cx.global::<AppTheme>().colors.background_color_2();
     div()

@@ -1,5 +1,18 @@
+//! Multi-layer box shadow presets calibrated for popups, cards, and modal dialogs.
+//!
+//! # Example
+//!
+//! ```rust
+//! use pleasant_gpui::effects::shadow::ShadowPreset;
+//!
+//! let shadows = ShadowPreset::MEDIUM.into_box_shadows(1.0);
+//! assert_eq!(shadows.len(), 1);
+//! assert!(ShadowPreset::NONE.into_box_shadows(1.0).is_empty());
+//! ```
+
 use gpui::{hsla, point, px, BoxShadow};
 
+/// Single shadow pass definition in a [`ShadowPreset`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShadowLayer {
     pub alpha: f32,
@@ -9,6 +22,7 @@ pub struct ShadowLayer {
     pub spread_radius: f32,
 }
 
+/// Collection of [`ShadowLayer`] definitions convertible to GPUI [`BoxShadow`] lists.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShadowPreset(pub &'static [ShadowLayer]);
 
@@ -56,6 +70,7 @@ impl ShadowPreset {
         },
     ]);
 
+    /// Scales every shadow layer's alpha by `opacity` and builds a `Vec<BoxShadow>`.
     pub fn into_box_shadows(self, opacity: f32) -> Vec<BoxShadow> {
         let opacity = opacity.clamp(0.0, 1.0);
         self.0

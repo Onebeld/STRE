@@ -1,3 +1,18 @@
+//! Linear progress indicator supporting determinate values and smooth indeterminate sweeps.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::progress_bar::PleasantProgressBar;
+//!
+//! let bar = PleasantProgressBar::new("download")
+//!     .minimum(0.0)
+//!     .maximum(100.0)
+//!     .value(65.0);
+//! # let _ = bar;
+//! ```
+
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::constants::ROUNDED_CONTROL_CORNER_RADIUS;
@@ -7,7 +22,7 @@ use crate::utils::progress::{
     normalize_progress, progress_gradient_brush, use_indeterminate_elapsed, use_progress_visuals,
     VALUE_TRANSITION_DURATION,
 };
-use crate::utils::rem_scale::spx;
+use crate::utils::rem_scale::{px_to_spx, spx};
 use crate::utils::transition::{use_transition, PleasantEasing};
 
 const INDETERMINATE_CYCLE_SECS: f32 = 2.0;
@@ -18,6 +33,7 @@ const DEFAULT_THICKNESS: f32 = 8.0;
 const INDET_BAR1_SIZE: f32 = 0.40;
 const INDET_BAR2_SIZE: f32 = 0.60;
 
+/// Axis along which [`PleasantProgressBar`] grows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ProgressBarOrientation {
     #[default]
@@ -25,6 +41,7 @@ pub enum ProgressBarOrientation {
     Vertical,
 }
 
+/// Linear progress bar supporting determinate and indeterminate states.
 #[derive(IntoElement)]
 pub struct PleasantProgressBar {
     id: ElementId,
@@ -41,6 +58,7 @@ pub struct PleasantProgressBar {
 }
 
 impl PleasantProgressBar {
+    /// Creates a horizontal [`PleasantProgressBar`] in range `0.0..=100.0`.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
@@ -171,7 +189,7 @@ impl RenderOnce for PleasantProgressBar {
             .id(self.id)
             .relative()
             .overflow_hidden()
-            .rounded(self.corner_radius)
+            .rounded(px_to_spx(self.corner_radius))
             .bg(visuals.track)
             .when(is_horizontal, |this| {
                 this.min_w(spx(DEFAULT_MIN_LENGTH)).h(spx(DEFAULT_THICKNESS))
@@ -184,7 +202,7 @@ impl RenderOnce for PleasantProgressBar {
                     div()
                         .absolute()
                         .opacity(visuals.det_opacity)
-                        .rounded(self.corner_radius)
+                        .rounded(px_to_spx(self.corner_radius))
                         .bg(indicator_bg)
                         .when(is_horizontal, |bar| {
                             bar.top_0().bottom_0().left_0().w(relative(animated_ratio))
@@ -231,7 +249,7 @@ fn indeterminate_bar(
 ) -> Div {
     div()
         .absolute()
-        .rounded(corner_radius)
+        .rounded(px_to_spx(corner_radius))
         .bg(bg)
         .when(is_horizontal, |bar| {
             bar.top_0().bottom_0().left(relative(pos)).w(relative(size))

@@ -1,3 +1,19 @@
+//! Material/Fluent radial ripple effect triggered on left mouse press.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::effects::ripple::{RippleConfig, RippleExt};
+//!
+//! # fn attach(window: &mut Window, cx: &mut App) -> Stateful<Div> {
+//! div()
+//!     .id("tile")
+//!     .rounded(px(8.0))
+//!     .with_ripple("tile-ripple", RippleConfig::new(hsla(0.0, 0.0, 1.0, 1.0)), window, cx)
+//! # }
+//! ```
+
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::time::{Duration, Instant};
 use gpui::*;
@@ -8,6 +24,7 @@ const CORNER_STEPS: usize = 8;
 const MAX_ACTIVE_RIPPLES: usize = 6;
 const MIN_LAYER_ALPHA: f32 = 2.0 / 255.0;
 
+/// Visual and timing configuration for a ripple animation.
 #[derive(Clone, Copy)]
 pub struct RippleConfig {
     pub color: Hsla,
@@ -129,7 +146,9 @@ struct RippleState {
     ripples: Vec<Ripple>,
 }
 
+/// Attaches radial pointer-down ripple rendering to any styled interactive container element.
 pub trait RippleExt: Sized {
+    /// Instruments `self` with click-point ripple waves using `config`.
     fn with_ripple(
         self,
         id: impl Into<ElementId>,
@@ -139,7 +158,9 @@ pub trait RippleExt: Sized {
     ) -> Self;
 }
 
+/// Convenience extension wrapping arbitrary `IntoElement` values inside a ripple-enabled [`Div`].
 pub trait RippleOverlayExt: Sized + IntoElement {
+    /// Wraps `self` in a flex [`Div`] and attaches [`RippleExt::with_ripple`].
     fn with_ripple_overlay(
         self,
         id: impl Into<ElementId>,

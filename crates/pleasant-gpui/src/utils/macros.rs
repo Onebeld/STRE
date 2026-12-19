@@ -1,3 +1,6 @@
+//! Declarative trait-forwarding macros (`impl_styled!`, `impl_disableable!`, `impl_corner_radius!`, etc.).
+
+/// Implements `gpui::Styled` by forwarding `.style()` to `self.style`.
 #[macro_export]
 macro_rules! impl_styled {
     ($ty:ident < $gen:ident : 'static >) => {
@@ -23,6 +26,7 @@ macro_rules! impl_styled {
     };
 }
 
+/// Implements `gpui_base::Disableable` by assigning `self.disabled`.
 #[macro_export]
 macro_rules! impl_disableable {
     ($ty:ident < $($gen:ident $(: $bound:path)?),+ >) => {
@@ -43,6 +47,7 @@ macro_rules! impl_disableable {
     };
 }
 
+/// Implements a `.on_click(...)` builder storing a boxed `ClickHandler` in `self.on_click`.
 #[macro_export]
 macro_rules! impl_on_click {
     ($ty:ty) => {
@@ -59,6 +64,7 @@ macro_rules! impl_on_click {
     };
 }
 
+/// Implements a `.corner_radius(Pixels)` builder mutating `self.corner_radius`.
 #[macro_export]
 macro_rules! impl_corner_radius {
     ($ty:ident < $gen:ident : 'static >) => {
@@ -79,6 +85,7 @@ macro_rules! impl_corner_radius {
     };
 }
 
+/// Implements `gpui::ParentElement` by extending `self.children`.
 #[macro_export]
 macro_rules! impl_parent_element {
     ($ty:ty) => {

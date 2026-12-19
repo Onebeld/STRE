@@ -1,3 +1,19 @@
+//! Pre-styled message box dialogs ([`MessageBox`]) supporting standard buttons and danger styling.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::overlay::message_box::{MessageBox, MessageBoxButton};
+//!
+//! # fn confirm_delete(window: &mut Window, cx: &mut App) {
+//! let _future = MessageBox::new("Delete item?", "This action cannot be undone.")
+//!     .danger()
+//!     .buttons([MessageBoxButton::yes(), MessageBoxButton::no()])
+//!     .show(window, cx);
+//! # }
+//! ```
+
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
@@ -19,6 +35,7 @@ const MESSAGE_BOX_MIN_HEIGHT: Pixels = px(180.0);
 
 type ResultMapper<T> = Rc<dyn Fn(MessageBoxButtonResult, &App) -> T>;
 
+/// Visual severity style applied to a [`MessageBox`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum MessageBoxStyle {
     #[default]
@@ -26,6 +43,7 @@ pub enum MessageBoxStyle {
     Danger,
 }
 
+/// Standard or custom button result returned when a [`MessageBox`] closes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum MessageBoxButtonResult {
     Ok,
@@ -81,6 +99,7 @@ impl From<SharedString> for MessageBoxButtonResult {
     }
 }
 
+/// Button specification for [`MessageBox`] (e.g. [`MessageBoxButton::ok`], [`MessageBoxButton::cancel`]).
 #[derive(Debug, Clone)]
 pub struct MessageBoxButton {
     pub text: SharedString,
@@ -185,6 +204,7 @@ pub struct MessageBoxResult<T> {
     pub value: T,
 }
 
+/// Convenience modal dialog displaying title, message body, optional extra content, and action buttons.
 pub struct MessageBox {
     title: SharedString,
     text: SharedString,

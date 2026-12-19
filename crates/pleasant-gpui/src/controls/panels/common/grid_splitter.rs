@@ -1,3 +1,17 @@
+//! Draggable resize handle for adjacent tracks in a [`GridState`].
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::panels::common::grid_splitter::GridSplitter;
+//! use pleasant_gpui::controls::panels::grid::GridState;
+//!
+//! # fn splitter(state: &Entity<GridState>) -> GridSplitter {
+//! GridSplitter::columns("col-split", state, 0, 1)
+//! # }
+//! ```
+
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
@@ -6,6 +20,7 @@ use crate::controls::panels::grid::{GridResizeCallback, GridSizes, GridState, Tr
 use crate::{impl_disableable, impl_styled};
 use crate::utils::elements::ElementIdExt;
 
+/// Track axis resized by [`GridSplitter`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SplitterAxis {
     Columns,
@@ -20,6 +35,7 @@ struct SplitterDragState {
     snapshot: Option<TrackDragSnapshot>,
 }
 
+/// Interactive drag splitter resizing two adjacent columns or rows of a [`GridState`].
 #[derive(IntoElement)]
 pub struct GridSplitter {
     id: ElementId,
@@ -126,7 +142,7 @@ impl GridSplitter {
             first_track,
             second_track,
             disabled: false,
-            indicator_thickness: px(2.0).into(),
+            indicator_thickness: crate::utils::rem_scale::spx(2.0).into(),
             idle_color: Hsla::transparent_black(),
             hover_color: hsla(0.0, 0.0, 0.5, 0.45),
             active_color: hsla(0.0, 0.0, 0.5, 0.75),

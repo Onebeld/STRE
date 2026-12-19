@@ -1,3 +1,17 @@
+//! Adaptive Fluent scroll bars, virtual list scroll handle, and scrollable handle abstraction.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::scroll_bar::PleasantScrollBar;
+//!
+//! let handle = ScrollHandle::new();
+//! let scrollbar = PleasantScrollBar::vertical("v-bar", handle)
+//!     .allow_auto_hide(true);
+//! # let _ = scrollbar;
+//! ```
+
 use std::cell::RefCell;
 use std::f32::consts::PI;
 use std::rc::Rc;
@@ -27,6 +41,7 @@ const SCROLL_EPSILON: f32 = 2.0;
 const OFFSET_EPSILON: f64 = 0.01;
 const BOUNDS_EPSILON: f32 = 0.5;
 
+/// Abstraction over GPUI and virtual scroll containers driven by [`PleasantScrollBar`].
 pub trait ScrollableHandle: Clone + 'static {
     fn offset_f64(&self) -> (f64, f64);
     fn set_offset_f64(&self, x: f64, y: f64);
@@ -95,6 +110,7 @@ impl ScrollableHandle for EditorScrollbarContext {
     }
 }
 
+/// Alignment used when scrolling an item index into view via [`VirtualScrollHandle`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum VirtualScrollAlign {
     #[default]
@@ -114,6 +130,8 @@ struct VirtualScrollInner {
     external_revision: u64,
 }
 
+/// Scroll offset and item metrics handle shared between [`PleasantListBox`](crate::controls::list_box::PleasantListBox)
+/// and external callers.
 #[derive(Clone, Default)]
 pub struct VirtualScrollHandle(Rc<RefCell<VirtualScrollInner>>);
 
@@ -216,6 +234,7 @@ impl ScrollableHandle for VirtualScrollHandle {
     }
 }
 
+/// Axis along which [`PleasantScrollBar`] renders its thumb and line buttons.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ScrollBarOrientation {
     #[default]
@@ -274,6 +293,7 @@ impl ScrollBarState {
     }
 }
 
+/// Interactive overlay scroll bar with auto-expanding thumb and repeating step arrows.
 #[derive(IntoElement)]
 pub struct PleasantScrollBar<H: ScrollableHandle = ScrollHandle> {
     id: ElementId,
@@ -286,6 +306,7 @@ pub struct PleasantScrollBar<H: ScrollableHandle = ScrollHandle> {
 }
 
 impl<H: ScrollableHandle> PleasantScrollBar<H> {
+    /// Creates a [`PleasantScrollBar`] attached to `handle` (vertical by default).
     pub fn new(id: impl Into<ElementId>, handle: H) -> Self {
         Self {
             id: id.into(),
@@ -870,7 +891,7 @@ fn render_line_button(
             this.opacity(opacity).child(
                 PleasantIcon::CHEVRON_DOWN
                     .view()
-                    .size(px(10.0))
+                    .size(spx(10.0))
                     .text_color(icon_color)
                     .rotate(radians(angle_rad)),
             )

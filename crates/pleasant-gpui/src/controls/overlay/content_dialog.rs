@@ -1,3 +1,26 @@
+//! Modal content dialog ([`ContentDialog`]) with typed async completion ([`DialogResultFuture`]).
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::button::PleasantButton;
+//! use pleasant_gpui::controls::overlay::content_dialog::ContentDialog;
+//!
+//! # fn open_confirm(window: &mut Window, cx: &mut App) {
+//! let _future = ContentDialog::<bool>::new()
+//!     .content(|_handle, _window, _cx| "Proceed with changes?")
+//!     .bottom_panel(|handle, _window, _cx| {
+//!         let handle = handle.clone();
+//!         PleasantButton::new("ok-btn")
+//!             .accent()
+//!             .label("OK")
+//!             .on_click(move |_, window, cx| handle.close(true, window, cx))
+//!     })
+//!     .show(window, cx);
+//! # }
+//! ```
+
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -49,6 +72,7 @@ enum CloseDelivery<T> {
     Callback(OnCloseHandler<T>),
 }
 
+/// Future resolving to `Some(result)` when closed with a value, or `None` when dismissed.
 pub struct DialogResultFuture<T> {
     rx: oneshot::Receiver<Option<T>>,
 }
@@ -65,6 +89,7 @@ impl<T> Future for DialogResultFuture<T> {
     }
 }
 
+/// Weak handle allowing dialog content buttons to close or dismiss the owning [`ContentDialog`].
 pub struct DialogHandle<T: 'static = ()> {
     view: WeakEntity<ContentDialogView<T>>,
 }
@@ -103,6 +128,7 @@ impl<T: 'static> DialogHandle<T> {
     }
 }
 
+/// Modal dialog card rendered inside [`PleasantOverlayHost`].
 pub struct ContentDialog<T: 'static = ()> {
     content: DialogContentSource<T>,
     bottom_panel: Option<DialogElementBuilder<T>>,

@@ -1,3 +1,24 @@
+//! Stateful typed route stack with animated slide and fade page transitions.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::navigation::router::{BuiltRoute, PageTransition, PleasantRouter};
+//!
+//! #[derive(Clone, PartialEq)]
+//! enum Route { Home, Settings }
+//!
+//! # fn create_router(window: &mut Window, cx: &mut Context<PleasantRouter<Route>>) -> PleasantRouter<Route> {
+//! PleasantRouter::new(Route::Home, |route, _window, cx| {
+//!     let view: AnyView = cx.new(|_| EmptyView).into();
+//!     let _ = route;
+//!     BuiltRoute::new(view)
+//! }, window, cx)
+//!     .with_transition(PageTransition::Slide)
+//! # }
+//! ```
+
 use std::time::{Duration, Instant};
 
 use gpui::*;
@@ -5,6 +26,7 @@ use crate::utils::layout::overlay_fill;
 
 const DEFAULT_TRANSITION_DURATION: Duration = Duration::from_millis(280);
 
+/// Navigation direction used by [`PageTransition::Slide`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SlideDirection {
     #[default]
@@ -12,6 +34,7 @@ pub enum SlideDirection {
     Backward,
 }
 
+/// Visual transition animation played when navigating between routes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PageTransition {
     #[default]
@@ -20,6 +43,7 @@ pub enum PageTransition {
     None,
 }
 
+/// Event emitted by [`PleasantRouter`] after completing a route change.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RouterEvent<R> {
     Navigated {
@@ -28,6 +52,7 @@ pub enum RouterEvent<R> {
     },
 }
 
+/// Constructed route page view together with any subscriptions tied to the route lifetime.
 pub struct BuiltRoute {
     pub view: AnyView,
     pub subscriptions: Vec<Subscription>,
@@ -75,6 +100,7 @@ impl From<(AnyView, Vec<Subscription>)> for BuiltRoute {
 
 type RouteBuilder<R> = Box<dyn Fn(&R, &mut Window, &mut Context<PleasantRouter<R>>) -> BuiltRoute + 'static>;
 
+/// Weak handle allowing child views to push, pop, replace, or reset routes on a [`PleasantRouter`].
 pub struct RouterHandle<R: Clone + PartialEq + 'static> {
     router: WeakEntity<PleasantRouter<R>>,
 }
@@ -111,6 +137,7 @@ impl<R: Clone + PartialEq + 'static> RouterHandle<R> {
     }
 }
 
+/// Typed navigation controller maintaining a route history stack and transition animations.
 pub struct PleasantRouter<R: Clone + PartialEq + 'static> {
     history: Vec<R>,
     active_view: AnyView,

@@ -1,3 +1,18 @@
+//! Selectable item row with animated accent indicator pill and preset styling.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::list_item::PleasantListItem;
+//!
+//! let item = PleasantListItem::list_box("row-0")
+//!     .selected(true)
+//!     .child("Inbox")
+//!     .on_select(|_window, _cx| {});
+//! # let _ = item;
+//! ```
+
 use std::time::Duration;
 
 use gpui::*;
@@ -17,13 +32,17 @@ use crate::utils::transition::{use_transition, PleasantEasing};
 
 const INDICATOR_DURATION: Duration = Duration::from_millis(75);
 
+/// Layout axis for [`PleasantListItem`] selection indicator placement.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ListItemOrientation {
+    /// Vertical list row with a left-edge indicator pill.
     #[default]
     Vertical,
+    /// Horizontal item with a bottom-edge indicator pill.
     Horizontal,
 }
 
+/// Visual padding and sizing preset for [`PleasantListItem`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ListItemPreset {
     #[default]
@@ -52,6 +71,7 @@ impl ListItemIds {
     }
 }
 
+/// Interactive selectable item container used inside list boxes and drop-down menus.
 #[derive(IntoElement)]
 pub struct PleasantListItem {
     id: ElementId,
@@ -67,6 +87,7 @@ pub struct PleasantListItem {
 }
 
 impl PleasantListItem {
+    /// Creates a standard vertical list-box item.
     pub fn list_box(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
@@ -231,8 +252,8 @@ impl RenderOnce for PleasantListItem {
             match self.orientation {
                 ListItemOrientation::Vertical => {
                     let left_offset = match self.preset {
-                        ListItemPreset::ComboBox => px(6.0),
-                        _ => px(2.0),
+                        ListItemPreset::ComboBox => spx(6.0),
+                        _ => spx(2.0),
                     };
                     Some(
                         div()

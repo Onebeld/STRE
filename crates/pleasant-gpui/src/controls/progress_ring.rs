@@ -1,3 +1,18 @@
+//! Circular arc progress ring with anti-aliased strokes and indeterminate rotation keyframes.
+//!
+//! # Example
+//!
+//! ```rust,no_run
+//! # use gpui::*;
+//! use pleasant_gpui::controls::progress_ring::PleasantProgressRing;
+//! use pleasant_gpui::utils::rem_scale::spx;
+//!
+//! let ring = PleasantProgressRing::new("loading")
+//!     .indeterminate(true)
+//!     .size(spx(32.0));
+//! # let _ = ring;
+//! ```
+
 use std::f32::consts::{PI, TAU};
 
 use gpui::prelude::FluentBuilder;
@@ -33,6 +48,7 @@ const INDETERMINATE_KEYFRAMES: [(f32, f32, f32); 9] = [
     (1.000, 720.0, 0.0),
 ];
 
+/// Circular determinate or indeterminate progress indicator.
 #[derive(IntoElement)]
 pub struct PleasantProgressRing {
     id: ElementId,
@@ -51,6 +67,7 @@ pub struct PleasantProgressRing {
 }
 
 impl PleasantProgressRing {
+    /// Creates a circular [`PleasantProgressRing`] defaulting to range `0.0..=100.0`.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
