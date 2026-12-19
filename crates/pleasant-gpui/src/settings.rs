@@ -11,7 +11,7 @@
 //! assert!(settings.use_system_accent);
 //! ```
 
-use gpui::{App, BorrowAppContext, Global, Rgba};
+use gpui::{App, BorrowAppContext, Global, Rgba, SharedString};
 use log::error;
 use serde::{Deserialize, Serialize};
 use crate::storage::ConfigStorage;
@@ -53,6 +53,9 @@ pub struct PleasantSettings {
     /// Window appearance settings.
     #[serde(default)]
     pub window: WindowSettings,
+    #[serde(default)]
+    /// Optional explicit font.
+    pub font_family: Option<SharedString>,
 }
 
 impl Default for PleasantSettings {
@@ -63,6 +66,7 @@ impl Default for PleasantSettings {
             custom_accent: None,
             custom_themes: Vec::new(),
             window: WindowSettings::default(),
+            font_family: None,
         }
     }
 }

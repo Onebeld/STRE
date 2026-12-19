@@ -300,6 +300,10 @@ impl Render for PleasantWindow {
         let theme = cx.global::<AppTheme>().clone();
         let win_settings = current_window_settings(cx);
 
+        let font_family = cx
+            .try_global::<PleasantSettingsManager>()
+            .and_then(|m| m.current().font_family.clone());
+
         #[cfg(target_os = "windows")]
         if self.last_is_dark != Some(theme.is_dark) {
             self.last_is_dark = Some(theme.is_dark);
@@ -357,6 +361,7 @@ impl Render for PleasantWindow {
             .size_full()
             .text_size(spx(14.0))
             .text_color(theme.colors.text_color_1())
+            .when_some(font_family, |this, family| this.font_family(family))
             .child(
                 div()
                     .absolute()

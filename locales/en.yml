@@ -6,6 +6,7 @@ home:
     input: "Game folder"
 settings:
   title: "Settings"
+  font: "Font"
   language: "Language"
   theme: "Theme"
   group:
@@ -23,8 +24,11 @@ about:
   links: "Links"
   license-content: "Warning"
 system:
+  default: "Default"
   select-folder: "Select a folder"
   cancel: "Cancel"
+  commands:
+    copy: "Copy"
   graphics:
     error:
       title: "Graphics initialization error"

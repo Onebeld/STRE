@@ -43,6 +43,7 @@ pub mod constants;
 /// Reusable utilities for colors, dates/times, transitions, scaling, and layouts.
 pub mod utils;
 pub mod helpers;
+pub mod typography;
 
 rust_i18n::i18n!();
 

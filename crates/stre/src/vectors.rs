@@ -1,4 +1,3 @@
-use pleasant_gpui::images::PleasantImage;
 use pleasant_gpui::pleasant_icons;
 
 pleasant_icons! {
@@ -17,7 +16,8 @@ pleasant_icons! {
         ARROW_LEFT_ICON => "arrow-left.svg",
         LANGUAGES_ICON => "languages.svg",
         SETTINGS_ICON => "settings.svg",
-        APPS_BOX_ICON => "apps-box.svg"
+        APPS_BOX_ICON => "apps-box.svg",
+        TYPE_ICON => "type.svg",
     }
 
     monochrome "assets/vectors" {

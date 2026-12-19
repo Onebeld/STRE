@@ -6,6 +6,7 @@ home:
     input: "Папка с игрой"
 settings:
   title: "Настройки"
+  font: "Шрифт"
   language: "Язык"
   theme: "Тема оформления"
   group:
@@ -23,6 +24,7 @@ about:
   links: "Ссылки"
   license-content: "Предупреждение"
 system:
+  default: "По умолчанию"
   select-folder: "Выберите папку"
   cancel: "Отмена"
   commands:
