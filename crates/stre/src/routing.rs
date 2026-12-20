@@ -2,13 +2,15 @@ use gpui::*;
 use pleasant_gpui::controls::navigation::router::{BuiltRoute, PageTransition, PleasantRouter};
 use crate::pages::about::{AboutEvent, AboutPage};
 use crate::pages::home::{HomeEvent, HomePage};
+use crate::pages::search::{SearchEvent, SearchPage};
 use crate::pages::settings::{SettingsEvent, SettingsPage};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Route {
     Home,
     Settings,
-    About
+    About,
+    Search
 }
 
 pub fn create_app_router(
@@ -20,7 +22,7 @@ pub fn create_app_router(
             Route::Home,
             |route, window, cx| match route {
                 Route::Home => {
-                    let page = cx.new(|_| HomePage::new());
+                    let page = cx.new(|cx| HomePage::new(window, cx));
                     let sub = cx.subscribe_in(&page, window, |router, _, event: &HomeEvent, window, cx| {
                         match event {
                             HomeEvent::OpenSettings { .. } => {
@@ -28,6 +30,9 @@ pub fn create_app_router(
                             }
                             HomeEvent::OpenAbout { .. } => {
                                 router.push(Route::About, window, cx);
+                            }
+                            HomeEvent::OpenSearch { .. } => {
+                                router.push(Route::Search, window, cx);
                             }
                         }
                     });
@@ -49,6 +54,17 @@ pub fn create_app_router(
                     let sub = cx.subscribe_in(&page, window, |router, _, event: &AboutEvent, window, cx| {
                         match event {
                             AboutEvent::GoBack => {
+                                router.pop(window, cx);
+                            }
+                        }
+                    });
+                    BuiltRoute::new(page).with_subscription(sub)
+                }
+                Route::Search => {
+                    let page = cx.new(|cx| SearchPage::new(window, cx));
+                    let sub = cx.subscribe_in(&page, window, |router, _, event: &SearchEvent, window, cx| {
+                        match event {
+                            SearchEvent::GoBack => {
                                 router.pop(window, cx);
                             }
                         }

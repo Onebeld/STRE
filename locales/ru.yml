@@ -1,9 +1,35 @@
 language-name: "Русский (Russian)"
 home:
   extract-tunings: "Извлечь тюнинги"
+  tuning-search: "Поиск тюнингов"
+  re-index: "Переиндексировать"
   export-dialog:
     extract: "Извлечь"
     input: "Папка с игрой"
+    placeholder: "Выберите папку установки The Sims 4"
+    language: "Язык строк"
+    no-languages: "Пакеты строк не найдены"
+    scanning-languages: "Сканирование папки..."
+    include-jazz: "Включить ресурсы анимации JAZZ / ASM"
+    invalid-path: "Укажите существующую папку с игрой"
+  progress-dialog:
+    title: "Индексация ресурсов игры"
+    preparing: "Подготовка базы данных..."
+    discovering: "Поиск пакетов игры..."
+    building-plan: "Сканирование %{count} пакетов..."
+    extracting: "Извлечение ресурсов (%{done} / %{total})..."
+    writing-db: "Запись %{count} пакетов данных в базу..."
+    completed: "Завершение..."
+  indexing-result:
+    success-title: "Индексация завершена"
+    success-message: "База данных успешно обновлена.\n\nПакеты: %{packages}\nРесурсы: %{resources}\nСтроки: %{strings}\nЗависимости: %{deps}\nВремя: %{seconds} сек."
+    error-title: "Ошибка индексации"
+  startup:
+    version-mismatch-title: "Версия игры изменилась"
+    version-mismatch-message: "База данных была проиндексирована для версии игры %{db_version}, а текущая установленная версия — %{current_version}.\n\nПереиндексировать данные сейчас?"
+    version-unknown: "неизвестно"
+    db-error-title: "Ошибка базы данных"
+    db-error-message: "Найдена существующая база данных, но не удалось её открыть:\n%{error}\n\nПереиндексировать данные сейчас?"
 settings:
   title: "Настройки"
   font: "Шрифт"
@@ -26,6 +52,10 @@ about:
 system:
   default: "По умолчанию"
   select-folder: "Выберите папку"
+  browse: "Обзор..."
+  ok: "ОК"
+  yes: "Да"
+  no: "Нет"
   cancel: "Отмена"
   commands:
     copy: "Копировать"

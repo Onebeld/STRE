@@ -30,15 +30,15 @@ impl AboutPage {
             dependencies: vec![
                 Dependency {
                     id: 0,
-                    name: AppIcons::PLEASANT_GPUI_TITLE_ICON.into(),
+                    name: AppIcons::PLEASANT_GPUI_TITLE.into(),
                     version: Some(env!("DEP_VER_PLEASANT_GPUI").into()),
                     author: Some("Onebeld".into()),
-                    icon: Some(AppIcons::PLEASANT_GPUI_ICON),
+                    icon: Some(AppIcons::PLEASANT_GPUI),
                     link: None
                 },
                 Dependency {
                     id: 1,
-                    name: AppIcons::GPUI_LOGO_ICON.into(),
+                    name: AppIcons::GPUI_LOGO.into(),
                     version: Some(env!("DEP_VER_GPUI").into()),
                     author: Some("Zed Industries".into()),
                     icon: None,
@@ -49,7 +49,7 @@ impl AboutPage {
                     name: "GPUI Base".into(),
                     version: Some(env!("DEP_VER_GPUI_BASE").into()),
                     author: Some("Longbridge".into()),
-                    icon: Some(AppIcons::GPUI_BASE_LOGO_ICON),
+                    icon: Some(AppIcons::GPUI_BASE_LOGO),
                     link: Some("https://gpui-kit.com/")
                 },
             ]
@@ -75,14 +75,14 @@ impl Render for AboutPage {
                     .items_center()
                     .gap_2()
                     .child(PleasantButton::new("go-back")
-                        .icon(AppIcons::ARROW_LEFT_ICON)
+                        .icon(AppIcons::ARROW_LEFT)
                         .size(px(32.0))
                         .on_click(cx.listener(|_, _, _, cx| {
                             cx.emit(AboutEvent::GoBack);
                         }))
                         .with_tooltip("go_back_tooltip", t!("pleasant_gpui.common.back"), false)
                     )
-                    .child(AppIcons::INFORMATION_ICON
+                    .child(AppIcons::INFORMATION
                         .view()
                         .size(px(24.0)))
                     .child(t!("about.title"))
@@ -118,7 +118,7 @@ impl Render for AboutPage {
                                                     .flex()
                                                     .gap_4()
                                                     .child(
-                                                        AppIcons::APP_LOGO_ICON.view().size(px(80.0))
+                                                        AppIcons::APP_LOGO.view().size(px(80.0))
                                                     )
                                                     .child(
                                                         div()
@@ -127,7 +127,7 @@ impl Render for AboutPage {
                                                             .justify_center()
                                                             .gap_1()
                                                             .child(
-                                                                AppIcons::APP_TITLE_ICON.view().text_color(theme.colors.text_color_1())
+                                                                AppIcons::APP_TITLE.view().text_color(theme.colors.text_color_1())
                                                                     .max_h(px(35.0))
                                                                     .w_auto()
                                                             )
@@ -152,7 +152,7 @@ impl Render for AboutPage {
                                                     .gap_1()
                                                     .text_color(theme.colors.text_color_3())
                                                     .child(
-                                                        AppIcons::ONEBELD_ICON.view()
+                                                        AppIcons::ONEBELD.view()
                                                             .text_color(theme.colors.text_color_1())
                                                             .w(px(180.0))
                                                             .h_auto()
@@ -163,7 +163,7 @@ impl Render for AboutPage {
                                     )
                                     .child(
                                         OptionsDisplayItem::new("odi-libraries", t!("about.used-libraries"))
-                                            .icon(AppIcons::APPS_BOX_ICON)
+                                            .icon(AppIcons::APPS_BOX)
                                             .expands(true)
                                             .default_expanded(true)
                                             .content(
@@ -187,7 +187,7 @@ impl Render for AboutPage {
                                                     .font_semibold()
                                                     .text_size(px(16.0))
                                                     .child(
-                                                        AppIcons::INFORMATION_ICON.view()
+                                                        AppIcons::INFORMATION.view()
                                                             .size(px(20.0))
                                                     )
                                                     .child(t!("about.description.title"))
@@ -210,7 +210,7 @@ impl Render for AboutPage {
                                     )
                                     .child(
                                         OptionsDisplayItem::new("odi-link", t!("about.links"))
-                                            .icon(AppIcons::LINK_ICON)
+                                            .icon(AppIcons::LINK)
                                             .expands(true)
                                             .content(
                                                 div()

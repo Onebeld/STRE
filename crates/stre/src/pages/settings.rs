@@ -188,14 +188,14 @@ impl SettingsPage {
             .mb_2()
             .child(
                 PleasantButton::new("go-back")
-                    .icon(AppIcons::ARROW_LEFT_ICON)
+                    .icon(AppIcons::ARROW_LEFT)
                     .size(spx(32.0))
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.emit(SettingsEvent::GoBack);
                     }))
                     .with_tooltip("go_back_tooltip", t!("pleasant_gpui.common.back"), false),
             )
-            .child(AppIcons::SETTINGS_ICON.view().size(spx(24.0)))
+            .child(AppIcons::SETTINGS.view().size(spx(24.0)))
             .child(t!("settings.title"))
     }
 
@@ -255,7 +255,7 @@ impl Render for SettingsPage {
                                     ))
                                     .child(
                                         OptionsDisplayItem::new("opt-lang", t!("settings.language"))
-                                            .icon(AppIcons::LANGUAGES_ICON)
+                                            .icon(AppIcons::LANGUAGES)
                                             .action_button(PleasantComboBox::new("language-selector")
                                                                .selected_index(selected_language_index)
                                                                .items(language_items)
@@ -271,7 +271,7 @@ impl Render for SettingsPage {
                                         ).mt_2())
                                     .child(
                                         OptionsDisplayItem::new("opt-font", t!("settings.font"))
-                                            .icon(AppIcons::TYPE_ICON)
+                                            .icon(AppIcons::TYPE)
                                             .action_button(PleasantComboBox::new("font-selector")
                                                 .searchable(true)
                                                 .max_drop_down_height(px(340.0))
@@ -305,7 +305,7 @@ impl Render for SettingsPage {
                                     )
                                     .child(
                                         OptionsDisplayItem::new("opt-theme", t!("settings.theme"))
-                                            .icon(AppIcons::BRUSH_ICON)
+                                            .icon(AppIcons::BRUSH)
                                             .action_button(PleasantComboBox::new("theme-selector")
                                                                .selected_index(selected_theme_index)
                                                                .items(theme_items)

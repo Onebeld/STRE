@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufReader, Cursor};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 /// Target simulation package file names.
@@ -445,13 +446,34 @@ fn execute_work_unit(unit: &ParallelWorkUnit, base_path: &Path) -> (ExtractionBa
     }
 }
 
+/// Progress stages emitted by [`run_game_indexing`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IndexingStage {
+    DiscoveringPackages,
+    BuildingPlan {
+        packages_count: usize,
+    },
+    ExtractingResources {
+        completed_units: usize,
+        total_units: usize,
+    },
+    WritingDatabase {
+        batches_count: usize,
+    },
+    Completed,
+}
+
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-pub fn run_game_indexing(
+pub fn run_game_indexing<F>(
     game_path: &Path,
     preferred_language: Option<&str>,
     include_jazz: bool,
     db: &mut ResourceDatabase,
-) -> Result<DatabaseStats> {
+    on_progress: F,
+) -> Result<DatabaseStats>
+where
+    F: Fn(&IndexingStage) + Send + Sync,
+{
     let total_start = Instant::now();
     info!(
         "Starting resource indexing: base_path='{}', language={:?}, include_jazz={}",
@@ -462,8 +484,12 @@ pub fn run_game_indexing(
 
     db.set_base_path(game_path)?;
 
+    on_progress(&IndexingStage::DiscoveringPackages);
     let discovery_start = Instant::now();
     let filtered = discover_target_game_packages(game_path, preferred_language)?;
+    on_progress(&IndexingStage::BuildingPlan {
+        packages_count: filtered.total_packages_count(),
+    });
     let plan = build_execution_plan(&filtered, include_jazz);
     let discovery_and_plan_time = discovery_start.elapsed();
 
@@ -477,10 +503,25 @@ pub fn run_game_indexing(
     );
 
     let extract_start = Instant::now();
+    let total_units = plan.work_units.len();
+    let completed = AtomicUsize::new(0);
+    on_progress(&IndexingStage::ExtractingResources {
+        completed_units: 0,
+        total_units,
+    });
+
     let unit_results: Vec<(ExtractionBatch, usize)> = plan
         .work_units
         .par_iter()
-        .map(|unit| execute_work_unit(unit, game_path))
+        .map(|unit| {
+            let result = execute_work_unit(unit, game_path);
+            let completed_units = completed.fetch_add(1, Ordering::Relaxed) + 1;
+            on_progress(&IndexingStage::ExtractingResources {
+                completed_units,
+                total_units,
+            });
+            result
+        })
         .collect();
 
     let mut batches = Vec::with_capacity(unit_results.len());
@@ -497,6 +538,9 @@ pub fn run_game_indexing(
         batches.len()
     );
 
+    on_progress(&IndexingStage::WritingDatabase {
+        batches_count: batches.len(),
+    });
     let flush_start = Instant::now();
     db.flush_batches(&batches)?;
     let db_flush_time = flush_start.elapsed();
@@ -507,6 +551,7 @@ pub fn run_game_indexing(
     );
 
     let db_stats = db.get_stats()?;
+    on_progress(&IndexingStage::Completed);
 
     let total_time = total_start.elapsed();
     info!(
@@ -538,5 +583,40 @@ mod tests {
         // Must not panic when multi-byte UTF-8 characters cross byte index 8
         assert_eq!(normalize_language_name("Français_FR"), "Strings_Français_FR");
         assert_eq!(normalize_language_name(""), "");
+    }
+
+    #[test]
+    fn test_run_game_indexing_emits_stages_on_empty_dir() {
+        let temp_dir = std::env::temp_dir().join("stre_test_empty_game_dir");
+        let _ = fs::remove_dir_all(&temp_dir);
+        fs::create_dir_all(&temp_dir).unwrap();
+
+        let mut db = ResourceDatabase::open_in_memory().unwrap();
+        let stages = std::sync::Mutex::new(Vec::new());
+
+        let stats = run_game_indexing(&temp_dir, None, true, &mut db, |stage| {
+            stages.lock().unwrap().push(*stage);
+        })
+        .unwrap();
+
+        let _ = fs::remove_dir_all(&temp_dir);
+
+        assert_eq!(stats, DatabaseStats::default());
+        assert_eq!(db.get_base_path().unwrap(), Some(temp_dir));
+
+        let recorded = stages.into_inner().unwrap();
+        assert_eq!(
+            recorded,
+            vec![
+                IndexingStage::DiscoveringPackages,
+                IndexingStage::BuildingPlan { packages_count: 0 },
+                IndexingStage::ExtractingResources {
+                    completed_units: 0,
+                    total_units: 0,
+                },
+                IndexingStage::WritingDatabase { batches_count: 0 },
+                IndexingStage::Completed,
+            ]
+        );
     }
 }

@@ -1,9 +1,35 @@
 language-name: "English"
 home:
-  extract-tunings: "Извлечь тюнинги"
+  extract-tunings: "Extract tunings"
+  tuning-search: "Tuning search"
+  re-index: "Re-index"
   export-dialog:
     extract: "Extract"
     input: "Game folder"
+    placeholder: "Select The Sims 4 installation folder"
+    language: "Strings language"
+    no-languages: "No string packages found"
+    scanning-languages: "Scanning folder..."
+    include-jazz: "Include JAZZ / ASM animation resources"
+    invalid-path: "Please select an existing game folder"
+  progress-dialog:
+    title: "Indexing game resources"
+    preparing: "Preparing database..."
+    discovering: "Discovering game packages..."
+    building-plan: "Scanning %{count} packages..."
+    extracting: "Extracting resources (%{done} / %{total})..."
+    writing-db: "Writing %{count} batches to database..."
+    completed: "Finalizing..."
+  indexing-result:
+    success-title: "Indexing complete"
+    success-message: "Database updated successfully.\n\nPackages: %{packages}\nResources: %{resources}\nStrings: %{strings}\nDependencies: %{deps}\nElapsed: %{seconds}s"
+    error-title: "Indexing error"
+  startup:
+    version-mismatch-title: "Game version changed"
+    version-mismatch-message: "The database was indexed for game version %{db_version}, but the installed game is version %{current_version}.\n\nWould you like to re-index now?"
+    version-unknown: "unknown"
+    db-error-title: "Database error"
+    db-error-message: "An existing database was found, but it could not be opened:\n%{error}\n\nWould you like to re-index now?"
 settings:
   title: "Settings"
   font: "Font"
@@ -26,6 +52,10 @@ about:
 system:
   default: "Default"
   select-folder: "Select a folder"
+  browse: "Browse..."
+  ok: "OK"
+  yes: "Yes"
+  no: "No"
   cancel: "Cancel"
   commands:
     copy: "Copy"

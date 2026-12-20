@@ -651,6 +651,7 @@ impl<S: std::hash::BuildHasher> XmlNameLookup for HashMap<u64, (String, String),
 }
 
 pub const SETTING_BASE_PATH: &str = "base_path";
+pub const SETTING_GAME_VERSION: &str = "game_version";
 
 fn append_arrow_batch(
     tx: &Transaction<'_>,
@@ -885,6 +886,16 @@ impl ResourceDatabase {
     /// Retrieves the base path to the game folder from the database.
     pub fn get_base_path(&self) -> Result<Option<PathBuf>> {
         Ok(self.get_setting(SETTING_BASE_PATH)?.map(PathBuf::from))
+    }
+
+    /// Stores the indexed game version in the database.
+    pub fn set_game_version(&self, version: &str) -> Result<()> {
+        self.set_setting(SETTING_GAME_VERSION, version)
+    }
+
+    /// Retrieves the indexed game version from the database.
+    pub fn get_game_version(&self) -> Result<Option<String>> {
+        self.get_setting(SETTING_GAME_VERSION)
     }
 
     pub fn relative_path_for<P: AsRef<Path>>(&self, package_path: P) -> Result<String> {
@@ -1736,6 +1747,24 @@ mod tests {
         assert_eq!(
             bundle_200.incoming_resources[0].target_name.as_deref(),
             Some("loot_A")
+        );
+    }
+
+    #[test]
+    fn test_game_version_setting_roundtrip() {
+        let db = ResourceDatabase::open_in_memory().unwrap();
+        assert_eq!(db.get_game_version().unwrap(), None);
+
+        db.set_game_version("1.112.481.1030").unwrap();
+        assert_eq!(
+            db.get_game_version().unwrap().as_deref(),
+            Some("1.112.481.1030")
+        );
+
+        db.set_game_version("1.113.277.1030").unwrap();
+        assert_eq!(
+            db.get_game_version().unwrap().as_deref(),
+            Some("1.113.277.1030")
         );
     }
 }

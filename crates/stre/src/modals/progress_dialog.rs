@@ -1,9 +1,18 @@
-use std::time::Duration;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use engine::database::{DatabaseStats, ResourceDatabase};
+use engine::scanning::{IndexingStage, run_game_indexing};
 use gpui::*;
-use pleasant_gpui::controls::overlay::content_dialog::{ContentDialog, DialogHandle, DialogResultFuture};
-use pleasant_gpui::system_accent::SystemAccent;
+use pleasant_gpui::controls::overlay::content_dialog::{
+    ContentDialog, DialogHandle, DialogResultFuture,
+};
+use pleasant_gpui::controls::progress_bar::PleasantProgressBar;
 use pleasant_gpui::theme::AppTheme;
 use pleasant_gpui::utils::rem_scale::spx;
+use rust_i18n::t;
+use crate::common::define_path::{get_database_path, get_game_version};
+use crate::modals::export_dialog::ExportData;
 
 #[derive(Debug, Clone)]
 pub enum TaskOutcome<R> {
@@ -11,17 +20,30 @@ pub enum TaskOutcome<R> {
     Cancelled,
 }
 
+#[derive(Debug, Clone)]
+pub struct IndexingSummary {
+    pub stats: DatabaseStats,
+    pub elapsed: Duration,
+    pub game_version: Option<String>,
+    pub db_path: PathBuf,
+}
+
+struct SharedIndexingState {
+    stage: IndexingStage,
+    result: Option<Result<IndexingSummary, String>>,
+}
+
 pub struct ProgressDialog<R: 'static> {
     title: SharedString,
     status: SharedString,
-    progress: f32,
-    handle: DialogHandle<TaskOutcome<R>>,
-    task: Option<Task<()>>,
+    _handle: DialogHandle<TaskOutcome<R>>,
+    _task: Option<Task<()>>,
 }
 
 impl<R: 'static> ProgressDialog<R> {
     pub fn new(
         title: SharedString,
+        initial_status: SharedString,
         handle: DialogHandle<TaskOutcome<R>>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -30,42 +52,29 @@ impl<R: 'static> ProgressDialog<R> {
             DialogHandle<TaskOutcome<R>>,
             &mut Window,
             &mut Context<Self>,
-        ) -> Task<()> + 'static
+        ) -> Task<()>
+            + 'static,
     ) -> Self {
         let weak = cx.entity().downgrade();
         let task = run_job(weak, handle.clone(), window, cx);
 
         Self {
             title,
-            status: "Подготовка...".into(),
-            progress: 0.0,
-            handle,
-            task: Some(task),
+            status: initial_status,
+            _handle: handle,
+            _task: Some(task),
         }
     }
 
-    pub fn set_progress(
-        &mut self,
-        progress: f32,
-        status: impl Into<SharedString>,
-        cx: &mut Context<Self>,
-    ) {
-        self.progress = progress.clamp(0.0, 1.0);
+    pub fn set_status(&mut self, status: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.status = status.into();
         cx.notify();
-    }
-
-    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.task = None;
-        self.handle.close(TaskOutcome::Cancelled, window, cx);
     }
 }
 
 impl<R: 'static> Render for ProgressDialog<R> {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<AppTheme>().clone();
-        let accent = cx.global::<SystemAccent>().color;
-        let percent = (self.progress * 100.0).round() as u32;
 
         div()
             .size_full()
@@ -86,82 +95,155 @@ impl<R: 'static> Render for ProgressDialog<R> {
                     )
                     .child(
                         div()
-                            .flex()
-                            .justify_between()
                             .text_size(spx(13.0))
                             .text_color(theme.colors.text_color_2())
-                            .child(self.status.clone())
-                            .child(format!("{percent}%")),
+                            .child(self.status.clone()),
                     )
-                    // Полоса прогресса
                     .child(
-                        div()
+                        PleasantProgressBar::new("indexing-progress-bar")
                             .w_full()
-                            .h(spx(6.0))
-                            .rounded_full()
-                            .bg(theme.colors.control_color_2())
-                            .overflow_hidden()
-                            .child(
-                                div()
-                                    .h_full()
-                                    .w(relative(self.progress))
-                                    .rounded_full()
-                                    .bg(accent),
-                            ),
+                            .indeterminate(true),
                     ),
             )
     }
 }
 
-pub fn show_export_progress(
-    project_name: String,
+fn format_stage_text(stage: &IndexingStage) -> SharedString {
+    match stage {
+        IndexingStage::DiscoveringPackages => {
+            t!("home.progress-dialog.discovering").into()
+        }
+        IndexingStage::BuildingPlan { packages_count } => {
+            t!("home.progress-dialog.building-plan", count = packages_count).into()
+        }
+        IndexingStage::ExtractingResources {
+            completed_units,
+            total_units,
+        } => t!(
+            "home.progress-dialog.extracting",
+            done = completed_units,
+            total = total_units
+        )
+        .into(),
+        IndexingStage::WritingDatabase { batches_count } => {
+            t!("home.progress-dialog.writing-db", count = batches_count).into()
+        }
+        IndexingStage::Completed => t!("home.progress-dialog.completed").into(),
+    }
+}
+
+pub fn show_indexing_progress(
+    export_data: ExportData,
     window: &mut Window,
     cx: &mut App,
-) -> DialogResultFuture<TaskOutcome<String>> {
-    ContentDialog::<TaskOutcome<String>>::new()
-        .min_width(spx(400.0))
+) -> DialogResultFuture<TaskOutcome<Result<IndexingSummary, String>>> {
+    ContentDialog::<TaskOutcome<Result<IndexingSummary, String>>>::new()
+        .min_width(spx(420.0))
         .close_on_escape(false)
         .close_on_backdrop_click(false)
         .content_view(move |handle, window, cx| {
             cx.new(|cx| {
                 ProgressDialog::new(
-                    format!("Экспорт «{project_name}»").into(),
+                    t!("home.progress-dialog.title").into(),
+                    t!("home.progress-dialog.preparing").into(),
                     handle,
                     window,
                     cx,
                     move |view, handle, window, cx| {
+                        let shared = Arc::new(Mutex::new(SharedIndexingState {
+                            stage: IndexingStage::DiscoveringPackages,
+                            result: None,
+                        }));
+
+                        let worker_shared = Arc::clone(&shared);
+                        std::thread::spawn(move || {
+                            let outcome = execute_indexing_job(&export_data, &worker_shared);
+                            if let Ok(mut guard) = worker_shared.lock() {
+                                guard.result = Some(outcome);
+                            }
+                        });
+
                         window.spawn(cx, async move |cx| {
-                            let steps = 5;
-                            for step in 1..=steps {
-                                // Тяжёлую работу выносим в background_executor
+                            let mut last_stage: Option<IndexingStage> = None;
+
+                            loop {
                                 cx.background_executor()
-                                    .timer(Duration::from_millis(500))
+                                    .timer(Duration::from_millis(50))
                                     .await;
 
-                                let _ = cx.update(|_window, cx| {
-                                    if let Some(view) = view.upgrade() {
-                                        view.update(cx, |v, cx| {
-                                            v.set_progress(
-                                                step as f32 / steps as f32,
-                                                format!("Шаг {step} из {steps}..."),
-                                                cx,
-                                            );
-                                        });
-                                    }
-                                });
-                            }
+                                let (current_stage, maybe_result) = {
+                                    let Ok(mut guard) = shared.lock() else {
+                                        break;
+                                    };
+                                    (guard.stage, guard.result.take())
+                                };
 
-                            let _ = cx.update(|window, cx| {
-                                handle.close(
-                                    TaskOutcome::Completed(format!("{project_name}.zip")),
-                                    window,
-                                    cx,
-                                );
-                            });
+                                if last_stage.as_ref() != Some(&current_stage) {
+                                    last_stage = Some(current_stage);
+                                    let text = format_stage_text(&current_stage);
+                                    let _ = cx.update(|_window, cx| {
+                                        if let Some(view) = view.upgrade() {
+                                            view.update(cx, |v, cx| {
+                                                v.set_status(text, cx);
+                                            });
+                                        }
+                                    });
+                                }
+
+                                if let Some(result) = maybe_result {
+                                    let _ = cx.update(|window, cx| {
+                                        handle.close(TaskOutcome::Completed(result), window, cx);
+                                    });
+                                    break;
+                                }
+                            }
                         })
                     },
                 )
             })
         })
         .show(window, cx)
+}
+
+fn execute_indexing_job(
+    export_data: &ExportData,
+    shared: &Arc<Mutex<SharedIndexingState>>,
+) -> Result<IndexingSummary, String> {
+    let start = Instant::now();
+
+    let db_path = get_database_path()
+        .ok_or_else(|| "Could not resolve the Documents/STRE directory".to_string())?;
+
+    if let Some(parent) = db_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+
+    let mut db = ResourceDatabase::create(&db_path).map_err(|e| e.to_string())?;
+
+    let stats = run_game_indexing(
+        &export_data.path,
+        export_data.preferred_language.as_deref(),
+        export_data.include_jazz,
+        &mut db,
+        |stage| {
+            if let Ok(mut guard) = shared.lock() {
+                guard.stage = *stage;
+            }
+        },
+    )
+    .map_err(|e| e.to_string())?;
+
+    let game_version = get_game_version(&export_data.path);
+    if let Some(ref ver) = game_version {
+        db.set_game_version(ver).map_err(|e| e.to_string())?;
+    }
+
+    drop(db);
+
+    Ok(IndexingSummary {
+        stats,
+        elapsed: start.elapsed(),
+        game_version,
+        db_path,
+    })
 }

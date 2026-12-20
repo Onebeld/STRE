@@ -4,26 +4,27 @@ pleasant_icons! {
     pub struct AppIcons;
 
     colored "assets/vectors" {
-        APP_LOGO_ICON => "stre-logo.svg",
-        PLEASANT_GPUI_ICON => "pleasant-gpui.svg",
-        GPUI_BASE_LOGO_ICON => "gpui-base-logo.svg",
+        APP_LOGO => "stre-logo.svg",
+        PLEASANT_GPUI => "pleasant-gpui.svg",
+        GPUI_BASE_LOGO => "gpui-base-logo.svg",
     }
 
     monochrome "assets/icons" {
-        LINK_ICON => "link.svg",
-        INFORMATION_ICON => "info.svg",
-        BRUSH_ICON => "paintbrush.svg",
-        ARROW_LEFT_ICON => "arrow-left.svg",
-        LANGUAGES_ICON => "languages.svg",
-        SETTINGS_ICON => "settings.svg",
-        APPS_BOX_ICON => "apps-box.svg",
-        TYPE_ICON => "type.svg",
+        LINK => "link.svg",
+        INFORMATION => "info.svg",
+        BRUSH => "paintbrush.svg",
+        ARROW_LEFT => "arrow-left.svg",
+        LANGUAGES => "languages.svg",
+        SETTINGS => "settings.svg",
+        APPS_BOX => "apps-box.svg",
+        TYPE => "type.svg",
+        GRAPH_HUB => "graph-hub.svg",
     }
 
     monochrome "assets/vectors" {
-        APP_TITLE_ICON => "stre-title.svg",
-        ONEBELD_ICON => "onebeld.svg",
-        PLEASANT_GPUI_TITLE_ICON => "pleasant-gpui-title.svg",
-        GPUI_LOGO_ICON => "gpui-logo.svg",
+        APP_TITLE => "stre-title.svg",
+        ONEBELD => "onebeld.svg",
+        PLEASANT_GPUI_TITLE => "pleasant-gpui-title.svg",
+        GPUI_LOGO => "gpui-logo.svg",
     }
 }

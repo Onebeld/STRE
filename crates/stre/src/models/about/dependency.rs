@@ -86,7 +86,7 @@ impl IntoView for Dependency {
                         PleasantButton::new((ElementId::Integer(self.id), "link"))
                             .app_bar()
                             .p(spx(5.0))
-                            .icon(AppIcons::LINK_ICON.view().size(spx(18.0)))
+                            .icon(AppIcons::LINK.view().size(spx(18.0)))
                             .disabled(is_no_link)
                             .when_some(self.link, |e, link| {
                                 e.on_click(|e, window, cx| {

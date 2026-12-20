@@ -25,6 +25,7 @@ use pleasant_gpui::controls::chrome::title_bar::TitleBarType;
 use pleasant_gpui::storage::{ConfigStorage, JsonFileStorage};
 use pleasant_gpui::utils::rem_scale::spx;
 use crate::app_view::AppView;
+use crate::common::database::check_database_status;
 use crate::logging::{cleanup_old_logs, get_log_folder, init_logging};
 use crate::settings::AppSettings;
 use crate::vectors::{AppIcons};
@@ -71,14 +72,16 @@ fn main() {
             cx.set_global(app_config);
         }
 
+        cx.set_global(check_database_status());
+
         let options = PleasantWindowOptions::centered(size(px(900.0), px(620.0)), cx)
             .title("STRE")
             .title_element(|_window, cx| {
-                AppIcons::APP_TITLE_ICON.view()
+                AppIcons::APP_TITLE.view()
                     .h(spx(10.0))
                     .into_any_element()
             })
-            .icon(|_, _| AppIcons::APP_LOGO_ICON)
+            .icon(|_, _| AppIcons::APP_LOGO)
             .title_bar_type(TitleBarType::Classic);
 
         open_pleasant_window(options, cx, |window, cx| {
