@@ -34,7 +34,7 @@ use crate::utils::callbacks::{SharedActionHandler, ToggleHandler};
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
 use crate::utils::layout::{center, h_stack};
-use crate::utils::rem_scale::{px_to_spx, spx, window_rem_scale};
+use crate::utils::rem_scale::spx;
 use crate::utils::style::PleasantStyledExt;
 use crate::utils::transition::{use_transition, PleasantEasing};
 
@@ -53,7 +53,7 @@ pub struct PleasantDropDownButton {
     open: Option<bool>,
     placement: PopupPlacement,
     align: PopupAlign,
-    corner_radius: Pixels,
+    corner_radius: AbsoluteLength,
     disabled: bool,
     flyout: Option<FlyoutBuilder>,
     menu_items: Vec<PleasantMenuItem>,
@@ -73,7 +73,7 @@ impl PleasantDropDownButton {
             open: None,
             placement: PopupPlacement::Bottom,
             align: PopupAlign::Start,
-            corner_radius: ROUNDED_CONTROL_CORNER_RADIUS,
+            corner_radius: ROUNDED_CONTROL_CORNER_RADIUS.into(),
             disabled: false,
             flyout: None,
             menu_items: Vec::new(),
@@ -223,7 +223,7 @@ impl RenderOnce for PleasantDropDownButton {
             .gap_2()
             .h(height)
             .pl(pad_x)
-            .rounded(px_to_spx(self.corner_radius))
+            .rounded(self.corner_radius)
             .border_1()
             .border_color(border_color)
             .bg(bg)
@@ -287,7 +287,7 @@ impl RenderOnce for PleasantDropDownButton {
             })
             .when(has_menu, |this| {
                 let list_id = popup_id.with_suffix("menu-list");
-                this.max_width(px(456.0 * window_rem_scale(window)))
+                this.max_width(spx(456.0))
                     .content_with_height(move |_, window, cx| {
                         render_menu_list(list_id, menu_items, 3, close_menu, window, cx)
                     })

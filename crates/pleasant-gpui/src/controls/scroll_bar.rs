@@ -300,7 +300,7 @@ pub struct PleasantScrollBar<H: ScrollableHandle = ScrollHandle> {
     handle: H,
     orientation: ScrollBarOrientation,
     allow_auto_hide: bool,
-    line_step: Pixels,
+    line_step: AbsoluteLength,
     disabled: bool,
     style: StyleRefinement,
 }
@@ -313,7 +313,7 @@ impl<H: ScrollableHandle> PleasantScrollBar<H> {
             handle,
             orientation: ScrollBarOrientation::Vertical,
             allow_auto_hide: true,
-            line_step: px(DEFAULT_LINE_STEP),
+            line_step: spx(DEFAULT_LINE_STEP).into(),
             disabled: false,
             style: StyleRefinement::default(),
         }
@@ -337,8 +337,8 @@ impl<H: ScrollableHandle> PleasantScrollBar<H> {
         self
     }
 
-    pub fn line_step(mut self, step: Pixels) -> Self {
-        self.line_step = step;
+    pub fn line_step(mut self, step: impl Into<AbsoluteLength>) -> Self {
+        self.line_step = step.into();
         self
     }
 }
@@ -482,7 +482,7 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
             }
         };
 
-        let line_step = f32::from(self.line_step) as f64;
+        let line_step = f32::from(self.line_step.to_pixels(window.rem_size())) as f64;
         let step_back = scroll_by.clone();
         let step_forward = scroll_by.clone();
         let back_state = state.clone();
@@ -771,7 +771,7 @@ pub(crate) fn vertical_scrollbar_overlay<H: ScrollableHandle>(
     handle: H,
     inset_bottom: bool,
     allow_auto_hide: bool,
-    line_step: Option<Pixels>,
+    line_step: Option<AbsoluteLength>,
     disabled: bool,
 ) -> Div {
     let mut sb = PleasantScrollBar::vertical(id, handle)
@@ -795,7 +795,7 @@ pub(crate) fn horizontal_scrollbar_overlay<H: ScrollableHandle>(
     handle: H,
     inset_right: bool,
     allow_auto_hide: bool,
-    line_step: Option<Pixels>,
+    line_step: Option<AbsoluteLength>,
     disabled: bool,
 ) -> Div {
     let mut sb = PleasantScrollBar::horizontal(id, handle)

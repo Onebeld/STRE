@@ -33,7 +33,7 @@ use crate::{impl_disableable, impl_styled};
 use crate::utils::elements::ElementIdExt;
 use crate::utils::rem_scale::{spx, window_rem_scale};
 
-const DEFAULT_MAX_DROP_DOWN_HEIGHT: Pixels = px(300.0);
+const DEFAULT_MAX_DROP_DOWN_HEIGHT: Rems = spx(300.0);
 const ITEM_HEIGHT: f32 = 34.0;
 
 type TextHandler = Rc<dyn Fn(SharedString, &mut Window, &mut App) + 'static>;
@@ -67,7 +67,7 @@ pub struct PleasantAutoCompleteBox {
     filter_mode: AutoCompleteFilterMode,
     case_sensitive: bool,
     minimum_prefix_length: usize,
-    max_drop_down_height: Pixels,
+    max_drop_down_height: AbsoluteLength,
     disabled: bool,
     error: Option<SharedString>,
     on_change: Option<TextHandler>,
@@ -87,7 +87,7 @@ impl PleasantAutoCompleteBox {
             filter_mode: AutoCompleteFilterMode::Contains,
             case_sensitive: false,
             minimum_prefix_length: 1,
-            max_drop_down_height: DEFAULT_MAX_DROP_DOWN_HEIGHT,
+            max_drop_down_height: DEFAULT_MAX_DROP_DOWN_HEIGHT.into(),
             disabled: false,
             error: None,
             on_change: None,
@@ -131,8 +131,8 @@ impl PleasantAutoCompleteBox {
         self
     }
 
-    pub fn max_drop_down_height(mut self, height: Pixels) -> Self {
-        self.max_drop_down_height = height;
+    pub fn max_drop_down_height(mut self, height: impl Into<AbsoluteLength>) -> Self {
+        self.max_drop_down_height = height.into();
         self
     }
 
@@ -337,7 +337,7 @@ impl RenderOnce for PleasantAutoCompleteBox {
             .anchor_bounds(anchor_bounds)
             .placement(PopupPlacement::Bottom)
             .match_anchor_width(true)
-            .max_height(self.max_drop_down_height * scale)
+            .max_height(self.max_drop_down_height)
             .preferred_height(preferred_h)
             .corner_radius(CONTROL_CORNER_RADIUS)
             .shadow(ShadowPreset::SMALL)

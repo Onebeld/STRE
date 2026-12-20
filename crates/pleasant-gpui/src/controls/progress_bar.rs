@@ -22,7 +22,7 @@ use crate::utils::progress::{
     normalize_progress, progress_gradient_brush, use_indeterminate_elapsed, use_progress_visuals,
     VALUE_TRANSITION_DURATION,
 };
-use crate::utils::rem_scale::{px_to_spx, spx};
+use crate::utils::rem_scale::spx;
 use crate::utils::transition::{use_transition, PleasantEasing};
 
 const INDETERMINATE_CYCLE_SECS: f32 = 2.0;
@@ -53,7 +53,7 @@ pub struct PleasantProgressBar {
     disabled: bool,
     background: Option<Rgba>,
     foreground: Option<Rgba>,
-    corner_radius: Pixels,
+    corner_radius: AbsoluteLength,
     style: StyleRefinement,
 }
 
@@ -70,7 +70,7 @@ impl PleasantProgressBar {
             disabled: false,
             background: None,
             foreground: None,
-            corner_radius: ROUNDED_CONTROL_CORNER_RADIUS,
+            corner_radius: ROUNDED_CONTROL_CORNER_RADIUS.into(),
             style: StyleRefinement::default(),
         }
     }
@@ -189,7 +189,7 @@ impl RenderOnce for PleasantProgressBar {
             .id(self.id)
             .relative()
             .overflow_hidden()
-            .rounded(px_to_spx(self.corner_radius))
+            .rounded(self.corner_radius)
             .bg(visuals.track)
             .when(is_horizontal, |this| {
                 this.min_w(spx(DEFAULT_MIN_LENGTH)).h(spx(DEFAULT_THICKNESS))
@@ -202,7 +202,7 @@ impl RenderOnce for PleasantProgressBar {
                     div()
                         .absolute()
                         .opacity(visuals.det_opacity)
-                        .rounded(px_to_spx(self.corner_radius))
+                        .rounded(self.corner_radius)
                         .bg(indicator_bg)
                         .when(is_horizontal, |bar| {
                             bar.top_0().bottom_0().left_0().w(relative(animated_ratio))
@@ -244,12 +244,12 @@ fn indeterminate_bar(
     is_horizontal: bool,
     pos: f32,
     size: f32,
-    corner_radius: Pixels,
+    corner_radius: AbsoluteLength,
     bg: Background,
 ) -> Div {
     div()
         .absolute()
-        .rounded(px_to_spx(corner_radius))
+        .rounded(corner_radius)
         .bg(bg)
         .when(is_horizontal, |bar| {
             bar.top_0().bottom_0().left(relative(pos)).w(relative(size))

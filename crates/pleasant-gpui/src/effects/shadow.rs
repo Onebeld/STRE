@@ -72,14 +72,20 @@ impl ShadowPreset {
 
     /// Scales every shadow layer's alpha by `opacity` and builds a `Vec<BoxShadow>`.
     pub fn into_box_shadows(self, opacity: f32) -> Vec<BoxShadow> {
+        self.into_box_shadows_scaled(opacity, 1.0)
+    }
+
+    /// Scales every shadow layer's alpha by `opacity` and its geometry by `scale`.
+    pub fn into_box_shadows_scaled(self, opacity: f32, scale: f32) -> Vec<BoxShadow> {
         let opacity = opacity.clamp(0.0, 1.0);
+        let scale = scale.max(0.01);
         self.0
             .iter()
             .map(|layer| BoxShadow {
                 color: hsla(0.0, 0.0, 0.0, layer.alpha * opacity),
-                offset: point(px(layer.offset_x), px(layer.offset_y)),
-                blur_radius: px(layer.blur_radius),
-                spread_radius: px(layer.spread_radius),
+                offset: point(px(layer.offset_x * scale), px(layer.offset_y * scale)),
+                blur_radius: px(layer.blur_radius * scale),
+                spread_radius: px(layer.spread_radius * scale),
                 inset: false,
             })
             .collect()

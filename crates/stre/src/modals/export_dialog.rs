@@ -133,7 +133,7 @@ pub fn show_export_dialog(
     }
 
     ContentDialog::<ExportData>::new()
-        .min_width(px(420.0))
+        .min_width(spx(420.0))
         .initial_focus(initial_focus)
         .content_view(move |handle, _window, cx| {
             cx.new(|_| ExportView {

@@ -39,7 +39,7 @@ use crate::{impl_disableable, impl_styled};
 use crate::utils::color::ColorExt;
 use crate::utils::interactive::{use_pointer_state, InteractiveExt, StatefulInteractiveExt};
 use crate::utils::layout::{center, h_stack, v_stack};
-use crate::utils::rem_scale::{px_to_spx, spx};
+use crate::utils::rem_scale::spx;
 use crate::utils::style::PleasantStyledExt;
 
 /// Visual chrome variant for [`PleasantTextBox`].
@@ -225,9 +225,9 @@ impl PleasantTextBox {
 
     fn corner_radius(&self) -> Rems {
         match self.kind {
-            PleasantTextBoxKind::Default => px_to_spx(ROUNDED_CONTROL_CORNER_RADIUS),
+            PleasantTextBoxKind::Default => ROUNDED_CONTROL_CORNER_RADIUS,
             PleasantTextBoxKind::TextField | PleasantTextBoxKind::Multiline => {
-                px_to_spx(CONTROL_CORNER_RADIUS)
+                CONTROL_CORNER_RADIUS
             }
             PleasantTextBoxKind::MultilineFlat => spx(0.0),
         }
@@ -424,7 +424,7 @@ impl RenderOnce for PleasantTextBox {
             .id(self.id.clone())
             .relative()
             .min_w(spx(64.0))
-            .min_h(spx(32.0))
+            .h(spx(32.0))
             .when(is_multiline, |this| this.items_start())
             .rounded(corner_radius)
             .bg(visual.bg)
@@ -564,7 +564,7 @@ fn action_icon_button(
         .id(id)
         .m(spx(5.0))
         .p(padding)
-        .rounded(px_to_spx(ROUNDED_CONTROL_CORNER_RADIUS))
+        .rounded(ROUNDED_CONTROL_CORNER_RADIUS)
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg))
         .child(icon.view().size(icon_size).text_color(fg))

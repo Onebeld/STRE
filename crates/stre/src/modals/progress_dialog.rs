@@ -119,7 +119,7 @@ pub fn show_export_progress(
     cx: &mut App,
 ) -> DialogResultFuture<TaskOutcome<String>> {
     ContentDialog::<TaskOutcome<String>>::new()
-        .min_width(px(400.0))
+        .min_width(spx(400.0))
         .close_on_escape(false)
         .close_on_backdrop_click(false)
         .content_view(move |handle, window, cx| {

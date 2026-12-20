@@ -5,8 +5,9 @@
 //! ```rust,no_run
 //! # use gpui::*;
 //! use pleasant_gpui::utils::controls::grouped_corners;
+//! use pleasant_gpui::utils::rem_scale::spx;
 //!
-//! let middle = grouped_corners(div().rounded(px(8.0)), 1, 3);
+//! let middle = grouped_corners(div().rounded(spx(8.0)), 1, 3);
 //! # let _ = middle;
 //! ```
 

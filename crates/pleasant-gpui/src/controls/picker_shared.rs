@@ -17,7 +17,7 @@ use crate::utils::color::lerp_color;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
 use crate::utils::layout::{center, h_stack, v_stack};
-use crate::utils::rem_scale::{px_to_spx, spx};
+use crate::utils::rem_scale::spx;
 use crate::utils::style::PleasantStyledExt;
 use crate::utils::transition::{use_bool_transition, PleasantEasing};
 use crate::utils::ui::{divider_h, divider_v};
@@ -40,7 +40,7 @@ pub(crate) struct PickerTriggerSpec<E: IntoElement, F: Fn(&mut Window, &mut App)
     pub has_value: bool,
     pub min_width: Rems,
     pub max_width: Rems,
-    pub corner_radius: Pixels,
+    pub corner_radius: AbsoluteLength,
     pub disabled: bool,
     pub bounds_tracker: E,
     pub on_click: F,
@@ -117,7 +117,7 @@ pub(crate) fn picker_trigger_button<E: IntoElement, F: Fn(&mut Window, &mut App)
             .flex()
             .items_center()
             .px(spx(10.0))
-            .text_size(px_to_spx(FONT_SIZE))
+            .text_size(FONT_SIZE)
             .text_color(text_color)
             .overflow_hidden()
             .whitespace_nowrap()
@@ -136,7 +136,7 @@ pub(crate) fn picker_trigger_button<E: IntoElement, F: Fn(&mut Window, &mut App)
         .min_w(min_width)
         .max_w(max_width)
         .h(spx(32.0))
-        .rounded(px_to_spx(corner_radius))
+        .rounded(corner_radius)
         .bg(bg)
         .border_1()
         .border_color(border_color)
@@ -172,7 +172,7 @@ pub(crate) fn picker_popup_shell(
         .right(spx(4.0))
         .top(center_offset)
         .h(spx(PICKER_ROW_HEIGHT))
-        .rounded(px_to_spx(CONTROL_CORNER_RADIUS))
+        .rounded(CONTROL_CORNER_RADIUS)
         .bg(highlight_bg);
 
     let mut cols_row = h_stack().w_full().h(wheel_height).relative().child(highlight_band);
@@ -286,9 +286,9 @@ fn render_wheel_column(
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px_to_spx(CONTROL_CORNER_RADIUS))
+                .rounded(CONTROL_CORNER_RADIUS)
                 .bg(row_bg)
-                .text_size(px_to_spx(FONT_SIZE))
+                .text_size(FONT_SIZE)
                 .font_weight(if is_center {
                     FontWeight::SEMIBOLD
                 } else {
@@ -401,7 +401,7 @@ fn render_step_arrow(
         .on_click(move |window, cx| on_step(window, cx))
         .w_full()
         .h(spx(STEP_BTN_HEIGHT))
-        .rounded(px_to_spx(CONTROL_CORNER_RADIUS))
+        .rounded(CONTROL_CORNER_RADIUS)
         .bg(surface_bg)
         .border_1()
         .border_color(border_color)
@@ -445,7 +445,7 @@ fn render_footer_icon_btn(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px_to_spx(CONTROL_CORNER_RADIUS))
+        .rounded(CONTROL_CORNER_RADIUS)
         .bg(bg)
         .cursor_pointer()
         .track_pointer(&ptr_state)

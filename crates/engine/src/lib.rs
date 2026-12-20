@@ -1,14 +1,12 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+#![allow(clippy::missing_safety_doc)]
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+use mimalloc::MiMalloc;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub mod database;
+pub mod dbpf;
+pub mod errors;
+pub mod scanning;
+pub mod utils;
+
+#[global_allocator]
+static GLOBAL: MiMalloc = MiMalloc;

@@ -374,7 +374,7 @@ pub struct PleasantListBox {
     id: ElementId,
     items: ItemSource,
     selected_index: Option<usize>,
-    item_height: Pixels,
+    item_height: AbsoluteLength,
     preset: ListItemPreset,
     external_handle: Option<VirtualScrollHandle>,
     animated_scroll: bool,
@@ -400,7 +400,7 @@ impl PleasantListBox {
             id: id.into(),
             items: ItemSource::Labels(Vec::new()),
             selected_index: None,
-            item_height: px(DEFAULT_ITEM_HEIGHT),
+            item_height: spx(DEFAULT_ITEM_HEIGHT).into(),
             preset: ListItemPreset::ListBox,
             external_handle: None,
             animated_scroll: true,
@@ -640,8 +640,8 @@ impl PleasantListBox {
         self
     }
 
-    pub fn item_height(mut self, height: Pixels) -> Self {
-        self.item_height = height;
+    pub fn item_height(mut self, height: impl Into<AbsoluteLength>) -> Self {
+        self.item_height = height.into();
         self
     }
 
@@ -730,7 +730,7 @@ impl RenderOnce for PleasantListBox {
         let theme = cx.global::<AppTheme>();
         let text_secondary: Hsla = theme.colors.text_color_2().into();
         let default_sticky_bg: Hsla = theme.colors.background_color_1().into();
-        let item_height_f32 = f32::from(self.item_height).max(1.0);
+        let item_height_f32 = f32::from(self.item_height.to_pixels(window.rem_size())).max(1.0);
         let item_height_f64 = item_height_f32 as f64;
 
         if self.items.is_empty() {
@@ -1010,7 +1010,7 @@ impl RenderOnce for PleasantListBox {
                     handle.clone(),
                     false,
                     self.allow_auto_hide,
-                    Some(px(self.scroll_step as f32)),
+                    Some(spx(self.scroll_step as f32).into()),
                     self.disabled,
                 ))
             });
@@ -1020,7 +1020,7 @@ impl RenderOnce for PleasantListBox {
     }
 }
 
-fn render_group_header(content: AnyElement, item_height: Pixels, text_secondary: Hsla) -> Div {
+fn render_group_header(content: AnyElement, item_height: AbsoluteLength, text_secondary: Hsla) -> Div {
     div()
         .h(item_height)
         .w_full()

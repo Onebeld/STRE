@@ -27,7 +27,7 @@ use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, PointerState, StatefulInteractiveExt};
 use crate::utils::layout::{center, h_stack};
-use crate::utils::rem_scale::{px_to_spx, spx};
+use crate::utils::rem_scale::spx;
 use crate::utils::style::PleasantStyledExt;
 use crate::utils::transition::{use_transition, Lerp};
 
@@ -104,7 +104,7 @@ pub struct PleasantCheckBox {
     checked: Option<bool>,
     three_state: bool,
     disabled: bool,
-    corner_radius: Pixels,
+    corner_radius: AbsoluteLength,
     content: Option<AnyElement>,
     on_change: Option<ChangeHandler>,
     style: StyleRefinement,
@@ -118,7 +118,7 @@ impl PleasantCheckBox {
             checked: Some(false),
             three_state: false,
             disabled: false,
-            corner_radius: CONTROL_CORNER_RADIUS,
+            corner_radius: CONTROL_CORNER_RADIUS.into(),
             content: None,
             on_change: None,
             style: StyleRefinement::default(),
@@ -205,7 +205,7 @@ impl RenderOnce for PleasantCheckBox {
                 center()
                     .relative()
                     .size(spx(24.0))
-                    .rounded(px_to_spx(self.corner_radius))
+                    .rounded(self.corner_radius)
                     .border_1()
                     .bg(visual.bg)
                     .border_color(visual.border)

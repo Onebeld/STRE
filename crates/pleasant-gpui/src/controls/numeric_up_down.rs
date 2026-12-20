@@ -64,7 +64,7 @@ pub struct PleasantNumericUpDown {
     read_only: bool,
     disabled: bool,
     error: Option<SharedString>,
-    corner_radius: Pixels,
+    corner_radius: AbsoluteLength,
     on_change: Option<NumericChangeHandler>,
     style: StyleRefinement,
 }
@@ -89,7 +89,7 @@ impl PleasantNumericUpDown {
             read_only: false,
             disabled: false,
             error: None,
-            corner_radius: ROUNDED_CONTROL_CORNER_RADIUS,
+            corner_radius: ROUNDED_CONTROL_CORNER_RADIUS.into(),
             on_change: None,
             style: StyleRefinement::default(),
         }

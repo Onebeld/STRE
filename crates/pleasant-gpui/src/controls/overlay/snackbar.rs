@@ -827,7 +827,10 @@ impl Render for PleasantSnackbarView {
             .rounded(spx(99.0))
             .p(spx(5.0))
             .overflow_hidden()
-            .shadow(ShadowPreset::SMALL.into_box_shadows(pill_opacity))
+            .shadow(
+                ShadowPreset::SMALL
+                    .into_box_shadows_scaled(pill_opacity, crate::utils::rem_scale::window_rem_scale(window)),
+            )
             .flex()
             .flex_row()
             .items_center()

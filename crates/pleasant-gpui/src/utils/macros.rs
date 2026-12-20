@@ -64,21 +64,21 @@ macro_rules! impl_on_click {
     };
 }
 
-/// Implements a `.corner_radius(Pixels)` builder mutating `self.corner_radius`.
+/// Implements a `.corner_radius(impl Into<AbsoluteLength>)` builder mutating `self.corner_radius`.
 #[macro_export]
 macro_rules! impl_corner_radius {
     ($ty:ident < $gen:ident : 'static >) => {
         impl<$gen: 'static> $ty<$gen> {
-            pub fn corner_radius(mut self, radius: gpui::Pixels) -> Self {
-                self.corner_radius = radius;
+            pub fn corner_radius(mut self, radius: impl Into<gpui::AbsoluteLength>) -> Self {
+                self.corner_radius = radius.into();
                 self
             }
         }
     };
     ($ty:ty) => {
         impl $ty {
-            pub fn corner_radius(mut self, radius: gpui::Pixels) -> Self {
-                self.corner_radius = radius;
+            pub fn corner_radius(mut self, radius: impl Into<gpui::AbsoluteLength>) -> Self {
+                self.corner_radius = radius.into();
                 self
             }
         }

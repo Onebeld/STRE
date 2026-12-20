@@ -27,7 +27,7 @@ use crate::{impl_corner_radius, impl_disableable, impl_styled};
 use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::layout::{h_stack, v_stack};
-use crate::utils::rem_scale::{px_to_spx, spx};
+use crate::utils::rem_scale::spx;
 
 /// Side of [`PleasantButtonSpinner`] where the increment/decrement buttons appear.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -58,7 +58,7 @@ pub struct PleasantButtonSpinner {
     can_decrease: bool,
     disabled: bool,
     error: bool,
-    corner_radius: Pixels,
+    corner_radius: AbsoluteLength,
     child: Option<AnyElement>,
     on_spin: Option<SpinHandler>,
     style: StyleRefinement,
@@ -76,7 +76,7 @@ impl PleasantButtonSpinner {
             can_decrease: true,
             disabled: false,
             error: false,
-            corner_radius: ROUNDED_CONTROL_CORNER_RADIUS,
+            corner_radius: ROUNDED_CONTROL_CORNER_RADIUS.into(),
             child: None,
             on_spin: None,
             style: StyleRefinement::default(),
@@ -165,7 +165,7 @@ impl RenderOnce for PleasantButtonSpinner {
                 .min_w(spx(20.0))
                 .h(spx(14.0))
                 .px_0()
-                .rounded(px_to_spx(CONTROL_CORNER_RADIUS))
+                .rounded(CONTROL_CORNER_RADIUS)
                 .disabled(!enabled)
                 .icon(
                     PleasantIcon::CHEVRON_DOWN
@@ -211,7 +211,7 @@ impl RenderOnce for PleasantButtonSpinner {
             .id(self.id.clone())
             .min_w(spx(64.0))
             .min_h(spx(32.0))
-            .rounded(px_to_spx(self.corner_radius))
+            .rounded(self.corner_radius)
             .border_1()
             .border_color(border_color)
             .bg(bg)

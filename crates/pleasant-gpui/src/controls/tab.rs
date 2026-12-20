@@ -27,7 +27,7 @@ use crate::utils::callbacks::{SharedValueHandler, ValueHandler};
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, PointerState, StatefulInteractiveExt};
 use crate::utils::layout::{h_stack, v_stack, wrap_row};
-use crate::utils::rem_scale::{px_to_spx, spx};
+use crate::utils::rem_scale::spx;
 use crate::utils::style::PleasantStyledExt;
 use crate::utils::transition::{use_transition, PleasantEasing};
 
@@ -464,7 +464,7 @@ fn render_tab_item(
                             .h_full()
                             .w(relative(pipe_scale.min(1.0)))
                             .mx(relative(inset_pct / 100.0))
-                            .rounded(px_to_spx(CONTROL_CORNER_RADIUS))
+                            .rounded(CONTROL_CORNER_RADIUS)
                             .bg(accent_pipe),
                     )
             }
@@ -478,7 +478,7 @@ fn render_tab_item(
                 div()
                     .h_full()
                     .w(spx(TAB_PIPE_WIDTH * pipe_scale))
-                    .rounded(px_to_spx(CONTROL_CORNER_RADIUS))
+                    .rounded(CONTROL_CORNER_RADIUS)
                     .bg(accent_pipe),
             ),
     };
@@ -488,7 +488,7 @@ fn render_tab_item(
         .gap(spx(8.0))
         .items_center()
         .justify_center()
-        .text_size(px_to_spx(FONT_SIZE))
+        .text_size(FONT_SIZE)
         .text_color(fg_color)
         .when_some(item.icon, |el, icon| el.child(icon.size(spx(16.0)).color(fg_color)))
         .when_some(item.header, |el, header| el.child(header))
@@ -501,7 +501,7 @@ fn render_tab_item(
         .justify_between()
         .px(spx(12.0))
         .min_h(spx(48.0))
-        .rounded(px_to_spx(CONTROL_CORNER_RADIUS))
+        .rounded(CONTROL_CORNER_RADIUS)
         .when(disabled, |el| el.opacity(DISABLED_OPACITY).cursor_not_allowed())
         .when(!disabled, |el| el.cursor_pointer())
         .disabled_style(disabled)

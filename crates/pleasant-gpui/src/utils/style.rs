@@ -4,10 +4,11 @@
 //!
 //! ```rust,no_run
 //! # use gpui::*;
+//! use pleasant_gpui::utils::rem_scale::spx;
 //! use pleasant_gpui::utils::style::{PleasantStyledExt, ResolvedCorners};
 //!
 //! let mut s = StyleRefinement::default();
-//! let top_rounded = ResolvedCorners::from_style(&s, px(8.0)).top_only();
+//! let top_rounded = ResolvedCorners::from_style(&s, spx(8.0)).top_only();
 //! let _ = (top_rounded, div().disabled_style(true));
 //! ```
 
@@ -26,8 +27,8 @@ pub struct ResolvedCorners {
 impl ResolvedCorners {
     const ZERO: AbsoluteLength = AbsoluteLength::Pixels(px(0.0));
 
-    pub fn from_style(style: &StyleRefinement, default_radius: Pixels) -> Self {
-        let fallback = AbsoluteLength::Rems(crate::utils::rem_scale::px_to_spx(default_radius));
+    pub fn from_style(style: &StyleRefinement, default_radius: impl Into<AbsoluteLength>) -> Self {
+        let fallback = default_radius.into();
         Self {
             top_left: style.corner_radii.top_left.unwrap_or(fallback),
             top_right: style.corner_radii.top_right.unwrap_or(fallback),
@@ -36,8 +37,8 @@ impl ResolvedCorners {
         }
     }
 
-    pub fn take_from(style: &mut StyleRefinement, default_radius: Pixels) -> Self {
-        let fallback = AbsoluteLength::Rems(crate::utils::rem_scale::px_to_spx(default_radius));
+    pub fn take_from(style: &mut StyleRefinement, default_radius: impl Into<AbsoluteLength>) -> Self {
+        let fallback = default_radius.into();
         Self {
             top_left: style.corner_radii.top_left.take().unwrap_or(fallback),
             top_right: style.corner_radii.top_right.take().unwrap_or(fallback),
@@ -100,7 +101,10 @@ pub struct SurfaceStyle {
 }
 
 impl SurfaceStyle {
-    pub fn take_from(root_style: &mut StyleRefinement, default_radius: Pixels) -> Self {
+    pub fn take_from(
+        root_style: &mut StyleRefinement,
+        default_radius: impl Into<AbsoluteLength>,
+    ) -> Self {
         Self {
             corners: ResolvedCorners::take_from(root_style, default_radius),
             background: root_style.background.take(),
@@ -114,7 +118,7 @@ impl SurfaceStyle {
 
     pub fn take_keeping_root_corners(
         root_style: &mut StyleRefinement,
-        default_radius: Pixels,
+        default_radius: impl Into<AbsoluteLength>,
     ) -> Self {
         Self {
             corners: ResolvedCorners::from_style(root_style, default_radius),

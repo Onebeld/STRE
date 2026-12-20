@@ -5,9 +5,10 @@
 //! ```rust,no_run
 //! # use gpui::*;
 //! use pleasant_gpui::controls::panels::grid::{GridElement, GridItem, GridLength};
+//! use pleasant_gpui::utils::rem_scale::spx;
 //!
 //! let grid = GridElement::new()
-//!     .columns([GridLength::fixed(px(200.0)), GridLength::STAR])
+//!     .columns([GridLength::fixed(spx(200.0)), GridLength::STAR])
 //!     .rows([GridLength::auto(), GridLength::STAR])
 //!     .item(GridItem::new("Sidebar").at(0, 0).row_span(2))
 //!     .item(GridItem::new("Header").at(0, 1))

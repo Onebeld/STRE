@@ -25,7 +25,7 @@ use crate::theme::AppTheme;
 use crate::utils::callbacks::ActionHandler;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::InteractiveExt;
-use crate::utils::rem_scale::{px_to_spx, window_rem_scale};
+use crate::utils::rem_scale::{spx, window_rem_scale};
 use crate::utils::transition::{use_bool_transition_from, TransitionSpec};
 
 const DEFAULT_OPEN_DURATION: Duration = Duration::from_millis(150);
@@ -67,19 +67,19 @@ pub struct PleasantPopup {
     pointer_position: Option<Point<Pixels>>,
     placement: PopupPlacement,
     align: PopupAlign,
-    gap: Pixels,
-    window_margin: Pixels,
-    max_height: Option<Pixels>,
-    preferred_height: Option<Pixels>,
+    gap: AbsoluteLength,
+    window_margin: AbsoluteLength,
+    max_height: Option<AbsoluteLength>,
+    preferred_height: Option<AbsoluteLength>,
     match_anchor_width: bool,
-    corner_radius: Pixels,
+    corner_radius: AbsoluteLength,
     shadow: ShadowPreset,
     open_duration: Duration,
     close_duration: Duration,
     slide_distance: f32,
     interactive: bool,
     priority: usize,
-    max_width: Option<Pixels>,
+    max_width: Option<AbsoluteLength>,
     on_dismiss: Option<ActionHandler>,
     content: Option<PopupContent>,
     style: StyleRefinement,
@@ -95,12 +95,12 @@ impl PleasantPopup {
             pointer_position: None,
             placement: PopupPlacement::Auto,
             align: PopupAlign::Start,
-            gap: px(4.0),
-            window_margin: px(8.0),
+            gap: spx(4.0).into(),
+            window_margin: spx(8.0).into(),
             max_height: None,
             preferred_height: None,
             match_anchor_width: true,
-            corner_radius: CONTROL_CORNER_RADIUS,
+            corner_radius: CONTROL_CORNER_RADIUS.into(),
             shadow: ShadowPreset::MEDIUM,
             open_duration: DEFAULT_OPEN_DURATION,
             close_duration: DEFAULT_CLOSE_DURATION,
@@ -139,23 +139,23 @@ impl PleasantPopup {
         self
     }
 
-    pub fn gap(mut self, gap: Pixels) -> Self {
-        self.gap = gap;
+    pub fn gap(mut self, gap: impl Into<AbsoluteLength>) -> Self {
+        self.gap = gap.into();
         self
     }
 
-    pub fn window_margin(mut self, margin: Pixels) -> Self {
-        self.window_margin = margin;
+    pub fn window_margin(mut self, margin: impl Into<AbsoluteLength>) -> Self {
+        self.window_margin = margin.into();
         self
     }
 
-    pub fn max_height(mut self, height: Pixels) -> Self {
-        self.max_height = Some(height);
+    pub fn max_height(mut self, height: impl Into<AbsoluteLength>) -> Self {
+        self.max_height = Some(height.into());
         self
     }
 
-    pub fn preferred_height(mut self, height: Pixels) -> Self {
-        self.preferred_height = Some(height);
+    pub fn preferred_height(mut self, height: impl Into<AbsoluteLength>) -> Self {
+        self.preferred_height = Some(height.into());
         self
     }
 
@@ -198,8 +198,8 @@ impl PleasantPopup {
         self
     }
 
-    pub fn max_width(mut self, width: Pixels) -> Self {
-        self.max_width = Some(width);
+    pub fn max_width(mut self, width: impl Into<AbsoluteLength>) -> Self {
+        self.max_width = Some(width.into());
         self
     }
 
@@ -267,9 +267,13 @@ impl RenderOnce for PleasantPopup {
         let popup_bg: Hsla = theme.colors.background_color_1().into();
         let border_color: Hsla = theme.colors.control_color_2().into();
 
+        let rem_size = window.rem_size();
         let scale = window_rem_scale(window);
-        let gap = self.gap * scale;
-        let window_margin = self.window_margin * scale;
+        let gap = self.gap.to_pixels(rem_size);
+        let window_margin = self.window_margin.to_pixels(rem_size);
+        let max_height = self.max_height.map(|h| h.to_pixels(rem_size));
+        let preferred_height = self.preferred_height.map(|h| h.to_pixels(rem_size));
+        let max_width = self.max_width.map(|w| w.to_pixels(rem_size));
         let viewport = window.viewport_size();
         let border_chrome = px(2.0);
         let max_window_space = (viewport.height - window_margin * 2.0).max(px(32.0 * scale));
@@ -280,9 +284,8 @@ impl RenderOnce for PleasantPopup {
 
         let resolved_placement = match self.placement {
             PopupPlacement::Auto => {
-                let needed = self
-                    .preferred_height
-                    .or(self.max_height)
+                let needed = preferred_height
+                    .or(max_height)
                     .unwrap_or(px(200.0 * scale))
                     .min(px(240.0 * scale));
                 if space_below < needed + border_chrome && space_above > space_below {
@@ -301,19 +304,18 @@ impl RenderOnce for PleasantPopup {
         };
 
         let mut available_height = (usable_space - border_chrome).max(px(32.0 * scale));
-        if let Some(max_h) = self.max_height {
+        if let Some(max_h) = max_height {
             available_height = available_height.min(max_h);
         }
 
         let max_window_width = (viewport.width - window_margin * 2.0).max(px(64.0 * scale));
-        let effective_max_width = self
-            .max_width
+        let effective_max_width = max_width
             .map(|w| w.min(max_window_width))
             .unwrap_or(max_window_width);
 
         let popup_width = measured.map(|b| b.size.width).unwrap_or(anchor.size.width);
         let popup_height = measured.map(|b| b.size.height).unwrap_or_else(|| {
-            self.preferred_height
+            preferred_height
                 .map(|h| h.min(available_height) + border_chrome)
                 .unwrap_or(available_height + border_chrome)
         });
@@ -376,11 +378,11 @@ impl RenderOnce for PleasantPopup {
             .when(self.match_anchor_width, |this| {
                 this.min_w(anchor.size.width)
             })
-            .rounded(px_to_spx(self.corner_radius))
+            .rounded(self.corner_radius)
             .bg(popup_bg)
             .border_1()
             .border_color(border_color)
-            .shadow(self.shadow.into_box_shadows(progress))
+            .shadow(self.shadow.into_box_shadows_scaled(progress, scale))
             .child(bounds_tracker)
             .when(self.interactive, |this| {
                 this.stop_click_propagation().when(self.open, |this| {
@@ -407,7 +409,7 @@ impl RenderOnce for PleasantPopup {
         deferred(
             anchored()
                 .position(anchor_pos)
-                .snap_to_window_with_margin(self.window_margin)
+                .snap_to_window_with_margin(window_margin)
                 .child(surface),
         )
             .with_priority(self.priority)

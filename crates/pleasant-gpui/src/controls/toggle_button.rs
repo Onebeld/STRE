@@ -30,7 +30,7 @@ use crate::utils::color::lerp_color;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
 use crate::utils::layout::center;
-use crate::utils::rem_scale::px_to_spx;
+
 use crate::utils::style::PleasantStyledExt;
 use crate::utils::transition::{use_bool_transition, PleasantEasing};
 
@@ -202,8 +202,8 @@ impl RenderOnce for PleasantToggleButton {
         };
 
         let corner_radius = match self.kind {
-            PleasantToggleButtonKind::Default => px_to_spx(ROUNDED_CONTROL_CORNER_RADIUS),
-            PleasantToggleButtonKind::AppBar => px_to_spx(CONTROL_CORNER_RADIUS),
+            PleasantToggleButtonKind::Default => ROUNDED_CONTROL_CORNER_RADIUS,
+            PleasantToggleButtonKind::AppBar => CONTROL_CORNER_RADIUS,
         };
 
         let controlled = self.checked.is_some();

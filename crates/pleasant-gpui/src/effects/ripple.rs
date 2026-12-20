@@ -5,11 +5,12 @@
 //! ```rust,no_run
 //! # use gpui::*;
 //! use pleasant_gpui::effects::ripple::{RippleConfig, RippleExt};
+//! use pleasant_gpui::utils::rem_scale::spx;
 //!
 //! # fn attach(window: &mut Window, cx: &mut App) -> Stateful<Div> {
 //! div()
 //!     .id("tile")
-//!     .rounded(px(8.0))
+//!     .rounded(spx(8.0))
 //!     .with_ripple("tile-ripple", RippleConfig::new(hsla(0.0, 0.0, 1.0, 1.0)), window, cx)
 //! # }
 //! ```
@@ -17,6 +18,7 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::time::{Duration, Instant};
 use gpui::*;
+use crate::utils::rem_scale::spx;
 use crate::utils::transition::PleasantEasing;
 
 const CIRCLE_SEGMENTS: usize = 48;
@@ -28,7 +30,7 @@ const MIN_LAYER_ALPHA: f32 = 2.0 / 255.0;
 #[derive(Clone, Copy)]
 pub struct RippleConfig {
     pub color: Hsla,
-    pub corner_radius: Pixels,
+    pub corner_radius: AbsoluteLength,
     pub max_alpha: f32,
     pub expand_duration: Duration,
     pub fade_duration: Duration,
@@ -40,7 +42,7 @@ impl RippleConfig {
     pub fn new(color: impl Into<Hsla>) -> Self {
         Self {
             color: color.into(),
-            corner_radius: px(0.0),
+            corner_radius: AbsoluteLength::Rems(spx(0.0)),
             max_alpha: 0.28,
             expand_duration: Duration::from_millis(380),
             fade_duration: Duration::from_millis(260),
@@ -50,7 +52,12 @@ impl RippleConfig {
     }
 
     pub fn pill(mut self) -> Self {
-        self.corner_radius = px(f32::MAX);
+        self.corner_radius = AbsoluteLength::Rems(spx(f32::MAX));
+        self
+    }
+
+    pub fn corner_radius(mut self, radius: impl Into<AbsoluteLength>) -> Self {
+        self.corner_radius = radius.into();
         self
     }
 

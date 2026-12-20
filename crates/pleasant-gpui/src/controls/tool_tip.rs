@@ -23,10 +23,10 @@ use crate::effects::shadow::ShadowPreset;
 use crate::{impl_corner_radius, impl_styled};
 use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
-use crate::utils::rem_scale::{px_to_spx, spx};
+use crate::utils::rem_scale::spx;
 
 const DEFAULT_SHOW_DELAY: Duration = Duration::from_millis(400);
-const DEFAULT_MAX_WIDTH: Pixels = px(450.0);
+const DEFAULT_MAX_WIDTH: Rems = spx(450.0);
 const TOOLTIP_PRIORITY: usize = 10;
 
 /// Visual configuration for a tooltip popup attached via [`TooltipHost`] or [`TooltipExt`].
@@ -34,10 +34,10 @@ pub struct PleasantToolTip {
     content: Option<AnyElement>,
     placement: PopupPlacement,
     align: PopupAlign,
-    gap: Pixels,
+    gap: AbsoluteLength,
     show_delay: Duration,
-    max_width: Pixels,
-    corner_radius: Pixels,
+    max_width: Length,
+    corner_radius: AbsoluteLength,
     shadow: ShadowPreset
 }
 
@@ -47,10 +47,10 @@ impl Default for PleasantToolTip {
             content: None,
             placement: PopupPlacement::PointerFixed,
             align: PopupAlign::Center,
-            gap: px(6.0),
+            gap: spx(6.0).into(),
             show_delay: DEFAULT_SHOW_DELAY,
-            max_width: DEFAULT_MAX_WIDTH,
-            corner_radius: CONTROL_CORNER_RADIUS,
+            max_width: DEFAULT_MAX_WIDTH.into(),
+            corner_radius: CONTROL_CORNER_RADIUS.into(),
             shadow: ShadowPreset::SMALL
         }
     }
@@ -81,8 +81,8 @@ impl PleasantToolTip {
     }
 
     /// Sets pixel spacing between anchor/cursor and the tooltip surface.
-    pub fn gap(mut self, gap: Pixels) -> Self {
-        self.gap = gap;
+    pub fn gap(mut self, gap: impl Into<AbsoluteLength>) -> Self {
+        self.gap = gap.into();
         self
     }
 
@@ -93,8 +93,8 @@ impl PleasantToolTip {
     }
 
     /// Caps the maximum tooltip width (`450px` at `1.0x` scale by default).
-    pub fn max_width(mut self, width: Pixels) -> Self {
-        self.max_width = width;
+    pub fn max_width(mut self, width: impl Into<Length>) -> Self {
+        self.max_width = width.into();
         self
     }
 
@@ -179,7 +179,7 @@ impl RenderOnce for TooltipHost {
             .priority(TOOLTIP_PRIORITY)
             .px(spx(8.0))
             .py(spx(6.0))
-            .max_w(px_to_spx(self.tooltip.max_width))
+            .max_w(self.tooltip.max_width)
             .text_size(spx(12.0))
             .font_weight(FontWeight::NORMAL)
             .text_color(text_color)

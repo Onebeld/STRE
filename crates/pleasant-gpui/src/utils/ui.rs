@@ -17,7 +17,7 @@
 use gpui::*;
 use crate::constants::CONTROL_CORNER_RADIUS;
 use crate::theme::AppTheme;
-use crate::utils::rem_scale::{px_to_spx, spx};
+use crate::utils::rem_scale::spx;
 
 /// Horizontal `1px` hairline divider tinted with the theme border color.
 pub fn divider_h(cx: &App) -> Div {
@@ -37,7 +37,7 @@ pub fn surface_card(cx: &App) -> Div {
     div()
         .flex()
         .flex_col()
-        .rounded(px_to_spx(CONTROL_CORNER_RADIUS))
+        .rounded(CONTROL_CORNER_RADIUS)
         .bg(theme.colors.background_color_2())
         .border_1()
         .border_color(theme.colors.control_border_color())

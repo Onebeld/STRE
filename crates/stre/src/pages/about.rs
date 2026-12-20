@@ -95,7 +95,7 @@ impl Render for AboutPage {
                     .bg(theme.colors.background_color_2())
                     .flex_1()
                     .min_h_0()
-                    .corner_radii(Corners::all(CONTROL_CORNER_RADIUS))
+                    .rounded(CONTROL_CORNER_RADIUS)
                     .child(
                         PleasantScrollViewer::new("scroll-about")
                             .size_full()
@@ -111,7 +111,7 @@ impl Render for AboutPage {
                                             .p(px(20.0))
                                             .flex()
                                             .gap_1()
-                                            .corner_radii(Corners::all(CONTROL_CORNER_RADIUS))
+                                            .rounded(CONTROL_CORNER_RADIUS)
                                             .justify_between()
                                             .child(
                                                 div()
@@ -175,7 +175,7 @@ impl Render for AboutPage {
                                         div()
                                             .bg(theme.colors.background_color_3())
                                             .p(px(10.0))
-                                            .corner_radii(Corners::all(CONTROL_CORNER_RADIUS))
+                                            .rounded(CONTROL_CORNER_RADIUS)
                                             .flex()
                                             .flex_col()
                                             .gap_2()
@@ -195,7 +195,7 @@ impl Render for AboutPage {
                                             .child(
                                                 div()
                                                     .bg(theme.colors.background_color_4())
-                                                    .corner_radii(Corners::all(CONTROL_CORNER_RADIUS))
+                                                    .rounded(CONTROL_CORNER_RADIUS)
                                                     .p(px(12.0))
                                                     .child(
                                                         PleasantSelectableText::new(
@@ -221,7 +221,7 @@ impl Render for AboutPage {
                                         div()
                                             .bg(theme.colors.background_color_3())
                                             .p(px(10.0))
-                                            .corner_radii(Corners::all(CONTROL_CORNER_RADIUS))
+                                            .rounded(CONTROL_CORNER_RADIUS)
                                             .child(t!("about.license-content"))
                                     )
                             )

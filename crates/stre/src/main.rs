@@ -23,6 +23,7 @@ use gpui_platform::application;
 use pleasant_gpui::controls::chrome::{open_pleasant_window, PleasantWindowOptions};
 use pleasant_gpui::controls::chrome::title_bar::TitleBarType;
 use pleasant_gpui::storage::{ConfigStorage, JsonFileStorage};
+use pleasant_gpui::utils::rem_scale::spx;
 use crate::app_view::AppView;
 use crate::logging::{cleanup_old_logs, get_log_folder, init_logging};
 use crate::settings::AppSettings;
@@ -74,7 +75,7 @@ fn main() {
             .title("STRE")
             .title_element(|_window, cx| {
                 AppIcons::APP_TITLE_ICON.view()
-                    .h(px(10.0))
+                    .h(spx(10.0))
                     .into_any_element()
             })
             .icon(|_, _| AppIcons::APP_LOGO_ICON)

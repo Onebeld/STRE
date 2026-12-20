@@ -19,7 +19,7 @@ use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::KeystrokeExt;
-use crate::utils::rem_scale::px_to_spx;
+
 use crate::utils::text::{build_selection_runs, next_char_boundary, prev_char_boundary, word_range_at};
 use crate::{impl_disableable, impl_styled};
 use gpui::prelude::FluentBuilder;
@@ -114,7 +114,7 @@ impl RenderOnce for PleasantSelectableText {
 
         let mut root = div()
             .id(self.id)
-            .text_size(px_to_spx(FONT_SIZE))
+            .text_size(FONT_SIZE)
             .text_color(text_color)
             .when(!self.disabled, |this| {
                 let down_s = state.clone();

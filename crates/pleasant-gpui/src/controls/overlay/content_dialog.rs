@@ -37,13 +37,13 @@ use crate::{impl_corner_radius, impl_styled};
 use crate::theme::AppTheme;
 use crate::utils::interactive::InteractiveExt;
 use crate::utils::layout::center;
-use crate::utils::rem_scale::{spx, RemScale, px_to_spx};
+use crate::utils::rem_scale::{spx, window_rem_scale, RemScale};
 use crate::utils::transition::{DirectionalSpec, PleasantEasing, PleasantTransition, TransitionSpec};
 
 const DEFAULT_OPEN_DURATION: Duration = Duration::from_millis(200);
-const DEFAULT_MIN_WIDTH: Pixels = px(300.0);
-const DEFAULT_MARGIN: Pixels = px(40.0);
-const DEFAULT_BOTTOM_PANEL_HEIGHT: Pixels = px(80.0);
+const DEFAULT_MIN_WIDTH: Rems = spx(300.0);
+const DEFAULT_MARGIN: Rems = spx(40.0);
+const DEFAULT_BOTTOM_PANEL_HEIGHT: Rems = spx(80.0);
 
 const BACKDROP_ALPHA: f32 = 0x3A as f32 / 255.0;
 
@@ -132,13 +132,13 @@ impl<T: 'static> DialogHandle<T> {
 pub struct ContentDialog<T: 'static = ()> {
     content: DialogContentSource<T>,
     bottom_panel: Option<DialogElementBuilder<T>>,
-    bottom_panel_height: Option<Pixels>,
-    min_width: Pixels,
-    max_width: Option<Pixels>,
-    min_height: Option<Pixels>,
-    max_height: Option<Pixels>,
-    margin: Pixels,
-    corner_radius: Pixels,
+    bottom_panel_height: Option<Length>,
+    min_width: Length,
+    max_width: Option<Length>,
+    min_height: Option<Length>,
+    max_height: Option<Length>,
+    margin: DefiniteLength,
+    corner_radius: AbsoluteLength,
     shadow: ShadowPreset,
     transition: DirectionalSpec,
     close_on_escape: bool,
@@ -166,13 +166,13 @@ impl<T: 'static> ContentDialog<T> {
         Self {
             content: DialogContentSource::None,
             bottom_panel: None,
-            bottom_panel_height: Some(DEFAULT_BOTTOM_PANEL_HEIGHT),
-            min_width: DEFAULT_MIN_WIDTH,
+            bottom_panel_height: Some(DEFAULT_BOTTOM_PANEL_HEIGHT.into()),
+            min_width: DEFAULT_MIN_WIDTH.into(),
             max_width: None,
             min_height: None,
             max_height: None,
-            margin: DEFAULT_MARGIN,
-            corner_radius: CONTROL_CORNER_RADIUS,
+            margin: DEFAULT_MARGIN.into(),
+            corner_radius: CONTROL_CORNER_RADIUS.into(),
             shadow: ShadowPreset::MODAL,
             transition,
             close_on_escape: true,
@@ -216,8 +216,8 @@ impl<T: 'static> ContentDialog<T> {
         self
     }
 
-    pub fn bottom_panel_height(mut self, height: Pixels) -> Self {
-        self.bottom_panel_height = Some(height);
+    pub fn bottom_panel_height(mut self, height: impl Into<Length>) -> Self {
+        self.bottom_panel_height = Some(height.into());
         self
     }
 
@@ -226,28 +226,28 @@ impl<T: 'static> ContentDialog<T> {
         self
     }
 
-    pub fn min_width(mut self, width: Pixels) -> Self {
-        self.min_width = width;
+    pub fn min_width(mut self, width: impl Into<Length>) -> Self {
+        self.min_width = width.into();
         self
     }
 
-    pub fn max_width(mut self, width: Pixels) -> Self {
-        self.max_width = Some(width);
+    pub fn max_width(mut self, width: impl Into<Length>) -> Self {
+        self.max_width = Some(width.into());
         self
     }
 
-    pub fn min_height(mut self, height: Pixels) -> Self {
-        self.min_height = Some(height);
+    pub fn min_height(mut self, height: impl Into<Length>) -> Self {
+        self.min_height = Some(height.into());
         self
     }
 
-    pub fn max_height(mut self, height: Pixels) -> Self {
-        self.max_height = Some(height);
+    pub fn max_height(mut self, height: impl Into<Length>) -> Self {
+        self.max_height = Some(height.into());
         self
     }
 
-    pub fn margin(mut self, margin: Pixels) -> Self {
-        self.margin = margin;
+    pub fn margin(mut self, margin: impl Into<DefiniteLength>) -> Self {
+        self.margin = margin.into();
         self
     }
 
@@ -415,13 +415,13 @@ pub struct ContentDialogView<T: 'static> {
     previous_focus: Option<FocusHandle>,
     content: ResolvedContent<T>,
     bottom_panel: Option<DialogElementBuilder<T>>,
-    bottom_panel_height: Option<Pixels>,
-    min_width: Pixels,
-    max_width: Option<Pixels>,
-    min_height: Option<Pixels>,
-    max_height: Option<Pixels>,
-    margin: Pixels,
-    corner_radius: Pixels,
+    bottom_panel_height: Option<Length>,
+    min_width: Length,
+    max_width: Option<Length>,
+    min_height: Option<Length>,
+    max_height: Option<Length>,
+    margin: DefiniteLength,
+    corner_radius: AbsoluteLength,
     shadow: ShadowPreset,
     transition: DirectionalSpec,
     progress: PleasantTransition<f32>,
@@ -547,19 +547,22 @@ impl<T: 'static> Render for ContentDialogView<T> {
             .relative()
             .opacity(progress)
             .text_size(spx(14.0))
-            .min_w(px_to_spx(self.min_width))
-            .when_some(self.max_width, |this, w| this.max_w(px_to_spx(w)))
-            .when_some(self.min_height, |this, h| this.min_h(px_to_spx(h)))
-            .when_some(self.max_height, |this, h| this.max_h(px_to_spx(h)))
+            .min_w(self.min_width)
+            .when_some(self.max_width, |this, w| this.max_w(w))
+            .when_some(self.min_height, |this, h| this.min_h(h))
+            .when_some(self.max_height, |this, h| this.max_h(h))
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(px_to_spx(self.corner_radius))
+            .rounded(self.corner_radius)
             .bg(theme.colors.background_color_1())
             .border_1()
             .border_color(theme.colors.control_border_color())
             .text_color(theme.colors.text_color_1())
-            .shadow(self.shadow.into_box_shadows(progress))
+            .shadow(
+                self.shadow
+                    .into_box_shadows_scaled(progress, window_rem_scale(window) * quantized_scale),
+            )
             .stop_click_propagation()
             .child(
                 div()
@@ -574,7 +577,7 @@ impl<T: 'static> Render for ContentDialogView<T> {
                         .w_full()
                         .flex_shrink_0()
                         .bg(theme.colors.background_color_2())
-                        .when_some(self.bottom_panel_height, |panel, h| panel.h(px_to_spx(h)))
+                        .when_some(self.bottom_panel_height, |panel, h| panel.h(h))
                         .flex()
                         .items_center()
                         .child(bottom),

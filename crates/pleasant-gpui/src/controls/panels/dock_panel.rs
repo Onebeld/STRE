@@ -5,11 +5,12 @@
 //! ```rust,no_run
 //! # use gpui::*;
 //! use pleasant_gpui::controls::panels::dock_panel::DockPanel;
+//! use pleasant_gpui::utils::rem_scale::spx;
 //!
 //! let panel = DockPanel::new()
-//!     .spacing(px(8.0))
-//!     .top(div().h(px(32.0)))
-//!     .left(div().w(px(180.0)))
+//!     .spacing(spx(8.0))
+//!     .top(div().h(spx(32.0)))
+//!     .left(div().w(spx(180.0)))
 //!     .fill(div().flex_1());
 //! # let _ = panel;
 //! ```

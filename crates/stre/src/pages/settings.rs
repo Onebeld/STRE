@@ -241,7 +241,7 @@ impl Render for SettingsPage {
                     .bg(bg_card)
                     .flex_1()
                     .min_h_0()
-                    .corner_radii(Corners::all(CONTROL_CORNER_RADIUS))
+                    .rounded(CONTROL_CORNER_RADIUS)
                     .child(
                         PleasantScrollViewer::new("scroll-settings")
                             .size_full()
@@ -273,24 +273,32 @@ impl Render for SettingsPage {
                                         OptionsDisplayItem::new("opt-font", t!("settings.font"))
                                             .icon(AppIcons::TYPE_ICON)
                                             .action_button(PleasantComboBox::new("font-selector")
+                                                .searchable(true)
                                                 .max_drop_down_height(px(340.0))
                                                 .selected_index(selected_font_index)
-                                                .items_with(font_items, move |font, _window, cx| {
-                                                    match font {
-                                                        Some(family) =>
-                                                            div()
+                                                .searchable_items_with(
+                                                    font_items,
+                                                    |font| match font {
+                                                        Some(family) => family.clone(),
+                                                        None => t!("system.default").into(),
+                                                    },
+                                                    move |font, _window, cx| {
+                                                        match font {
+                                                            Some(family) =>
+                                                                div()
+                                                                    .w_full()
+                                                                    .truncate()
+                                                                    .font_family(family.clone())
+                                                                    .child(family.clone())
+                                                                    .into_any_element(),
+                                                            None => div()
                                                                 .w_full()
                                                                 .truncate()
-                                                                .font_family(family.clone())
-                                                                .child(family.clone())
+                                                                .child(t!("system.default"))
                                                                 .into_any_element(),
-                                                        None => div()
-                                                            .w_full()
-                                                            .truncate()
-                                                            .child(t!("system.default"))
-                                                            .into_any_element(),
-                                                    }
-                                                })
+                                                        }
+                                                    },
+                                                )
                                                 .on_change(move |index, window, cx| {
                                                     on_font_change(&index, window, cx);
                                                 }))

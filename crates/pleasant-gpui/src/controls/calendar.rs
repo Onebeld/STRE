@@ -33,7 +33,7 @@ use crate::utils::date_time::{DateRange, PleasantDate};
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
 use crate::utils::layout::{center, h_stack, v_stack};
-use crate::utils::rem_scale::{px_to_spx, spx};
+use crate::utils::rem_scale::spx;
 use crate::utils::style::PleasantStyledExt;
 use crate::utils::transition::{use_bool_transition, PleasantEasing};
 
@@ -65,7 +65,7 @@ pub struct PleasantCalendar {
     max_date: Option<PleasantDate>,
     blackout_dates: Vec<DateRange>,
     is_today_highlighted: bool,
-    corner_radius: Pixels,
+    corner_radius: AbsoluteLength,
     disabled: bool,
     on_select: Option<ValueHandler<PleasantDate>>,
     style: StyleRefinement,
@@ -83,7 +83,7 @@ impl PleasantCalendar {
             max_date: None,
             blackout_dates: Vec::new(),
             is_today_highlighted: true,
-            corner_radius: CONTROL_CORNER_RADIUS,
+            corner_radius: CONTROL_CORNER_RADIUS.into(),
             disabled: false,
             on_select: None,
             style: StyleRefinement::default(),
@@ -285,9 +285,9 @@ impl RenderOnce for PleasantCalendar {
                 .items_center()
                 .justify_start()
                 .pl(spx(12.0))
-                .rounded(px_to_spx(CONTROL_CORNER_RADIUS))
+                .rounded(CONTROL_CORNER_RADIUS)
                 .bg(title_bg)
-                .text_size(px_to_spx(FONT_SIZE))
+                .text_size(FONT_SIZE)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if self.disabled { text_muted } else { text_primary })
                 .child(header_title)
@@ -442,7 +442,7 @@ impl RenderOnce for PleasantCalendar {
                             .size(spx(40.0))
                             .m(spx(2.0))
                             .rounded_full()
-                            .text_size(px_to_spx(FONT_SIZE))
+                            .text_size(FONT_SIZE)
                             .font_weight(if is_today || is_selected || !is_inactive {
                                 FontWeight::SEMIBOLD
                             } else {
@@ -597,7 +597,7 @@ impl RenderOnce for PleasantCalendar {
         let mut root = v_stack()
             .min_w(spx(294.0))
             .p(spx(6.0))
-            .rounded(px_to_spx(self.corner_radius))
+            .rounded(self.corner_radius)
             .bg(bg)
             .border_1()
             .border_color(border_color)
@@ -739,7 +739,7 @@ fn render_large_calendar_button(
         .size(spx(70.0))
         .m(spx(1.0))
         .rounded_full()
-        .text_size(px_to_spx(FONT_SIZE))
+        .text_size(FONT_SIZE)
         .font_weight(FontWeight::SEMIBOLD)
         .when(!is_current, |el| el.bg(hover_bg))
         .when(selected && is_current, |el| {

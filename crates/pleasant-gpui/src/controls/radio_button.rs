@@ -36,7 +36,7 @@ use crate::utils::color::lerp_color;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, PointerState, StatefulInteractiveExt};
 use crate::utils::layout::{center, h_stack, v_stack};
-use crate::utils::rem_scale::{px_to_spx, spx};
+use crate::utils::rem_scale::spx;
 use crate::utils::style::PleasantStyledExt;
 use crate::utils::transition::{use_bool_transition, use_transition, Lerp, PleasantEasing};
 
@@ -303,7 +303,7 @@ impl PleasantRadioButton {
             .gap_2()
             .h(height)
             .px(pad_x)
-            .rounded(px_to_spx(ROUNDED_CONTROL_CORNER_RADIUS))
+            .rounded(ROUNDED_CONTROL_CORNER_RADIUS)
             .bg(bg)
             .text_color(fg_color)
             .text_size(text_size)

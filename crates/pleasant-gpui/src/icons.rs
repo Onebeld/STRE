@@ -626,6 +626,7 @@ define_icons! {
         PASSWORD_HIDE => "password-hide.svg",
         PASSWORD_REVEAL => "password-reveal.svg",
         MINUS => "minus.svg",
-        SQUARE => "square.svg"
+        SQUARE => "square.svg",
+        SEARCH => "search.svg"
     }
 }

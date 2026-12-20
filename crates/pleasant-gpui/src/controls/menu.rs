@@ -34,7 +34,7 @@ use crate::utils::color::lerp_color;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
 use crate::utils::layout::h_stack;
-use crate::utils::rem_scale::{px_to_spx, spx, window_rem_scale};
+use crate::utils::rem_scale::spx;
 use crate::utils::style::PleasantStyledExt;
 use crate::utils::transition::{use_bool_transition, PleasantEasing};
 use crate::utils::ui::divider_h;
@@ -251,9 +251,9 @@ impl RenderOnce for PleasantMenu {
                 .items_center()
                 .px(spx(10.0))
                 .py(spx(4.0))
-                .rounded(px_to_spx(CONTROL_CORNER_RADIUS))
+                .rounded(CONTROL_CORNER_RADIUS)
                 .bg(bg)
-                .text_size(px_to_spx(FONT_SIZE))
+                .text_size(FONT_SIZE)
                 .text_color(if item_disabled {
                     text_disabled
                 } else {
@@ -320,7 +320,7 @@ impl RenderOnce for PleasantMenu {
                     .placement(PopupPlacement::Bottom)
                     .align(PopupAlign::Start)
                     .match_anchor_width(false)
-                    .max_width(px(MENU_MAX_WIDTH * window_rem_scale(window)))
+                    .max_width(spx(MENU_MAX_WIDTH))
                     .open_duration(MENU_POPUP_OPEN_DURATION)
                     .shadow(ShadowPreset::MEDIUM)
                     .priority(2)
@@ -432,9 +432,9 @@ pub(crate) fn render_menu_list(
                     .px(spx(11.0))
                     .pt(spx(4.0))
                     .pb(spx(5.0))
-                    .rounded(px_to_spx(CONTROL_CORNER_RADIUS))
+                    .rounded(CONTROL_CORNER_RADIUS)
                     .bg(bg)
-                    .text_size(px_to_spx(FONT_SIZE))
+                    .text_size(FONT_SIZE)
                     .text_color(fg)
                     .cursor(if disabled {
                         CursorStyle::OperationNotAllowed
@@ -514,9 +514,9 @@ pub(crate) fn render_menu_list(
                         .anchor_bounds(anchor_bounds)
                         .placement(PopupPlacement::Right)
                         .align(PopupAlign::Start)
-                        .gap(px(-2.0 * window_rem_scale(window)))
+                        .gap(spx(-2.0))
                         .match_anchor_width(false)
-                        .max_width(px(MENU_MAX_WIDTH * window_rem_scale(window)))
+                        .max_width(spx(MENU_MAX_WIDTH))
                         .open_duration(MENU_POPUP_OPEN_DURATION)
                         .shadow(ShadowPreset::MEDIUM)
                         .priority(popup_priority)

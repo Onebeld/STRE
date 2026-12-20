@@ -28,7 +28,7 @@ use crate::effects::shadow::ShadowPreset;
 use crate::{impl_corner_radius, impl_parent_element, impl_styled};
 use crate::utils::callbacks::{ActionHandler, SharedActionHandler};
 use crate::utils::elements::ElementIdExt;
-use crate::utils::rem_scale::{px_to_spx, spx, window_rem_scale};
+use crate::utils::rem_scale::spx;
 
 const CONTEXT_OPEN_DURATION: Duration = Duration::from_millis(200);
 const CONTEXT_MAX_WIDTH: f32 = 456.0;
@@ -41,10 +41,10 @@ pub struct PleasantContextMenu {
     open: bool,
     position: Option<Point<Pixels>>,
     items: Vec<PleasantMenuItem>,
-    max_width: Pixels,
-    min_height: Pixels,
-    max_height: Option<Pixels>,
-    corner_radius: Pixels,
+    max_width: AbsoluteLength,
+    min_height: Length,
+    max_height: Option<AbsoluteLength>,
+    corner_radius: AbsoluteLength,
     priority: usize,
     on_dismiss: Option<ActionHandler>,
     style: StyleRefinement,
@@ -57,10 +57,10 @@ impl PleasantContextMenu {
             open: false,
             position: None,
             items: Vec::new(),
-            max_width: px(CONTEXT_MAX_WIDTH),
-            min_height: px(CONTEXT_MIN_HEIGHT),
+            max_width: spx(CONTEXT_MAX_WIDTH).into(),
+            min_height: spx(CONTEXT_MIN_HEIGHT).into(),
             max_height: None,
-            corner_radius: CONTROL_CORNER_RADIUS,
+            corner_radius: CONTROL_CORNER_RADIUS.into(),
             priority: 4,
             on_dismiss: None,
             style: StyleRefinement::default(),
@@ -87,18 +87,18 @@ impl PleasantContextMenu {
         self
     }
 
-    pub fn max_width(mut self, width: Pixels) -> Self {
-        self.max_width = width;
+    pub fn max_width(mut self, width: impl Into<AbsoluteLength>) -> Self {
+        self.max_width = width.into();
         self
     }
 
-    pub fn min_height(mut self, height: Pixels) -> Self {
-        self.min_height = height;
+    pub fn min_height(mut self, height: impl Into<Length>) -> Self {
+        self.min_height = height.into();
         self
     }
 
-    pub fn max_height(mut self, height: Pixels) -> Self {
-        self.max_height = Some(height);
+    pub fn max_height(mut self, height: impl Into<AbsoluteLength>) -> Self {
+        self.max_height = Some(height.into());
         self
     }
 
@@ -117,8 +117,7 @@ impl_corner_radius!(PleasantContextMenu);
 impl_styled!(PleasantContextMenu);
 
 impl RenderOnce for PleasantContextMenu {
-    fn render(self, window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let scale = window_rem_scale(window);
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let on_dismiss: SharedActionHandler = match self.on_dismiss {
             Some(cb) => std::rc::Rc::from(cb),
             None => std::rc::Rc::new(|_: &mut Window, _: &mut App| {}),
@@ -136,12 +135,12 @@ impl RenderOnce for PleasantContextMenu {
             .pointer_position(self.position)
             .placement(PopupPlacement::AtPoint)
             .match_anchor_width(false)
-            .max_width(px(f32::from(max_width) * scale))
+            .max_width(max_width)
             .corner_radius(self.corner_radius)
             .open_duration(CONTEXT_OPEN_DURATION)
             .shadow(ShadowPreset::MEDIUM)
             .priority(priority)
-            .when_some(self.max_height, |p, mh| p.max_height(px(f32::from(mh) * scale)))
+            .when_some(self.max_height, |p, mh| p.max_height(mh))
             .on_dismiss(move |window, cx| close_for_popup(window, cx))
             .content_with_height(move |available_height, window, cx| {
                 let list_id = id.with_suffix("list");
@@ -157,9 +156,9 @@ impl RenderOnce for PleasantContextMenu {
                 PleasantScrollViewer::new(scroll_id)
                     .vertical_scroll_bar(ScrollBarVisibility::Auto)
                     .horizontal_scroll_bar(ScrollBarVisibility::Disabled)
-                    .min_h(px_to_spx(min_height))
+                    .min_h(min_height)
                     .max_h(available_height)
-                    .max_w(px_to_spx(max_width))
+                    .max_w(max_width)
                     .child(div().mx(spx(1.0)).my(spx(2.0)).child(content))
             });
 

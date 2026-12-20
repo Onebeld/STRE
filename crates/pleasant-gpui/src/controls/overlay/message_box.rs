@@ -29,9 +29,9 @@ use crate::theme::AppTheme;
 use crate::utils::callbacks::ElementRenderer;
 use crate::utils::rem_scale::spx;
 
-const MESSAGE_BOX_MARGIN: Pixels = px(50.0);
-const MESSAGE_BOX_MIN_WIDTH: Pixels = px(300.0);
-const MESSAGE_BOX_MIN_HEIGHT: Pixels = px(180.0);
+const MESSAGE_BOX_MARGIN: Rems = spx(50.0);
+const MESSAGE_BOX_MIN_WIDTH: Rems = spx(300.0);
+const MESSAGE_BOX_MIN_HEIGHT: Rems = spx(180.0);
 
 type ResultMapper<T> = Rc<dyn Fn(MessageBoxButtonResult, &App) -> T>;
 
@@ -214,10 +214,10 @@ pub struct MessageBox {
     extra_content: Option<ElementRenderer>,
     close_on_escape: bool,
     initial_focus: Option<FocusHandle>,
-    min_width: Pixels,
-    max_width: Option<Pixels>,
-    min_height: Pixels,
-    max_height: Option<Pixels>,
+    min_width: Length,
+    max_width: Option<Length>,
+    min_height: Length,
+    max_height: Option<Length>,
 }
 
 impl MessageBox {
@@ -231,9 +231,9 @@ impl MessageBox {
             extra_content: None,
             close_on_escape: true,
             initial_focus: None,
-            min_width: MESSAGE_BOX_MIN_WIDTH,
+            min_width: MESSAGE_BOX_MIN_WIDTH.into(),
             max_width: None,
-            min_height: MESSAGE_BOX_MIN_HEIGHT,
+            min_height: MESSAGE_BOX_MIN_HEIGHT.into(),
             max_height: None,
         }
     }
@@ -289,23 +289,23 @@ impl MessageBox {
         self
     }
 
-    pub fn min_width(mut self, width: Pixels) -> Self {
-        self.min_width = width;
+    pub fn min_width(mut self, width: impl Into<Length>) -> Self {
+        self.min_width = width.into();
         self
     }
 
-    pub fn max_width(mut self, width: Pixels) -> Self {
-        self.max_width = Some(width);
+    pub fn max_width(mut self, width: impl Into<Length>) -> Self {
+        self.max_width = Some(width.into());
         self
     }
 
-    pub fn min_height(mut self, height: Pixels) -> Self {
-        self.min_height = height;
+    pub fn min_height(mut self, height: impl Into<Length>) -> Self {
+        self.min_height = height.into();
         self
     }
 
-    pub fn max_height(mut self, height: Pixels) -> Self {
-        self.max_height = Some(height);
+    pub fn max_height(mut self, height: impl Into<Length>) -> Self {
+        self.max_height = Some(height.into());
         self
     }
 

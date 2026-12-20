@@ -5,11 +5,12 @@
 //! ```rust,no_run
 //! # use gpui::*;
 //! use pleasant_gpui::controls::scroll_viewer::{PleasantScrollViewer, ScrollBarVisibility};
+//! use pleasant_gpui::utils::rem_scale::spx;
 //!
 //! let viewer = PleasantScrollViewer::new("main-scroll")
 //!     .vertical_scroll_bar(ScrollBarVisibility::Auto)
 //!     .horizontal_scroll_bar(ScrollBarVisibility::Disabled)
-//!     .child(div().h(px(1200.0)));
+//!     .child(div().h(spx(1200.0)));
 //! # let _ = viewer;
 //! ```
 
@@ -19,6 +20,7 @@ use crate::effects::scroll_physics::{
     PleasantScrollPhysics, PleasantScrollPhysicsConfig,
 };
 use crate::utils::elements::ElementIdExt;
+use crate::utils::rem_scale::spx;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::{impl_parent_element, impl_styled};
@@ -267,7 +269,7 @@ impl RenderOnce for PleasantScrollViewer {
                     handle.clone(),
                     show_horizontal,
                     self.allow_auto_hide,
-                    Some(px(self.scroll_step)),
+                    Some(spx(self.scroll_step).into()),
                     false,
                 ))
             })
@@ -277,7 +279,7 @@ impl RenderOnce for PleasantScrollViewer {
                     handle.clone(),
                     show_vertical,
                     self.allow_auto_hide,
-                    Some(px(self.scroll_step)),
+                    Some(spx(self.scroll_step).into()),
                     false,
                 ))
             });

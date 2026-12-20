@@ -37,7 +37,7 @@ impl Render for HomePage {
                     .items_center()
                     .mb_5()
                     .child(
-                        AppIcons::APP_LOGO_ICON.view().size(px(50.0))
+                        AppIcons::APP_LOGO_ICON.view().size(spx(50.0))
                     )
                     .child(
                         AppIcons::APP_TITLE_ICON.view()

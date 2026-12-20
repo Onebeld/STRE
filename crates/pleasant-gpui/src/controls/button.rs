@@ -30,7 +30,7 @@ use crate::utils::color::{lerp_color, ColorExt};
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
 use crate::utils::layout::center;
-use crate::utils::rem_scale::{px_to_spx, spx};
+use crate::utils::rem_scale::spx;
 use crate::utils::style::PleasantStyledExt;
 use crate::utils::transition::{use_bool_transition, PleasantEasing};
 
@@ -307,9 +307,9 @@ impl RenderOnce for PleasantButton {
         };
 
         let corner_radius = if spec.pill {
-            px_to_spx(ROUNDED_CONTROL_CORNER_RADIUS)
+            ROUNDED_CONTROL_CORNER_RADIUS
         } else {
-            px_to_spx(CONTROL_CORNER_RADIUS)
+            CONTROL_CORNER_RADIUS
         };
 
         let mut root = center()
