@@ -27,6 +27,17 @@ pub struct ResolvedCorners {
 impl ResolvedCorners {
     const ZERO: AbsoluteLength = AbsoluteLength::Pixels(px(0.0));
 
+    /// Creates uniform corner radii from a single length.
+    pub fn uniform(radius: impl Into<AbsoluteLength>) -> Self {
+        let r = radius.into();
+        Self {
+            top_left: r,
+            top_right: r,
+            bottom_right: r,
+            bottom_left: r,
+        }
+    }
+
     pub fn from_style(style: &StyleRefinement, default_radius: impl Into<AbsoluteLength>) -> Self {
         let fallback = default_radius.into();
         Self {
@@ -34,6 +45,30 @@ impl ResolvedCorners {
             top_right: style.corner_radii.top_right.unwrap_or(fallback),
             bottom_right: style.corner_radii.bottom_right.unwrap_or(fallback),
             bottom_left: style.corner_radii.bottom_left.unwrap_or(fallback),
+        }
+    }
+
+    /// Resolves corners from a parent [`StyleRefinement`] and shrinks each corner by `inset`.
+    pub fn from_style_adapted(
+        parent_style: &StyleRefinement,
+        default_radius: impl Into<AbsoluteLength>,
+        inset: impl Into<AbsoluteLength>,
+        rem_size: Pixels,
+    ) -> Self {
+        Self::from_style(parent_style, default_radius).inset(inset, rem_size)
+    }
+
+    /// Shrinks every corner radius by `delta` (e.g. a parent border width or padding), clamped to `0px`.
+    pub fn inset(self, delta: impl Into<AbsoluteLength>, rem_size: Pixels) -> Self {
+        let delta_px = delta.into().to_pixels(rem_size);
+        let shrink = |corner: AbsoluteLength| -> AbsoluteLength {
+            AbsoluteLength::Pixels((corner.to_pixels(rem_size) - delta_px).max(px(0.0)))
+        };
+        Self {
+            top_left: shrink(self.top_left),
+            top_right: shrink(self.top_right),
+            bottom_right: shrink(self.bottom_right),
+            bottom_left: shrink(self.bottom_left),
         }
     }
 
@@ -160,6 +195,28 @@ impl SurfaceStyle {
     }
 }
 
+/// Extension trait for adapting an element's corner radii to its parent container.
+pub trait CornerRadiusExt: Styled + Sized {
+    /// Applies pre-resolved [`ResolvedCorners`] to this element.
+    fn adapt_corners(mut self, corners: ResolvedCorners) -> Self {
+        corners.apply_to(&mut self);
+        self
+    }
+
+    /// Adapts this element's corner radii to a uniform parent radius reduced by `inset`.
+    fn adapt_to_parent(
+        self,
+        parent_radius: impl Into<AbsoluteLength>,
+        inset: impl Into<AbsoluteLength>,
+        rem_size: Pixels,
+    ) -> Self {
+        let corners = ResolvedCorners::uniform(parent_radius).inset(inset, rem_size);
+        self.adapt_corners(corners)
+    }
+}
+
+impl<E: Styled> CornerRadiusExt for E {}
+
 /// Extension trait providing disabled opacity and cursor styling on any [`Styled`] element.
 pub trait PleasantStyledExt: Styled + Sized {
     /// Applies disabled opacity (`0.5`) and `not-allowed` cursor when `disabled` is `true`.
@@ -173,3 +230,34 @@ pub trait PleasantStyledExt: Styled + Sized {
 }
 
 impl<E: Styled> PleasantStyledExt for E {}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{div, px, Styled};
+    use super::{CornerRadiusExt, ResolvedCorners};
+
+    #[test]
+    fn resolved_corners_inset_clamps_to_zero_and_preserves_edges() {
+        let rem_size = px(16.0);
+        let adapted = ResolvedCorners::uniform(px(8.0))
+            .inset(px(2.0), rem_size)
+            .top_only();
+
+        assert_eq!(adapted.top_left.to_pixels(rem_size), px(6.0));
+        assert_eq!(adapted.top_right.to_pixels(rem_size), px(6.0));
+        assert_eq!(adapted.bottom_left.to_pixels(rem_size), px(0.0));
+        assert_eq!(adapted.bottom_right.to_pixels(rem_size), px(0.0));
+
+        let clamped = ResolvedCorners::uniform(px(3.0)).inset(px(10.0), rem_size);
+        assert_eq!(clamped.top_left.to_pixels(rem_size), px(0.0));
+    }
+
+    #[test]
+    fn corner_radius_ext_adapts_div_corners() {
+        let rem_size = px(16.0);
+        let mut adapted_div = div().adapt_to_parent(px(10.0), px(1.0), rem_size);
+        let cr = &adapted_div.style().corner_radii;
+        assert_eq!(cr.top_left.unwrap().to_pixels(rem_size), px(9.0));
+        assert_eq!(cr.bottom_right.unwrap().to_pixels(rem_size), px(9.0));
+    }
+}

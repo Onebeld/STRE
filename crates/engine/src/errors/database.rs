@@ -1,6 +1,8 @@
 use std::io;
 use thiserror::Error;
 use crate::errors::dbpf::DbpfError;
+use crate::errors::tuning::TuningError;
+use crate::errors::xml::XmlProcessError;
 
 #[derive(Debug, Error)]
 pub enum DbError {
@@ -12,6 +14,12 @@ pub enum DbError {
 
     #[error("DBPF package error: {0}")]
     Package(#[from] DbpfError),
+
+    #[error("Tuning extraction error: {0}")]
+    Tuning(#[source] Box<TuningError>),
+
+    #[error("XML processing error: {0}")]
+    Xml(#[source] Box<XmlProcessError>),
 
     #[error("DuckDB Database error: {0}")]
     DuckDb(#[from] duckdb::Error),
@@ -39,6 +47,18 @@ pub enum DbError {
 
     #[error("Unknown table name: '{0}'")]
     UnknownTableName(String),
+}
+
+impl From<TuningError> for DbError {
+    fn from(err: TuningError) -> Self {
+        Self::Tuning(Box::new(err))
+    }
+}
+
+impl From<XmlProcessError> for DbError {
+    fn from(err: XmlProcessError) -> Self {
+        Self::Xml(Box::new(err))
+    }
 }
 
 pub type Result<T> = std::result::Result<T, DbError>;

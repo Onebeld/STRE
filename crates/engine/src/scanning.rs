@@ -1,5 +1,7 @@
 use crate::database::{DatabaseStats, ExtractionBatch, ResourceDatabase};
-use crate::dbpf::converter::{JazzProcessor, TgiKey, index_combined_tuning_bytes};
+use crate::dbpf::converter::{
+    JazzProcessor, TgiKey, extract_single_tuning_xml_with_type_bytes, index_combined_tuning_bytes,
+};
 use crate::dbpf::package::Package;
 use crate::dbpf::resource::Resource;
 pub use crate::dbpf::resource::{COMBINED_TUNING_TYPE, JAZZ_RESOURCE_TYPE};
@@ -567,6 +569,96 @@ where
     );
 
     Ok(db_stats)
+}
+
+#[derive(Debug, Clone)]
+pub struct ExtractedResourceXml {
+    pub resource_type: u32,
+    pub instance: u64,
+    pub name: String,
+    pub xml_bytes: Vec<u8>,
+}
+
+/// Extracts a single tuning or JAZZ resource from its source `.package` and resolves reference comments.
+pub fn extract_resource_xml(
+    db: &ResourceDatabase,
+    instance: u64,
+    attr_norm: AttributeNormalization,
+) -> Result<Option<ExtractedResourceXml>> {
+    let Some(entry) = db.get_xml_entry_by_instance(instance)? else {
+        return Ok(None);
+    };
+
+    let pkg_path = db.resolve_relative_package_path(&entry.relative_package_path)?;
+    let mut pkg = Package::open(&pkg_path)?;
+
+    if entry.class_name == "JAZZ" || entry.instance_type == "ASM" {
+        let Some(res) = pkg
+            .resources()
+            .iter()
+            .find(|r| !r.is_deleted() && r.resource_type == JAZZ_RESOURCE_TYPE && r.instance == instance)
+            .copied()
+        else {
+            return Ok(None);
+        };
+
+        let xml_bytes = {
+            let raw = pkg.get_resource_data(&res)?;
+            JazzProcessor::new(TgiKey {
+                resource_type: res.resource_type,
+                group: res.group,
+                instance: res.instance,
+            })
+            .render_xml_bytes(Cursor::new(raw))?
+        };
+
+        return Ok(Some(ExtractedResourceXml {
+            resource_type: JAZZ_RESOURCE_TYPE,
+            instance,
+            name: entry.name,
+            xml_bytes,
+        }));
+    }
+
+    let Some(combined_res) = pkg
+        .resources()
+        .iter()
+        .find(|r| !r.is_deleted() && r.resource_type == COMBINED_TUNING_TYPE)
+        .copied()
+    else {
+        return Ok(None);
+    };
+
+    let mut file = BufReader::with_capacity(64 * 1024, File::open(&pkg_path)?);
+    let raw_bytes = combined_res.read_data(&mut file, true)?;
+
+    let extracted = if raw_bytes.starts_with(b"DATA") {
+        extract_single_tuning_xml_with_type_bytes(
+            &raw_bytes,
+            instance,
+            attr_norm,
+            Some(db),
+            Some(db),
+        )?
+    } else {
+        let xml_proc = CombinedXmlProcessor::new(combined_res.group, attr_norm);
+        if let Some(mut doc) = xml_proc.extract_tuning_by_instance(Cursor::new(raw_bytes), instance)?
+        {
+            let mut xml_bytes = Vec::with_capacity(4096);
+            xml_bytes.extend_from_slice(b"<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
+            xml_proc.render_tuning_doc(&mut doc, &mut xml_bytes, Some(db), Some(db))?;
+            Some((doc.resource_type, xml_bytes))
+        } else {
+            None
+        }
+    };
+
+    Ok(extracted.map(|(resource_type, xml_bytes)| ExtractedResourceXml {
+        resource_type,
+        instance,
+        name: entry.name,
+        xml_bytes,
+    }))
 }
 
 #[cfg(test)]

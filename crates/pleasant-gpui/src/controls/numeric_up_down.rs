@@ -25,9 +25,10 @@ use gpui::*;
 use gpui_base::input::{Input, InputAccessibility, InputEditorStyle, InputState};
 use gpui_base::Disableable;
 use crate::constants::ROUNDED_CONTROL_CORNER_RADIUS;
+use crate::controls::button::sized_button_icon;
 use crate::controls::button_spinner::{ButtonSpinnerLocation, PleasantButtonSpinner, SpinDirection};
 use crate::controls::tool_tip::TooltipExt;
-use crate::icons::PleasantIcon;
+use crate::icons::{PleasantIcon, PleasantIconView};
 use crate::{impl_corner_radius, impl_disableable, impl_styled};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
@@ -56,6 +57,8 @@ pub struct PleasantNumericUpDown {
     maximum: f64,
     increment: f64,
     decimals: Option<usize>,
+    format_string: Option<SharedString>,
+    icon: Option<PleasantIconView>,
     placeholder: SharedString,
     location: ButtonSpinnerLocation,
     allow_spin: bool,
@@ -81,6 +84,8 @@ impl PleasantNumericUpDown {
             maximum: f64::MAX,
             increment: 1.0,
             decimals: None,
+            format_string: None,
+            icon: None,
             placeholder: SharedString::default(),
             location: ButtonSpinnerLocation::Right,
             allow_spin: true,
@@ -165,6 +170,18 @@ impl PleasantNumericUpDown {
         self
     }
 
+    /// Sets a display format template such as `"{}%"`, `"{value} px"`, or `"%"`.
+    pub fn format_string(mut self, format: impl Into<SharedString>) -> Self {
+        self.format_string = Some(format.into());
+        self
+    }
+
+    /// Places a leading icon on the left side of the numeric input.
+    pub fn icon(mut self, icon: impl Into<PleasantIconView>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+
     pub fn on_change(
         mut self,
         handler: impl Fn(Option<f64>, &mut Window, &mut App) + 'static,
@@ -183,6 +200,7 @@ impl RenderOnce for PleasantNumericUpDown {
         let min = self.minimum;
         let max = self.maximum.max(min);
         let decimals = self.decimals;
+        let format_string = self.format_string.clone();
         let clip = self.clip_value_to_min_max;
         let controlled = self.value.is_some();
         let initial_val = self.value.or(self.default_value);
@@ -193,7 +211,7 @@ impl RenderOnce for PleasantNumericUpDown {
             let input = external.unwrap_or_else(|| {
                 let st = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
                 if let Some(v) = initial_val {
-                    let formatted = format_number(v, decimals);
+                    let formatted = format_display_number(v, decimals, format_string.as_deref());
                     st.update(cx, |s, cx| s.set_value(formatted, window, cx));
                 }
                 st
@@ -217,11 +235,15 @@ impl RenderOnce for PleasantNumericUpDown {
             let state = state.clone();
             let input_entity = input_entity.clone();
             let on_change = self.on_change.clone();
+            let format_string = format_string.clone();
             move |window: &mut Window, cx: &mut App| {
                 let raw = input_entity.read(cx).value().clone();
-                let parsed = parse_numeric_input(&raw, min, max, clip);
+                let parsed =
+                    parse_formatted_numeric_input(&raw, min, max, clip, format_string.as_deref());
                 let prev = state.read(cx).internal_value;
-                let formatted = parsed.map(|v| format_number(v, decimals)).unwrap_or_default();
+                let formatted = parsed
+                    .map(|v| format_display_number(v, decimals, format_string.as_deref()))
+                    .unwrap_or_default();
 
                 input_entity.update(cx, |s, cx| {
                     if s.value() != formatted {
@@ -248,7 +270,7 @@ impl RenderOnce for PleasantNumericUpDown {
 
         if !is_focused && state.read(cx).last_synced != current_value {
             let text = current_value
-                .map(|v| format_number(v, decimals))
+                .map(|v| format_display_number(v, decimals, format_string.as_deref()))
                 .unwrap_or_default();
             input_entity.update(cx, |s, cx| s.set_value(text, window, cx));
             state.update(cx, |s, _| {
@@ -257,7 +279,7 @@ impl RenderOnce for PleasantNumericUpDown {
             });
         }
 
-        let (editor_style, danger_color) = {
+        let (editor_style, danger_color, icon_color) = {
             let theme = cx.global::<AppTheme>();
             let accent = cx.global::<SystemAccent>();
             (
@@ -271,6 +293,7 @@ impl RenderOnce for PleasantNumericUpDown {
                     ..InputEditorStyle::default()
                 },
                 theme.colors.danger_color(),
+                theme.colors.text_color_2(),
             )
         };
 
@@ -286,13 +309,15 @@ impl RenderOnce for PleasantNumericUpDown {
             let input_entity = input_entity.clone();
             let on_change = self.on_change.clone();
             let increment = self.increment;
+            let format_string = format_string.clone();
             move |dir: SpinDirection, window: &mut Window, cx: &mut App| {
                 let raw = input_entity.read(cx).value().clone();
-                let base = parse_numeric_input(&raw, min, max, clip)
-                    .or(current_value)
-                    .unwrap_or(0.0);
+                let base =
+                    parse_formatted_numeric_input(&raw, min, max, clip, format_string.as_deref())
+                        .or(current_value)
+                        .unwrap_or(0.0);
                 let next = step_numeric_value(base, dir, increment, min, max, clip);
-                let formatted = format_number(next, decimals);
+                let formatted = format_display_number(next, decimals, format_string.as_deref());
 
                 input_entity.update(cx, |s, cx| s.set_value(formatted, window, cx));
                 if !controlled {
@@ -318,6 +343,7 @@ impl RenderOnce for PleasantNumericUpDown {
         let input_area = div()
             .flex_1()
             .min_w_0()
+            .overflow_hidden()
             .py(spx(4.0))
             .flex()
             .flex_row()
@@ -337,7 +363,20 @@ impl RenderOnce for PleasantNumericUpDown {
                 }
                 _ => {}
             })
-            .child(div().flex_1().min_w_0().child(Input::new(&input_entity)))
+            .when_some(self.icon, |this, icon| {
+                this.child(
+                    center()
+                        .text_color(icon_color)
+                        .child(sized_button_icon(icon)),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(Input::new(&input_entity)),
+            )
             .when_some(self.error.clone(), |this, err_msg| {
                 this.child(
                     center()
@@ -384,6 +423,20 @@ pub(crate) fn format_number(value: f64, decimals: Option<usize>) -> String {
     }
 }
 
+pub(crate) fn format_display_number(
+    value: f64,
+    decimals: Option<usize>,
+    format: Option<&str>,
+) -> String {
+    let num = format_number(value, decimals);
+    match format {
+        Some(fmt) if fmt.contains("{value}") => fmt.replacen("{value}", &num, 1),
+        Some(fmt) if fmt.contains("{}") => fmt.replacen("{}", &num, 1),
+        Some(fmt) => format!("{num}{fmt}"),
+        None => num,
+    }
+}
+
 pub(crate) fn parse_numeric_input(raw: &str, min: f64, max: f64, clip: bool) -> Option<f64> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -394,6 +447,40 @@ pub(crate) fn parse_numeric_input(raw: &str, min: f64, max: f64, clip: bool) -> 
         return None;
     }
     Some(if clip { parsed.clamp(min, max) } else { parsed })
+}
+
+pub(crate) fn parse_formatted_numeric_input(
+    raw: &str,
+    min: f64,
+    max: f64,
+    clip: bool,
+    format: Option<&str>,
+) -> Option<f64> {
+    let mut s = raw.trim();
+    if let Some(fmt) = format {
+        if let Some((prefix, suffix)) = fmt.split_once("{value}").or_else(|| fmt.split_once("{}")) {
+            let prefix = prefix.trim();
+            let suffix = suffix.trim();
+            if !prefix.is_empty()
+                && let Some(rest) = s.strip_prefix(prefix)
+            {
+                s = rest.trim();
+            }
+            if !suffix.is_empty()
+                && let Some(rest) = s.strip_suffix(suffix)
+            {
+                s = rest.trim();
+            }
+        } else {
+            let suffix = fmt.trim();
+            if !suffix.is_empty()
+                && let Some(rest) = s.strip_suffix(suffix)
+            {
+                s = rest.trim();
+            }
+        }
+    }
+    parse_numeric_input(s, min, max, clip)
 }
 
 pub(crate) fn step_numeric_value(
@@ -414,7 +501,10 @@ pub(crate) fn step_numeric_value(
 
 #[cfg(test)]
 mod tests {
-    use super::{format_number, parse_numeric_input, step_numeric_value};
+    use super::{
+        format_display_number, format_number, parse_formatted_numeric_input, parse_numeric_input,
+        step_numeric_value,
+    };
     use crate::controls::button_spinner::SpinDirection;
 
     #[test]
@@ -423,6 +513,12 @@ mod tests {
         assert_eq!(format_number(3.25, None), "3.25");
         assert_eq!(format_number(-0.0, None), "0");
         assert_eq!(format_number(3.5, Some(2)), "3.50");
+        assert_eq!(format_display_number(100.0, Some(0), Some("{}%")), "100%");
+        assert_eq!(
+            format_display_number(12.5, None, Some("{value} px")),
+            "12.5 px"
+        );
+        assert_eq!(format_display_number(75.0, Some(0), Some("%")), "75%");
     }
 
     #[test]
@@ -431,6 +527,18 @@ mod tests {
         assert_eq!(parse_numeric_input("12.5", 0.0, 10.0, false), Some(12.5));
         assert_eq!(parse_numeric_input("abc", 0.0, 10.0, true), None);
         assert_eq!(parse_numeric_input("   ", 0.0, 10.0, true), None);
+        assert_eq!(
+            parse_formatted_numeric_input(" 125% ", 10.0, 200.0, true, Some("{}%")),
+            Some(125.0)
+        );
+        assert_eq!(
+            parse_formatted_numeric_input("125", 10.0, 200.0, true, Some("{}%")),
+            Some(125.0)
+        );
+        assert_eq!(
+            parse_formatted_numeric_input(" $42.5 px ", 0.0, 100.0, true, Some("${value} px")),
+            Some(42.5)
+        );
 
         assert_eq!(
             step_numeric_value(9.5, SpinDirection::Increase, 1.0, 0.0, 10.0, true),

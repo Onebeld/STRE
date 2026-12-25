@@ -47,6 +47,7 @@ pub enum DbTable {
     StringTable = 5,
     ResourceDependencies = 6,
     TranslationDependencies = 7,
+    Addons = 8,
 }
 
 impl DbTable {
@@ -61,6 +62,7 @@ impl DbTable {
             Self::StringTable => "string_table",
             Self::ResourceDependencies => "resource_dependencies",
             Self::TranslationDependencies => "translation_dependencies",
+            Self::Addons => "addons",
         }
     }
 
@@ -74,6 +76,7 @@ impl DbTable {
             "string_table" | "stbl" | "strings" => Ok(Self::StringTable),
             "resource_dependencies" | "resource_deps" => Ok(Self::ResourceDependencies),
             "translation_dependencies" | "translation_deps" => Ok(Self::TranslationDependencies),
+            "addons" => Ok(Self::Addons),
             other => Err(DbError::UnknownTableName(other.to_owned())),
         }
     }
@@ -92,6 +95,7 @@ impl TryFrom<u32> for DbTable {
             5 => Ok(Self::StringTable),
             6 => Ok(Self::ResourceDependencies),
             7 => Ok(Self::TranslationDependencies),
+            8 => Ok(Self::Addons),
             other => Err(DbError::UnknownTableName(format!("table_id={other}"))),
         }
     }
@@ -209,6 +213,31 @@ pub struct XmlNameEntry {
     pub class_name: String,
     pub instance_type: String,
     pub relative_package_path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddonEntry {
+    pub addon_id: u32,
+    pub code: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstanceTypeEntry {
+    pub instance_type_id: u8,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TuningSearchFilter {
+    /// Space-separated search terms; every term must appear in `xml_names.name` (case-insensitive).
+    pub query: String,
+    /// `None` means no filter (all resource groups); `Some(ids)` restricts to `instance_type_id IN ids`.
+    pub instance_type_ids: Option<Vec<u8>>,
+    /// `None` means no filter (all add-ons); `Some(ids)` restricts to `packages.addon_id IN ids`.
+    pub addon_ids: Option<Vec<u32>>,
+    /// Maximum number of hits (`0` means unlimited).
+    pub limit: usize,
 }
 
 /// Directed reference between two tuning/animation resources.
@@ -653,6 +682,96 @@ impl<S: std::hash::BuildHasher> XmlNameLookup for HashMap<u64, (String, String),
 pub const SETTING_BASE_PATH: &str = "base_path";
 pub const SETTING_GAME_VERSION: &str = "game_version";
 
+#[must_use]
+pub fn extract_addon_code(relative_path: &str) -> String {
+    let normalized = relative_path.replace('\\', "/");
+    let mut segments = normalized.split('/').filter(|part| !part.is_empty());
+    let first = segments.next().unwrap_or("Data");
+
+    if first.eq_ignore_ascii_case("Delta") {
+        if let Some(second) = segments.next() {
+            let upper = second.to_ascii_uppercase();
+            if (upper.starts_with("EP")
+                || upper.starts_with("GP")
+                || upper.starts_with("SP")
+                || upper.starts_with("FP"))
+                && !second.ends_with(".package")
+            {
+                return upper;
+            }
+        }
+        return "Data".to_string();
+    }
+
+    if first.eq_ignore_ascii_case("Data")
+        || first.eq_ignore_ascii_case("BaseGame")
+        || first.ends_with(".package")
+    {
+        "Data".to_string()
+    } else {
+        first.to_ascii_uppercase()
+    }
+}
+
+#[must_use]
+pub fn addon_display_name(code: &str) -> String {
+    match code.to_ascii_uppercase().as_str() {
+        "DATA" | "BASEGAME" | "DELTA" => "Base Game".to_string(),
+        "FP01" => "Holiday Celebration Pack".to_string(),
+        "EP01" => "Get to Work".to_string(),
+        "EP02" => "Get Together".to_string(),
+        "EP03" => "City Living".to_string(),
+        "EP04" => "Cats & Dogs".to_string(),
+        "EP05" => "Seasons".to_string(),
+        "EP06" => "Get Famous".to_string(),
+        "EP07" => "Island Living".to_string(),
+        "EP08" => "Discover University".to_string(),
+        "EP09" => "Eco Lifestyle".to_string(),
+        "EP10" => "Snowy Escape".to_string(),
+        "EP11" => "Cottage Living".to_string(),
+        "EP12" => "High School Years".to_string(),
+        "EP13" => "Growing Together".to_string(),
+        "EP14" => "Horse Ranch".to_string(),
+        "EP15" => "For Rent".to_string(),
+        "EP16" => "Lovestruck".to_string(),
+        "EP17" => "Life & Death".to_string(),
+        "EP18" => "Businesses & Hobbies".to_string(),
+        "GP01" => "Outdoor Retreat".to_string(),
+        "GP02" => "Spa Day".to_string(),
+        "GP03" => "Dine Out".to_string(),
+        "GP04" => "Vampires".to_string(),
+        "GP05" => "Parenthood".to_string(),
+        "GP06" => "Jungle Adventure".to_string(),
+        "GP07" => "StrangerVille".to_string(),
+        "GP08" => "Realm of Magic".to_string(),
+        "GP09" => "Star Wars: Journey to Batuu".to_string(),
+        "GP10" => "Dream Home Decorator".to_string(),
+        "GP11" => "My Wedding Stories".to_string(),
+        "GP12" => "Werewolves".to_string(),
+        "SP01" => "Luxury Party Stuff".to_string(),
+        "SP02" => "Perfect Patio Stuff".to_string(),
+        "SP03" => "Cool Kitchen Stuff".to_string(),
+        "SP04" => "Spooky Stuff".to_string(),
+        "SP05" => "Movie Hangout Stuff".to_string(),
+        "SP06" => "Romantic Garden Stuff".to_string(),
+        "SP07" => "Kids Room Stuff".to_string(),
+        "SP08" => "Backyard Stuff".to_string(),
+        "SP09" => "Vintage Glamour Stuff".to_string(),
+        "SP10" => "Bowling Night Stuff".to_string(),
+        "SP11" => "Fitness Stuff".to_string(),
+        "SP12" => "Toddler Stuff".to_string(),
+        "SP13" => "Laundry Day Stuff".to_string(),
+        "SP14" => "My First Pet Stuff".to_string(),
+        "SP15" => "Moschino Stuff".to_string(),
+        "SP16" => "Tiny Living".to_string(),
+        "SP17" => "Nifty Knitting".to_string(),
+        "SP18" => "Paranormal Stuff".to_string(),
+        "SP46" => "Home Chef Hustle Stuff".to_string(),
+        "SP49" => "Crystal Creations Stuff".to_string(),
+        _ => code.to_owned(),
+    }
+}
+
 fn append_arrow_batch(
     tx: &Transaction<'_>,
     table: &str,
@@ -710,6 +829,8 @@ pub struct ResourceDatabase {
     seen_string_keys: FxHashSet<u32>,
     seen_xml_instances: FxHashSet<u64>,
 
+    addon_ids: FxHashMap<String, u32>,
+    next_addon_id: u32,
     package_ids: FxHashMap<String, u32>,
     next_package_id: u32,
     /// Cache of normalized `class_names` IDs.
@@ -724,6 +845,8 @@ impl ResourceDatabase {
             conn,
             seen_string_keys: FxHashSet::default(),
             seen_xml_instances: FxHashSet::default(),
+            addon_ids: FxHashMap::default(),
+            next_addon_id: 1,
             package_ids: FxHashMap::default(),
             next_package_id: 1,
             class_name_ids: FxHashMap::default(),
@@ -797,6 +920,23 @@ impl ResourceDatabase {
                     Ok((row.get::<_, String>(1)?, row.get::<_, u8>(0)?))
                 })?
                 .collect::<std::result::Result<FxHashMap<_, _>, _>>()?;
+        }
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT addon_id, code FROM addons")?;
+            let mut max_id = 0u32;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, u32>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for r in rows {
+                let (id, code) = r?;
+                if id > max_id {
+                    max_id = id;
+                }
+                self.addon_ids.insert(code, id);
+            }
+            self.next_addon_id = max_id + 1;
         }
         {
             let mut stmt = self
@@ -1170,7 +1310,9 @@ impl ResourceDatabase {
             return Ok(());
         }
 
+        let prev_next_addon_id = self.next_addon_id;
         let prev_next_package_id = self.next_package_id;
+        let mut new_addon_codes: Vec<String> = Vec::new();
         let mut new_pkg_names: Vec<String> = Vec::new();
         let mut new_class_names_vec: Vec<String> = Vec::new();
         let mut new_type_names_vec: Vec<String> = Vec::new();
@@ -1179,6 +1321,7 @@ impl ResourceDatabase {
 
         let res = self.flush_batches_inner(
             batches,
+            &mut new_addon_codes,
             &mut new_pkg_names,
             &mut new_class_names_vec,
             &mut new_type_names_vec,
@@ -1187,7 +1330,11 @@ impl ResourceDatabase {
         );
 
         if res.is_err() {
+            self.next_addon_id = prev_next_addon_id;
             self.next_package_id = prev_next_package_id;
+            for code in &new_addon_codes {
+                self.addon_ids.remove(code);
+            }
             for name in &new_pkg_names {
                 self.package_ids.remove(name);
             }
@@ -1215,6 +1362,7 @@ impl ResourceDatabase {
     fn flush_batches_inner(
         &mut self,
         batches: &[ExtractionBatch],
+        new_addon_codes: &mut Vec<String>,
         new_pkg_names: &mut Vec<String>,
         new_class_names_vec: &mut Vec<String>,
         new_type_names_vec: &mut Vec<String>,
@@ -1233,10 +1381,34 @@ impl ResourceDatabase {
             total_trans_deps += b.translation_deps.len();
         }
 
-        let (batch_pkg_maps, new_pkg_ids, mut new_pkg_paths) =
-            self.prepare_package_remaps(batches, new_pkg_names);
+        let (
+            new_addon_ids,
+            mut new_addon_code_builder,
+            mut new_addon_name_builder,
+            batch_pkg_maps,
+            new_pkg_ids,
+            mut new_pkg_paths,
+            new_pkg_addon_ids,
+        ) = self.prepare_package_remaps(batches, new_addon_codes, new_pkg_names);
 
         let tx = self.conn.transaction()?;
+
+        if !new_addon_ids.is_empty() {
+            append_arrow_batch(
+                &tx,
+                "addons",
+                &[
+                    ("addon_id", DataType::UInt32),
+                    ("code", DataType::Utf8),
+                    ("name", DataType::Utf8),
+                ],
+                vec![
+                    Arc::new(UInt32Array::from(new_addon_ids)) as ArrayRef,
+                    Arc::new(new_addon_code_builder.finish()) as ArrayRef,
+                    Arc::new(new_addon_name_builder.finish()) as ArrayRef,
+                ],
+            )?;
+        }
 
         if !new_pkg_ids.is_empty() {
             append_arrow_batch(
@@ -1245,10 +1417,12 @@ impl ResourceDatabase {
                 &[
                     ("package_id", DataType::UInt32),
                     ("relative_path", DataType::Utf8),
+                    ("addon_id", DataType::UInt32),
                 ],
                 vec![
                     Arc::new(UInt32Array::from(new_pkg_ids)) as ArrayRef,
                     Arc::new(new_pkg_paths.finish()) as ArrayRef,
+                    Arc::new(UInt32Array::from(new_pkg_addon_ids)) as ArrayRef,
                 ],
             )?;
         }
@@ -1289,13 +1463,28 @@ impl ResourceDatabase {
         Ok(())
     }
 
+    #[allow(clippy::type_complexity)]
     fn prepare_package_remaps(
         &mut self,
         batches: &[ExtractionBatch],
+        new_addon_codes: &mut Vec<String>,
         new_pkg_names: &mut Vec<String>,
-    ) -> (Vec<Vec<u32>>, Vec<u32>, StringBuilder) {
+    ) -> (
+        Vec<u32>,
+        StringBuilder,
+        StringBuilder,
+        Vec<Vec<u32>>,
+        Vec<u32>,
+        StringBuilder,
+        Vec<u32>,
+    ) {
+        let mut new_addon_ids: Vec<u32> = Vec::new();
+        let mut new_addon_code_builder = StringBuilder::with_capacity(16, 128);
+        let mut new_addon_name_builder = StringBuilder::with_capacity(16, 384);
+
         let mut new_pkg_ids: Vec<u32> = Vec::new();
         let mut new_pkg_paths = StringBuilder::with_capacity(batches.len(), batches.len() * 48);
+        let mut new_pkg_addon_ids: Vec<u32> = Vec::new();
         let mut batch_pkg_maps: Vec<Vec<u32>> = Vec::with_capacity(batches.len());
 
         for b in batches {
@@ -1308,11 +1497,27 @@ impl ResourceDatabase {
                 let id = if let Some(&existing) = self.package_ids.get(rel_path.as_str()) {
                     existing
                 } else {
+                    let addon_code = extract_addon_code(rel_path);
+                    let addon_id = if let Some(&existing_addon) = self.addon_ids.get(&addon_code) {
+                        existing_addon
+                    } else {
+                        let new_addon_id = self.next_addon_id;
+                        self.next_addon_id += 1;
+                        let addon_name = addon_display_name(&addon_code);
+                        self.addon_ids.insert(addon_code.clone(), new_addon_id);
+                        new_addon_ids.push(new_addon_id);
+                        new_addon_code_builder.append_value(&addon_code);
+                        new_addon_name_builder.append_value(&addon_name);
+                        new_addon_codes.push(addon_code);
+                        new_addon_id
+                    };
+
                     let new_id = self.next_package_id;
                     self.next_package_id += 1;
                     self.package_ids.insert(rel_path.clone(), new_id);
                     new_pkg_ids.push(new_id);
                     new_pkg_paths.append_value(rel_path.as_str());
+                    new_pkg_addon_ids.push(addon_id);
                     new_pkg_names.push(rel_path.clone());
                     new_id
                 };
@@ -1321,7 +1526,15 @@ impl ResourceDatabase {
             batch_pkg_maps.push(local_map);
         }
 
-        (batch_pkg_maps, new_pkg_ids, new_pkg_paths)
+        (
+            new_addon_ids,
+            new_addon_code_builder,
+            new_addon_name_builder,
+            batch_pkg_maps,
+            new_pkg_ids,
+            new_pkg_paths,
+            new_pkg_addon_ids,
+        )
     }
 
     fn flush_strings_table(
@@ -1679,6 +1892,147 @@ impl ResourceDatabase {
             .map_err(DbError::from)
     }
 
+    pub fn get_instance_types(&self) -> Result<Vec<InstanceTypeEntry>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT instance_type_id, name FROM instance_types WHERE name <> '' ORDER BY LOWER(name) ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(InstanceTypeEntry {
+                instance_type_id: row.get(0)?,
+                name: row.get(1)?,
+            })
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(DbError::from)
+    }
+
+    pub fn get_addons(&self) -> Result<Vec<AddonEntry>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT addon_id, code, name FROM addons WHERE UPPER(code) <> 'DELTA' ORDER BY CASE WHEN UPPER(code) = 'DATA' THEN 0 ELSE 1 END ASC, code ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let addon_id: u32 = row.get(0)?;
+            let code: String = row.get(1)?;
+            let stored_name: String = row.get(2)?;
+            let mapped = addon_display_name(&code);
+            let name = if mapped == code { stored_name } else { mapped };
+            Ok(AddonEntry {
+                addon_id,
+                code,
+                name,
+            })
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(DbError::from)
+    }
+
+    pub fn search_tuning_resources(&self, filter: &TuningSearchFilter) -> Result<Vec<XmlNameEntry>> {
+        if let Some(ref ids) = filter.instance_type_ids
+            && ids.is_empty()
+        {
+            return Ok(Vec::new());
+        }
+        if let Some(ref ids) = filter.addon_ids
+            && ids.is_empty()
+        {
+            return Ok(Vec::new());
+        }
+
+        let terms: Vec<String> = filter
+            .query
+            .split_whitespace()
+            .map(|t| t.to_lowercase())
+            .filter(|t| !t.is_empty())
+            .collect();
+
+        let mut conditions = Vec::new();
+        let mut sql_params: Vec<String> = Vec::with_capacity(terms.len());
+
+        for term in &terms {
+            let idx = sql_params.len() + 1;
+            conditions.push(format!("contains(LOWER(x.name), ?{idx})"));
+            sql_params.push(term.clone());
+        }
+
+        if let Some(ref type_ids) = filter.instance_type_ids {
+            let list = type_ids
+                .iter()
+                .map(u8::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            conditions.push(format!("x.instance_type_id IN ({list})"));
+        }
+
+        if let Some(ref addon_ids) = filter.addon_ids {
+            let mut expanded_ids = addon_ids.clone();
+            // Include legacy `DELTA` addon rows whenever `Data` (Base Game) is selected.
+            if let Ok(Some((Some(data_id), Some(delta_id)))) = self
+                .conn
+                .query_row(
+                    "SELECT
+                        (SELECT addon_id FROM addons WHERE UPPER(code) = 'DATA' LIMIT 1),
+                        (SELECT addon_id FROM addons WHERE UPPER(code) = 'DELTA' LIMIT 1)",
+                    [],
+                    |row| Ok((row.get::<_, Option<u32>>(0)?, row.get::<_, Option<u32>>(1)?)),
+                )
+                .optional()
+                && expanded_ids.contains(&data_id)
+                && !expanded_ids.contains(&delta_id)
+            {
+                expanded_ids.push(delta_id);
+            }
+
+            let list = expanded_ids
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            conditions.push(format!("p.addon_id IN ({list})"));
+        }
+
+        let where_clause = if conditions.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", conditions.join(" AND "))
+        };
+
+        let limit_clause = if filter.limit > 0 {
+            format!("LIMIT {}", filter.limit)
+        } else {
+            String::new()
+        };
+
+        let sql = format!(
+            "SELECT
+                x.instance,
+                x.name,
+                COALESCE(c.name, ''),
+                COALESCE(it.name, ''),
+                COALESCE(p.relative_path, '')
+            FROM xml_names x
+            LEFT JOIN class_names c ON x.class_name_id = c.class_name_id
+            LEFT JOIN instance_types it ON x.instance_type_id = it.instance_type_id
+            LEFT JOIN packages p ON x.package_id = p.package_id
+            {where_clause}
+            ORDER BY LOWER(x.name) ASC, x.instance ASC
+            {limit_clause}"
+        );
+
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(duckdb::params_from_iter(sql_params.iter()), |row| {
+            Ok(XmlNameEntry {
+                instance: row.get(0)?,
+                name: row.get(1)?,
+                class_name: row.get(2)?,
+                instance_type: row.get(3)?,
+                relative_package_path: row.get(4)?,
+            })
+        })?;
+
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(DbError::from)
+    }
+
     fn get_count(&self, query: &str) -> Result<usize> {
         let count = self.conn.query_row(query, [], |row| row.get(0))?;
         Ok(count)
@@ -1766,5 +2120,75 @@ mod tests {
             db.get_game_version().unwrap().as_deref(),
             Some("1.113.277.1030")
         );
+    }
+
+    #[test]
+    fn test_addons_instance_types_and_multi_word_search() {
+        let mut db = ResourceDatabase::open_in_memory().unwrap();
+        let mut batch1 = ExtractionBatch::for_package("Data/Simulation/SimulationFullBuild0.package");
+        batch1
+            .add_xml_name_bytes(b"loot_Buff_IceCream_Sweet", b"101", Some(b"LootActions"), Some(b"action"))
+            .unwrap();
+        batch1
+            .add_xml_name_bytes(b"buff_Happy_Base", b"102", Some(b"Buff"), Some(b"buff"))
+            .unwrap();
+
+        let mut batch2 = ExtractionBatch::for_package("EP01/SimulationFullBuild0.package");
+        batch2
+            .add_xml_name_bytes(b"trait_Alien_IceCream_Fan", b"201", Some(b"Trait"), Some(b"trait"))
+            .unwrap();
+
+        let mut batch3 = ExtractionBatch::for_package("Delta/SimulationDeltaBuild0.package");
+        batch3
+            .add_xml_name_bytes(b"buff_Delta_Base", b"301", Some(b"Buff"), Some(b"buff"))
+            .unwrap();
+
+        db.flush_batches(&[batch1, batch2, batch3]).unwrap();
+
+        let addons = db.get_addons().unwrap();
+        assert_eq!(addons.len(), 2);
+        assert_eq!(addons[0].code, "Data");
+        assert_eq!(addons[0].name, "Base Game");
+        assert_eq!(addons[1].code, "EP01");
+        assert_eq!(addons[1].name, "Get to Work");
+
+        let types = db.get_instance_types().unwrap();
+        let type_names: Vec<&str> = types.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(type_names, vec!["action", "buff", "trait"]);
+
+        // Multi-word AND search across name
+        let hits = db
+            .search_tuning_resources(&TuningSearchFilter {
+                query: "icecream fan".to_string(),
+                instance_type_ids: None,
+                addon_ids: None,
+                limit: 100,
+            })
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].instance, 201);
+
+        // Filter by Data addon only
+        let data_only = db
+            .search_tuning_resources(&TuningSearchFilter {
+                query: "icecream".to_string(),
+                instance_type_ids: None,
+                addon_ids: Some(vec![addons[0].addon_id]),
+                limit: 100,
+            })
+            .unwrap();
+        assert_eq!(data_only.len(), 1);
+        assert_eq!(data_only[0].instance, 101);
+
+        // Empty filter selection returns empty results
+        let empty = db
+            .search_tuning_resources(&TuningSearchFilter {
+                query: "".to_string(),
+                instance_type_ids: Some(Vec::new()),
+                addon_ids: None,
+                limit: 100,
+            })
+            .unwrap();
+        assert!(empty.is_empty());
     }
 }

@@ -19,6 +19,7 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::input::TextareaState;
+use crate::constants::CONTROL_CORNER_RADIUS;
 use crate::controls::button::{PleasantButton, PleasantButtonKind};
 use crate::controls::overlay::content_dialog::{ContentDialog, DialogResultFuture};
 use crate::controls::overlay::OverlayId;
@@ -28,6 +29,7 @@ use crate::icons::PleasantIcon;
 use crate::theme::AppTheme;
 use crate::utils::callbacks::ElementRenderer;
 use crate::utils::rem_scale::spx;
+use crate::utils::style::{CornerRadiusExt, ResolvedCorners};
 
 const MESSAGE_BOX_MARGIN: Rems = spx(50.0);
 const MESSAGE_BOX_MIN_WIDTH: Rems = spx(300.0);
@@ -516,6 +518,10 @@ impl Render for MessageBoxBodyView {
             })
         };
 
+        let danger_header_corners = ResolvedCorners::uniform(CONTROL_CORNER_RADIUS)
+            .inset(px(1.0), window.rem_size())
+            .top_only();
+
         div()
             .size_full()
             .flex()
@@ -526,6 +532,7 @@ impl Render for MessageBoxBodyView {
                         .w_full()
                         .flex_shrink_0()
                         .bg(theme.colors.danger_color())
+                        .adapt_corners(danger_header_corners)
                         .px(spx(20.0))
                         .py(spx(14.0))
                         .flex()

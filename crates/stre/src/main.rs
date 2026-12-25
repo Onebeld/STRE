@@ -2,6 +2,7 @@
 extern crate core;
 
 mod pages;
+mod components;
 mod routing;
 mod settings;
 mod localization;

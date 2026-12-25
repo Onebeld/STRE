@@ -19,6 +19,7 @@ pleasant_icons! {
         APPS_BOX => "apps-box.svg",
         TYPE => "type.svg",
         GRAPH_HUB => "graph-hub.svg",
+        MENU => "menu.svg",
     }
 
     monochrome "assets/vectors" {

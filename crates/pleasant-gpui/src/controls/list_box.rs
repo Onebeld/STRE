@@ -35,6 +35,7 @@ use crate::utils::callbacks::ElementRenderer;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::layout::center;
 use crate::utils::rem_scale::{spx, RemScale};
+use crate::utils::style::{CornerRadiusExt, ResolvedCorners};
 use crate::utils::transition::PleasantEasing;
 use crate::{impl_disableable, impl_styled};
 use gpui_base::{Disableable, StyledExt};
@@ -927,6 +928,7 @@ impl RenderOnce for PleasantListBox {
             window.request_animation_frame();
         }
 
+        let parent_corners = ResolvedCorners::from_style(&self.style, spx(0.0));
         let sticky_overlay = sticky_info.map(|(header_row, sticky_top)| {
             let header_content = self.items.render_row(header_row, window, cx);
             let bg = self.sticky_header_bg.unwrap_or(default_sticky_bg);
@@ -936,6 +938,7 @@ impl RenderOnce for PleasantListBox {
                 .left_0()
                 .right_0()
                 .bg(bg)
+                .adapt_corners(parent_corners.top_only())
         });
 
         let prepaint_state = state.clone();

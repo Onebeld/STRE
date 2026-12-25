@@ -5,6 +5,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::input::InputState;
 use gpui_base::{h_flex, v_flex, Disableable};
+use pleasant_gpui::constants::CONTROL_CORNER_RADIUS;
 use pleasant_gpui::controls::button::PleasantButton;
 use pleasant_gpui::controls::check_box::PleasantCheckBox;
 use pleasant_gpui::controls::combo_box::PleasantComboBox;
@@ -14,6 +15,7 @@ use pleasant_gpui::controls::overlay::content_dialog::{
 use pleasant_gpui::controls::text_box::PleasantTextBox;
 use pleasant_gpui::theme::AppTheme;
 use pleasant_gpui::utils::rem_scale::spx;
+use pleasant_gpui::utils::style::{CornerRadiusExt, ResolvedCorners};
 use rust_i18n::t;
 use crate::common::define_path::locate_sims4;
 use crate::settings::AppSettings;
@@ -247,9 +249,12 @@ fn pick_default_language_index(
 }
 
 impl Render for ExportView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<AppTheme>().clone();
         let text_secondary = theme.colors.text_color_2();
+        let footer_corners = ResolvedCorners::uniform(CONTROL_CORNER_RADIUS)
+            .inset(px(1.0), window.rem_size())
+            .bottom_only();
 
         let lang_placeholder = if self.scanning_languages {
             SharedString::from(t!("home.export-dialog.scanning-languages"))
@@ -344,6 +349,7 @@ impl Render for ExportView {
                     .h(spx(72.0))
                     .px(spx(20.0))
                     .bg(theme.colors.background_color_2())
+                    .adapt_corners(footer_corners)
                     .flex_shrink_0()
                     .items_center()
                     .gap(spx(10.0))

@@ -38,6 +38,7 @@ use crate::theme::AppTheme;
 use crate::utils::interactive::InteractiveExt;
 use crate::utils::layout::center;
 use crate::utils::rem_scale::{spx, window_rem_scale, RemScale};
+use crate::utils::style::{CornerRadiusExt, ResolvedCorners};
 use crate::utils::transition::{DirectionalSpec, PleasantEasing, PleasantTransition, TransitionSpec};
 
 const DEFAULT_OPEN_DURATION: Duration = Duration::from_millis(200);
@@ -572,11 +573,15 @@ impl<T: 'static> Render for ContentDialogView<T> {
                     .children(body_element),
             )
             .when_some(bottom_element, |this, bottom| {
+                let bottom_corners = ResolvedCorners::uniform(self.corner_radius)
+                    .inset(px(1.0), window.rem_size())
+                    .bottom_only();
                 this.child(
                     div()
                         .w_full()
                         .flex_shrink_0()
                         .bg(theme.colors.background_color_2())
+                        .adapt_corners(bottom_corners)
                         .when_some(self.bottom_panel_height, |panel, h| panel.h(h))
                         .flex()
                         .items_center()

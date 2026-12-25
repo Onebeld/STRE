@@ -6,9 +6,16 @@ CREATE TABLE settings (
     value VARCHAR NOT NULL
 );
 
+CREATE TABLE addons (
+    addon_id UINTEGER PRIMARY KEY,
+    code VARCHAR NOT NULL UNIQUE,
+    name VARCHAR NOT NULL
+);
+
 CREATE TABLE packages (
     package_id UINTEGER PRIMARY KEY,
-    relative_path VARCHAR NOT NULL UNIQUE
+    relative_path VARCHAR NOT NULL UNIQUE,
+    addon_id UINTEGER NOT NULL
 );
 
 CREATE TABLE string_table (

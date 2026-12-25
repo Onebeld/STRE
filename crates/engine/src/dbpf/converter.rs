@@ -2,14 +2,15 @@ use crate::database::{ExtractionBatch, StringLookup, XmlNameLookup, parse_u64_as
 use crate::dbpf::data::sim_data::SimDataFile;
 use crate::dbpf::data::utils::RELOFFSET_NULL;
 use crate::dbpf::xml_writer::{
-    AttributeNormalization, N_FLAG_GROUP_NO_XREF, N_FLAG_LEAF_NO_XREF, N_FLAG_NONE,
-    SharedNodeSummary, classify_n_bytes, is_group_no_xref_bytes, is_no_xref_bytes,
-    parse_leaf_dep_bytes, resolve_leaf_dep_comment,
+    AttributeNormalization, MODULE_TUNING_TYPE, N_FLAG_GROUP_NO_XREF, N_FLAG_LEAF_NO_XREF,
+    N_FLAG_NONE, SharedNodeSummary, classify_n_bytes, get_tuning_type_id,
+    is_group_no_xref_bytes, is_no_xref_bytes, parse_leaf_dep_bytes, resolve_leaf_dep_comment,
 };
 use crate::errors::tuning::{Result, TuningError};
 use crate::utils::FxHashMap;
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
+use serde::{Deserialize, Serialize};
 use std::ffi::CStr;
 use std::io::{Cursor, Read, Seek, Write};
 use std::str::FromStr;
@@ -160,6 +161,31 @@ where
         return Ok(None);
     };
     indexer.extract_single_tuning_xml(
+        root_offset,
+        target_instance,
+        attr_norm,
+        xml_lookup,
+        string_lookup,
+    )
+}
+
+/// Extracts a single tuning resource and its resolved `resource_type` from a binary `CombinedTuning` byte slice.
+pub fn extract_single_tuning_xml_with_type_bytes<X, S>(
+    raw_bytes: &[u8],
+    target_instance: u64,
+    attr_norm: AttributeNormalization,
+    xml_lookup: Option<&X>,
+    string_lookup: Option<&S>,
+) -> Result<Option<(u32, Vec<u8>)>>
+where
+    X: XmlNameLookup + ?Sized,
+    S: StringLookup + ?Sized,
+{
+    let (mut indexer, root_offset_opt) = FastBinaryCombinedIndexer::from_bytes(raw_bytes)?;
+    let Some(root_offset) = root_offset_opt else {
+        return Ok(None);
+    };
+    indexer.extract_single_tuning_xml_with_type(
         root_offset,
         target_instance,
         attr_norm,
@@ -690,7 +716,7 @@ impl<'a> FastBinaryCombinedIndexer<'a> {
         false
     }
 
-    fn find_target_item_in_r(&self, r_children_opt: Option<usize>, target_instance: u64) -> Result<Option<usize>> {
+    fn find_target_item_in_r(&self, r_children_opt: Option<usize>, target_instance: u64) -> Result<Option<(usize, u8)>> {
         for item_offset in self.children(r_children_opt) {
             let (item_children_opt, item_text_row, item_attrs_opt) =
                 self.read_t1_node(item_offset)?;
@@ -702,10 +728,19 @@ impl<'a> FastBinaryCombinedIndexer<'a> {
             if (item_tag == b'I' || item_tag == b'M')
                 && self.matches_instance_s(item_attrs_opt, target_instance)
             {
-                return Ok(Some(item_offset));
+                return Ok(Some((item_offset, item_tag)));
             }
         }
         Ok(None)
+    }
+
+    fn extract_r_folder_name(&self, attrs_pos: Option<usize>) -> String {
+        for (val_row, name_row) in self.attrs(attrs_pos) {
+            if self.get_t5_single_char(name_row) == b'n' {
+                return String::from_utf8_lossy(self.get_t5_bytes(val_row)).into_owned();
+            }
+        }
+        String::new()
     }
 
     fn extract_single_tuning_xml<X, S>(
@@ -716,6 +751,29 @@ impl<'a> FastBinaryCombinedIndexer<'a> {
         xml_lookup: Option<&X>,
         string_lookup: Option<&S>,
     ) -> Result<Option<Vec<u8>>>
+    where
+        X: XmlNameLookup + ?Sized,
+        S: StringLookup + ?Sized,
+    {
+        Ok(self
+            .extract_single_tuning_xml_with_type(
+                root_offset,
+                target_instance,
+                attr_norm,
+                xml_lookup,
+                string_lookup,
+            )?
+            .map(|(_, bytes)| bytes))
+    }
+
+    fn extract_single_tuning_xml_with_type<X, S>(
+        &mut self,
+        root_offset: usize,
+        target_instance: u64,
+        attr_norm: AttributeNormalization,
+        xml_lookup: Option<&X>,
+        string_lookup: Option<&S>,
+    ) -> Result<Option<(u32, Vec<u8>)>>
     where
         X: XmlNameLookup + ?Sized,
         S: StringLookup + ?Sized,
@@ -735,9 +793,16 @@ impl<'a> FastBinaryCombinedIndexer<'a> {
                     g_section_children_pos = sec_children_opt;
                 }
                 b'R' => {
-                    if let Some(item_offset) =
+                    if let Some((item_offset, item_tag)) =
                         self.find_target_item_in_r(sec_children_opt, target_instance)?
                     {
+                        let resource_type = if item_tag == b'M' {
+                            MODULE_TUNING_TYPE
+                        } else {
+                            let folder = self.extract_r_folder_name(sec_attrs_opt);
+                            get_tuning_type_id(&folder)
+                        };
+
                         // Target found: index <g> offsets, then render XML.
                         self.index_g_section(g_section_children_pos)?;
 
@@ -753,7 +818,7 @@ impl<'a> FastBinaryCombinedIndexer<'a> {
                             &mut xml_writer,
                             0,
                         )?;
-                        return Ok(Some(out));
+                        return Ok(Some((resource_type, out)));
                     }
                 }
                 _ => {}
@@ -941,7 +1006,7 @@ impl<'a> FastBinaryCombinedIndexer<'a> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum NamingConvention {
     /// `S4_<Type>_00000000_<Instance>.xml`
     TgiOnly,
@@ -1111,5 +1176,29 @@ mod tests {
         neg_buf[0..4].copy_from_slice(&(-4i32).to_le_bytes());
         assert_eq!(resolve_rel_slice(&neg_buf, 0), None);
         assert_eq!(resolve_rel_slice(&data, 0), Some(0));
+    }
+
+    #[test]
+    fn test_naming_convention_format_filename() {
+        assert_eq!(
+            NamingConvention::TgiOnly.format_filename(0x0C77_2E27, 0x1234, "loot_Test"),
+            "S4_0C772E27_00000000_0000000000001234.xml"
+        );
+        assert_eq!(
+            NamingConvention::TgiName.format_filename(0x0C77_2E27, 0x1234, "loot_Test"),
+            "S4_0C772E27_00000000_0000000000001234_loot_Test.xml"
+        );
+        assert_eq!(
+            NamingConvention::NameOnly.format_filename(0x0C77_2E27, 0x1234, "loot_Test"),
+            "loot_Test.xml"
+        );
+        assert_eq!(
+            NamingConvention::Native.format_filename(0x0C77_2E27, 0x1234, "loot_Test"),
+            "0x00000000!0x0000000000001234.0x0c772e27"
+        );
+        assert_eq!(
+            NamingConvention::S4PeAsmJazz.format_filename(0x02D5_DF13, 0x1234, "jazz_Test"),
+            "02d5df13!00000000!0000000000001234.jazz_Test.AsmJazz.xml"
+        );
     }
 }

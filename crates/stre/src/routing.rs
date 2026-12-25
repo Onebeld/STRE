@@ -1,6 +1,7 @@
 use gpui::*;
 use pleasant_gpui::controls::navigation::router::{BuiltRoute, PageTransition, PleasantRouter};
 use crate::pages::about::{AboutEvent, AboutPage};
+use crate::pages::graph::{GraphEvent, GraphPage};
 use crate::pages::home::{HomeEvent, HomePage};
 use crate::pages::search::{SearchEvent, SearchPage};
 use crate::pages::settings::{SettingsEvent, SettingsPage};
@@ -10,7 +11,8 @@ pub enum Route {
     Home,
     Settings,
     About,
-    Search
+    Search,
+    Graph(u64),
 }
 
 pub fn create_app_router(
@@ -65,6 +67,20 @@ pub fn create_app_router(
                     let sub = cx.subscribe_in(&page, window, |router, _, event: &SearchEvent, window, cx| {
                         match event {
                             SearchEvent::GoBack => {
+                                router.pop(window, cx);
+                            }
+                            SearchEvent::OpenGraph(instance) => {
+                                router.push(Route::Graph(*instance), window, cx);
+                            }
+                        }
+                    });
+                    BuiltRoute::new(page).with_subscription(sub)
+                }
+                Route::Graph(instance) => {
+                    let page = cx.new(|cx| GraphPage::new(*instance, window, cx));
+                    let sub = cx.subscribe_in(&page, window, |router, _, event: &GraphEvent, window, cx| {
+                        match event {
+                            GraphEvent::GoBack => {
                                 router.pop(window, cx);
                             }
                         }

@@ -61,6 +61,15 @@ pub fn check_database_status() -> DatabaseStatus {
                 return DatabaseStatus::NotFound;
             }
 
+            // Ensure newer schema tables (e.g. `addons`) exist on pre-existing databases.
+            if let Err(err) = db.get_addons() {
+                log::warn!("Database '{}' is missing expected tables: {}", db_path.display(), err);
+                return DatabaseStatus::OpenError {
+                    path: db_path,
+                    error: err.to_string(),
+                };
+            }
+
             let base_path = db.get_base_path().ok().flatten();
             let db_game_version = db.get_game_version().ok().flatten();
 

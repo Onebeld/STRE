@@ -386,7 +386,7 @@ impl RenderOnce for PleasantPopup {
             .child(bounds_tracker)
             .when(self.interactive, |this| {
                 this.stop_click_propagation().when(self.open, |this| {
-                    this.on_mouse_down_out(move |event, window, cx| {
+                    this.occlude().on_mouse_down_out(move |event, window, cx| {
                         let inside_anchor = anchor.contains(&event.position);
                         let inside_popup = bounds_state
                             .read(cx)
