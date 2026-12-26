@@ -4,6 +4,8 @@ use std::time::{Duration, SystemTime};
 use fern::colors::{Color, ColoredLevelConfig};
 use pleasant_gpui::helpers::string::StrOrEmpty;
 
+const LOG_FILE_PREFIX: &str = concat!(env!("CARGO_PKG_NAME"), "_");
+
 pub fn get_log_folder() -> PathBuf {
     let exe_dir = std::env::current_exe()
         .ok()
@@ -16,8 +18,7 @@ pub fn get_log_folder() -> PathBuf {
 pub fn init_logging(log_dir: &Path) -> gpui::Result<(), fern::InitError> {
     fs::create_dir_all(&log_dir)?;
 
-    let app_name = env!("CARGO_PKG_NAME");
-    let file_prefix = log_dir.join(format!("{}_", app_name));
+    let file_prefix = log_dir.join(LOG_FILE_PREFIX);
 
     let file_config = fern::Dispatch::new()
         .format(|out, message, record| {
@@ -66,7 +67,6 @@ pub fn init_logging(log_dir: &Path) -> gpui::Result<(), fern::InitError> {
 pub fn cleanup_old_logs(log_dir: &Path, max_age_days: u64) {
     let max_age = Duration::from_secs(max_age_days * 24 * 60 * 60);
     let now = SystemTime::now();
-    let app_prefix = format!("{}_", env!("CARGO_BIN_NAME"));
 
     let Ok(entries) = fs::read_dir(log_dir) else {
         return;
@@ -83,7 +83,7 @@ pub fn cleanup_old_logs(log_dir: &Path, max_age_days: u64) {
             && path
             .file_name()
             .and_then(|name| name.to_str())
-            .map(|name| name.starts_with(&app_prefix))
+            .map(|name| name.starts_with(LOG_FILE_PREFIX))
             .unwrap_or(false);
 
         if !is_our_log {

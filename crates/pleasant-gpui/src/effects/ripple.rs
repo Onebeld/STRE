@@ -86,10 +86,15 @@ struct RippleRadii {
 }
 
 impl RippleRadii {
-    fn from_style(style: &StyleRefinement, rem_size: Pixels) -> Self {
+    fn from_style(
+        style: &StyleRefinement,
+        fallback_corner_radius: AbsoluteLength,
+        rem_size: Pixels,
+    ) -> Self {
+        let fallback_px = f32::from(fallback_corner_radius.to_pixels(rem_size));
         let to_f32 = |opt: Option<AbsoluteLength>| {
             opt.map(|len| f32::from(len.to_pixels(rem_size)))
-                .unwrap_or(0.0)
+                .unwrap_or(fallback_px)
         };
         let cr = &style.corner_radii;
         Self {
@@ -195,7 +200,8 @@ where
         window: &mut Window,
         cx: &mut App,
     ) -> Self {
-        let raw_radii = RippleRadii::from_style(self.style(), window.rem_size());
+        let raw_radii =
+            RippleRadii::from_style(self.style(), config.corner_radius, window.rem_size());
 
         let id = id.into();
         let state = window.use_keyed_state((id, "ripple-state"), cx, |_, _| {
@@ -261,7 +267,8 @@ where
                         }
 
                         let mut animating = false;
-                        let feather_scale = 1.0 / (1.0 - config.feather_ratio).max(0.1);
+                        let feather_ratio = config.feather_ratio.clamp(0.0, 0.95);
+                        let feather_scale = 1.0 / (1.0 - feather_ratio).max(0.1);
                         let expand_secs = config.expand_duration.as_secs_f32().max(1e-4);
                         let fade_secs = config.fade_duration.as_secs_f32().max(1e-4);
 
@@ -477,13 +484,14 @@ fn paint_cached_ripple(
         ..config.color
     };
 
+    let feather_ratio = config.feather_ratio.clamp(0.0, 0.95);
     for layer in 0..layers {
         let frac = if layers > 1 {
             layer as f32 / (layers - 1) as f32
         } else {
             0.0
         };
-        let ring_r = radius * (1.0 - config.feather_ratio * frac);
+        let ring_r = (radius * (1.0 - feather_ratio * frac)).max(0.0);
 
         let mut builder = PathBuilder::fill();
         for (i, &(dx, dy, max_d)) in cached.rays.iter().enumerate() {

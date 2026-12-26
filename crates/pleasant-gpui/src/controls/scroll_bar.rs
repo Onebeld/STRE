@@ -28,7 +28,7 @@ use crate::{impl_disableable, impl_styled};
 use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::layout::{center, overlay_fill};
-use crate::utils::rem_scale::spx;
+use crate::utils::rem_scale::{spx, window_rem_scale};
 use crate::utils::transition::{use_bool_transition, PleasantEasing};
 
 pub(crate) const BAR_THICKNESS: f32 = 12.0;
@@ -438,7 +438,8 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
             thumb_normal
         };
 
-        let min_thumb = MIN_THUMB_LENGTH as f64;
+        let rem_scale = window_rem_scale(window) as f64;
+        let min_thumb = (MIN_THUMB_LENGTH as f64) * rem_scale;
         let track_len = track_bounds
             .map(|b| {
                 if is_vertical {
@@ -447,7 +448,7 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
                     f32::from(b.size.width) as f64
                 }
             })
-            .unwrap_or((viewport_len - (LINE_BUTTON_SIZE as f64) * 2.0).max(min_thumb));
+            .unwrap_or((viewport_len - (LINE_BUTTON_SIZE as f64) * rem_scale * 2.0).max(min_thumb));
 
         let content_len = viewport_len + max_scroll;
         let thumb_len = ((viewport_len / content_len) * track_len)
@@ -679,17 +680,17 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
         if is_vertical {
             let right_inset = (BAR_THICKNESS - THUMB_MAX_THICKNESS) * 0.5;
             thumb = thumb
-                .top(spx(thumb_pos as f32))
+                .top(px(thumb_pos as f32))
                 .right(spx(right_inset))
                 .w(spx(thumb_thickness))
-                .h(spx(thumb_len as f32));
+                .h(px(thumb_len as f32));
         } else {
             let bottom_inset = (BAR_THICKNESS - THUMB_MAX_THICKNESS) * 0.5;
             thumb = thumb
-                .left(spx(thumb_pos as f32))
+                .left(px(thumb_pos as f32))
                 .bottom(spx(bottom_inset))
                 .h(spx(thumb_thickness))
-                .w(spx(thumb_len as f32));
+                .w(px(thumb_len as f32));
         }
 
         let page_scroll = scroll_by;

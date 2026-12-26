@@ -56,11 +56,22 @@ impl PleasantEasing {
 
 /// Trait for visual values that interpolate smoothly between animation frames.
 pub trait Lerp: Copy + PartialEq {
+    /// Returns `true` when this value is valid for interpolation (e.g. finite floats).
+    #[inline]
+    fn is_valid(self) -> bool {
+        true
+    }
+
     /// Interpolates linearly from `self` toward `target` at normalized fraction `t` (`0.0..=1.0`).
     fn lerp(self, target: Self, t: f32) -> Self;
 }
 
 impl Lerp for f32 {
+    #[inline]
+    fn is_valid(self) -> bool {
+        self.is_finite()
+    }
+
     #[inline]
     fn lerp(self, target: Self, t: f32) -> Self {
         self + (target - self) * t
@@ -68,6 +79,11 @@ impl Lerp for f32 {
 }
 
 impl Lerp for Rgba {
+    #[inline]
+    fn is_valid(self) -> bool {
+        self.r.is_finite() && self.g.is_finite() && self.b.is_finite() && self.a.is_finite()
+    }
+
     #[inline]
     fn lerp(self, target: Self, t: f32) -> Self {
         Self {
@@ -81,13 +97,13 @@ impl Lerp for Rgba {
 
 impl Lerp for Hsla {
     #[inline]
+    fn is_valid(self) -> bool {
+        self.h.is_finite() && self.s.is_finite() && self.l.is_finite() && self.a.is_finite()
+    }
+
+    #[inline]
     fn lerp(self, target: Self, t: f32) -> Self {
-        Self {
-            h: self.h.lerp(target.h, t),
-            s: self.s.lerp(target.s, t),
-            l: self.l.lerp(target.l, t),
-            a: self.a.lerp(target.a, t),
-        }
+        crate::utils::color::lerp_color(self, target, t)
     }
 }
 
@@ -141,6 +157,10 @@ impl<T: Lerp> PleasantTransition<T> {
         easing: PleasantEasing,
         window: &mut Window,
     ) -> T {
+        if !target.is_valid() {
+            return self.to;
+        }
+
         let now = Instant::now();
 
         if target != self.to {

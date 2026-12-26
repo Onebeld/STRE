@@ -16,7 +16,7 @@ use std::time::Duration;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::{impl_parent_element, impl_styled};
-use crate::utils::rem_scale::spx;
+use crate::utils::rem_scale::window_rem_scale;
 use crate::utils::transition::{use_bool_transition, DirectionalSpec, PleasantEasing};
 
 const DEFAULT_DURATION: Duration = Duration::from_millis(200);
@@ -130,8 +130,9 @@ impl RenderOnce for SmoothCollapse {
             .flex_shrink_0()
             .when(self.fade && !is_fully_open, |this| this.opacity(progress))
             .when(self.slide && !is_fully_open, |this| {
-                let offset_y = -(measured_height * 0.25).min(24.0) * (1.0 - progress);
-                this.top(spx(offset_y))
+                let offset_y = -(measured_height * 0.25).min(24.0 * window_rem_scale(window))
+                    * (1.0 - progress);
+                this.top(px(offset_y))
             })
             .child(height_probe)
             .children(self.children);

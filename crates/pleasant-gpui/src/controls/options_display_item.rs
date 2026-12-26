@@ -140,8 +140,10 @@ impl RenderOnce for OptionsDisplayItem {
         let surface_style = SurfaceStyle::take_keeping_root_corners(&mut root_style, self.corner_radius);
         let header_min_h = root_style.min_size.height.take();
 
+        let is_interactive = self.navigates || self.expands || self.on_click.is_some();
+
         let (pointer_state, pointer) =
-            use_pointer_state(self.id.with_suffix("ptr"), false, window, cx);
+            use_pointer_state(self.id.with_suffix("ptr"), !is_interactive, window, cx);
 
         let default_expanded = self.default_expanded;
         let expanded_state =
@@ -150,7 +152,11 @@ impl RenderOnce for OptionsDisplayItem {
 
         let header_bg = use_transition(
             self.id.with_suffix("hover"),
-            if pointer.is_hot() { bg_hover } else { bg_normal },
+            if is_interactive && pointer.is_hot() {
+                bg_hover
+            } else {
+                bg_normal
+            },
             (NORMAL_TRANSITION, PleasantEasing::EaseOut),
             window,
             cx,
@@ -173,7 +179,6 @@ impl RenderOnce for OptionsDisplayItem {
         };
 
         let show_expanded = self.expands && self.content.is_some() && expand_progress > 0.01;
-        let is_interactive = self.navigates || self.expands || self.on_click.is_some();
 
         let expands = self.expands;
         let on_click = self.on_click;
@@ -186,22 +191,24 @@ impl RenderOnce for OptionsDisplayItem {
             .px(spx(12.0))
             .py(spx(5.0))
             .bg(header_bg)
-            .when(is_interactive, |this| this.cursor_pointer())
-            .track_pointer(&pointer_state)
-            .on_click(move |ev, window, cx| {
-                if expands {
-                    let next = expanded_state.update(cx, |open, cx| {
-                        *open = !*open;
-                        cx.notify();
-                        *open
-                    });
-                    if let Some(ref cb) = on_toggle {
-                        cb(next, window, cx);
-                    }
-                }
-                if let Some(ref cb) = on_click {
-                    cb(ev, window, cx);
-                }
+            .when(is_interactive, |this| {
+                this.cursor_pointer()
+                    .track_pointer(&pointer_state)
+                    .on_click(move |ev, window, cx| {
+                        if expands {
+                            let next = expanded_state.update(cx, |open, cx| {
+                                *open = !*open;
+                                cx.notify();
+                                *open
+                            });
+                            if let Some(ref cb) = on_toggle {
+                                cb(next, window, cx);
+                            }
+                        }
+                        if let Some(ref cb) = on_click {
+                            cb(ev, window, cx);
+                        }
+                    })
             })
             .when_some(self.icon, |this, icon| {
                 this.child(
@@ -269,12 +276,14 @@ impl RenderOnce for OptionsDisplayItem {
             header_row.style().min_size.height = Some(min_h);
         }
 
-        header_row = header_row.with_ripple(
-            self.id.with_suffix("ripple"),
-            RippleConfig::new(ripple_color),
-            window,
-            cx,
-        );
+        if is_interactive {
+            header_row = header_row.with_ripple(
+                self.id.with_suffix("ripple"),
+                RippleConfig::new(ripple_color),
+                window,
+                cx,
+            );
+        }
 
         let mut root = v_stack()
             .w_full()

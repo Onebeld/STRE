@@ -14,10 +14,20 @@
 use std::ops::Range;
 use gpui::*;
 
+#[inline]
+fn floor_char_boundary(text: &str, offset: usize) -> usize {
+    let mut i = offset.min(text.len());
+    while i > 0 && !text.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
 /// Steps backward by one UTF-8 scalar from byte `offset`.
 #[inline]
 pub fn prev_char_boundary(text: &str, offset: usize) -> usize {
-    text[..offset.min(text.len())]
+    let clamped = floor_char_boundary(text, offset);
+    text[..clamped]
         .char_indices()
         .next_back()
         .map(|(i, _)| i)
@@ -27,7 +37,7 @@ pub fn prev_char_boundary(text: &str, offset: usize) -> usize {
 /// Steps forward by one UTF-8 scalar from byte `offset`.
 #[inline]
 pub fn next_char_boundary(text: &str, offset: usize) -> usize {
-    let clamped = offset.min(text.len());
+    let clamped = floor_char_boundary(text, offset);
     text[clamped..]
         .chars()
         .next()
@@ -40,7 +50,7 @@ pub fn word_range_at(text: &str, offset: usize) -> Range<usize> {
     if text.is_empty() {
         return 0..0;
     }
-    let clamped = offset.min(text.len());
+    let clamped = floor_char_boundary(text, offset);
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
 
     let start = text[..clamped]
@@ -91,8 +101,12 @@ pub fn build_selection_runs(
         return vec![make(len, normal_color)];
     }
 
-    let sel_start = selected.start.saturating_sub(raw_range.start);
-    let sel_end = (selected.end.min(raw_range.end) - raw_range.start).min(len);
+    let sel_start = selected.start.saturating_sub(raw_range.start).min(len);
+    let sel_end = selected
+        .end
+        .min(raw_range.end)
+        .saturating_sub(raw_range.start)
+        .clamp(sel_start, len);
 
     let mut runs = Vec::with_capacity(3);
     if sel_start > 0 {
@@ -105,4 +119,33 @@ pub fn build_selection_runs(
         runs.push(make(len - sel_end, normal_color));
     }
     runs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_selection_runs, next_char_boundary, prev_char_boundary, word_range_at};
+    use gpui::{Font, Hsla};
+
+    #[test]
+    fn char_boundary_and_word_range_handle_mid_utf8_offsets() {
+        let s = "a🦀b";
+        // '🦀' spans bytes 1..5
+        assert_eq!(prev_char_boundary(s, 3), 0);
+        assert_eq!(next_char_boundary(s, 3), 5);
+        assert_eq!(word_range_at(s, 3), 1..5);
+    }
+
+    #[test]
+    fn build_selection_runs_clamps_to_len() {
+        let runs = build_selection_runs(
+            3,
+            &(0..10),
+            &(5..9),
+            Font::default(),
+            Hsla::black(),
+            Hsla::white(),
+        );
+        let total: usize = runs.iter().map(|r| r.len).sum();
+        assert_eq!(total, 3);
+    }
 }

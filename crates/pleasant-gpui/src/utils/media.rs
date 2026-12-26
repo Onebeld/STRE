@@ -20,7 +20,11 @@ pub(crate) fn measure_aspect_box(
     max_size: (Option<f32>, Option<f32>),
     snap_scale: Option<f32>,
 ) -> Size<Pixels> {
-    let aspect = if nat_h > 0.0 { nat_w / nat_h } else { 1.0 };
+    let aspect = if nat_w > 0.0 && nat_h > 0.0 {
+        nat_w / nat_h
+    } else {
+        1.0
+    };
     let finish = |val: f32, clamp_min: bool| -> Pixels {
         match snap_scale {
             Some(scale) => {

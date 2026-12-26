@@ -17,6 +17,9 @@ pub enum TuningError {
     #[error("Mandatory BinaryTuning tables are missing (minimum 6 tables expected, found {0})")]
     InsufficientTables(usize),
 
+    #[error("Invalid XML comment at byte offset {0} (contains '--' or ends with '-')")]
+    InvalidXmlComment(usize),
+
     #[error("Incorrect TGI string format: '{0}' (expected 'TTTTTTTT_GGGGGGGG_IIIIIIIIIIIIIIII')")]
     InvalidTgiFormat(String),
 

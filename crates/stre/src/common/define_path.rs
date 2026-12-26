@@ -2,6 +2,12 @@ use std::path::{Path, PathBuf};
 use winreg::enums::HKEY_LOCAL_MACHINE;
 use winreg::RegKey;
 
+const GAME_EXE_CANDIDATES: &[&str] = &[
+    r"Game\Bin\TS4_x64.exe",
+    r"Game\Bin\TS4_DX9_x64.exe",
+    r"Game\Bin_LE\TS4.exe",
+];
+
 pub fn locate_sims4() -> Option<PathBuf> {
     let candidates = [
         define_sims4_path(),
@@ -13,7 +19,7 @@ pub fn locate_sims4() -> Option<PathBuf> {
     candidates
         .into_iter()
         .flatten()
-        .find(|dir| dir.join(r"Game\Bin\TS4_x64.exe").is_file())
+        .find(|dir| GAME_EXE_CANDIDATES.iter().any(|rel| dir.join(rel).is_file()))
 }
 
 fn define_sims4_path() -> Option<PathBuf> {
@@ -70,13 +76,8 @@ pub fn get_database_path() -> Option<PathBuf> {
 pub fn get_game_version(game_dir: &Path) -> Option<String> {
     #[cfg(windows)]
     {
-        let candidates = [
-            game_dir.join(r"Game\Bin\TS4_x64.exe"),
-            game_dir.join(r"Game\Bin\TS4_DX9_x64.exe"),
-            game_dir.join(r"Game\Bin_LE\TS4.exe"),
-        ];
-
-        for exe_path in candidates {
+        for rel in GAME_EXE_CANDIDATES {
+            let exe_path = game_dir.join(rel);
             if exe_path.is_file()
                 && let Some(ver) = read_pe_file_version(&exe_path)
             {
@@ -134,7 +135,7 @@ fn read_pe_file_version(path: &Path) -> Option<String> {
         return None;
     }
 
-    let info = unsafe { &*(info_ptr as *const VS_FIXEDFILEINFO) };
+    let info = unsafe { std::ptr::read_unaligned(info_ptr.cast::<VS_FIXEDFILEINFO>()) };
     let major = (info.dwFileVersionMS >> 16) & 0xFFFF;
     let minor = info.dwFileVersionMS & 0xFFFF;
     let build = (info.dwFileVersionLS >> 16) & 0xFFFF;

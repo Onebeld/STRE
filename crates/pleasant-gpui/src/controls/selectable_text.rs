@@ -118,6 +118,8 @@ impl RenderOnce for PleasantSelectableText {
             .text_color(text_color)
             .when(!self.disabled, |this| {
                 let down_s = state.clone();
+                let up_s = state.clone();
+                let up_out_s = state.clone();
                 let rclick_s = state.clone();
                 let key_s = state.clone();
 
@@ -125,6 +127,12 @@ impl RenderOnce for PleasantSelectableText {
                     .cursor_text()
                     .on_mouse_down(MouseButton::Left, move |ev, window, cx| {
                         down_s.update(cx, |s, cx| s.on_mouse_down(ev, window, cx));
+                    })
+                    .on_mouse_up(MouseButton::Left, move |_, _window, cx| {
+                        up_s.update(cx, |s, _| s.is_selecting = false);
+                    })
+                    .on_mouse_up_out(MouseButton::Left, move |_, _window, cx| {
+                        up_out_s.update(cx, |s, _| s.is_selecting = false);
                     })
                     .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     .on_mouse_up(MouseButton::Right, move |ev, window, cx| {
@@ -209,7 +217,7 @@ impl SelectableTextState {
         if self.selected_range.is_empty() {
             None
         } else {
-            Some(self.text[self.selected_range.clone()].to_string())
+            self.text.get(self.selected_range.clone()).map(str::to_string)
         }
     }
 
@@ -342,9 +350,13 @@ impl SelectableTextState {
     }
 
     fn on_mouse_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if self.is_selecting && ev.pressed_button == Some(MouseButton::Left) {
-            let idx = self.index_for_mouse_position(ev.position);
-            self.select_to(idx, cx);
+        if self.is_selecting {
+            if ev.pressed_button == Some(MouseButton::Left) {
+                let idx = self.index_for_mouse_position(ev.position);
+                self.select_to(idx, cx);
+            } else {
+                self.is_selecting = false;
+            }
         }
     }
 

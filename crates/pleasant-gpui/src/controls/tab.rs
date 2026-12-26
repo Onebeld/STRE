@@ -227,7 +227,7 @@ impl RenderOnce for PleasantTabStrip {
             window,
             cx,
         );
-        *strip.style() = self.style;
+        strip.style().refine(&self.style);
         strip
     }
 }
@@ -341,7 +341,7 @@ impl RenderOnce for PleasantTabControl {
         let mut root = DockPanel::new()
             .dock(self.placement.dock(), strip)
             .fill(content_host);
-        *root.style() = self.style;
+        root.style().refine(&self.style);
         root
     }
 }

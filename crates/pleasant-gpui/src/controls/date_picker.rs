@@ -141,6 +141,9 @@ impl RenderOnce for PleasantDatePicker {
             }
         });
 
+        if self.disabled && state.read(cx).open {
+            state.update(cx, |s, _| s.open = false);
+        }
         let controlled = self.selected_date.is_some();
         let snapshot = *state.read(cx);
         let active_date = self.selected_date.unwrap_or(snapshot.selected);

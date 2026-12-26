@@ -307,12 +307,20 @@ fn render_wheel_column(
         rows.push(row);
     }
 
+    let cur_index_state =
+        window.use_keyed_state(col_id.with_suffix("cur-idx"), cx, |_, _| col.selected_index);
+    if *cur_index_state.read(cx) != col.selected_index {
+        cur_index_state.update(cx, |idx, _| *idx = col.selected_index);
+    }
+
     let wheel_on_select = col.on_select.clone();
-    let wheel_selected = col.selected_index;
+    let wheel_idx_state = cur_index_state.clone();
     let wheel_looping = col.looping;
 
     let up_cb = col.on_select.clone();
     let down_cb = col.on_select;
+    let up_idx_state = cur_index_state.clone();
+    let down_idx_state = cur_index_state;
 
     let mut container = div()
         .id(col_id.clone())
@@ -331,7 +339,8 @@ fn render_wheel_column(
                 return;
             }
             let step = if dy > 0.0 { -1 } else { 1 };
-            if let Some(next) = step_picker_index(wheel_selected, step, len, wheel_looping) {
+            let cur = *wheel_idx_state.read(cx);
+            if let Some(next) = step_picker_index(cur, step, len, wheel_looping) {
                 cx.stop_propagation();
                 wheel_on_select(next, window, cx);
             }
@@ -350,7 +359,8 @@ fn render_wheel_column(
             border_color,
             text_primary,
             move |window, cx| {
-                if let Some(next) = step_picker_index(col.selected_index, -1, len, col.looping) {
+                let cur = *up_idx_state.read(cx);
+                if let Some(next) = step_picker_index(cur, -1, len, col.looping) {
                     up_cb(next, window, cx);
                 }
             },
@@ -363,7 +373,8 @@ fn render_wheel_column(
             border_color,
             text_primary,
             move |window, cx| {
-                if let Some(next) = step_picker_index(col.selected_index, 1, len, col.looping) {
+                let cur = *down_idx_state.read(cx);
+                if let Some(next) = step_picker_index(cur, 1, len, col.looping) {
                     down_cb(next, window, cx);
                 }
             },

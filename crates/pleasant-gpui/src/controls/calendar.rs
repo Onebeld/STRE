@@ -50,6 +50,7 @@ pub enum CalendarDisplayMode {
 struct CalendarViewState {
     selected: Option<PleasantDate>,
     display_date: PleasantDate,
+    last_display_prop: Option<PleasantDate>,
     mode: CalendarDisplayMode,
 }
 
@@ -189,18 +190,31 @@ impl RenderOnce for PleasantCalendar {
             .or(initial_selected)
             .unwrap_or_else(PleasantDate::today);
 
+        let display_prop = self.display_date;
         let state = window.use_keyed_state(self.id.with_suffix("state"), cx, |_, _| {
             CalendarViewState {
                 selected: initial_selected,
                 display_date: initial_display,
+                last_display_prop: display_prop,
                 mode: CalendarDisplayMode::Month,
             }
         });
 
         let controlled = self.selected_date.is_some();
         let snapshot = *state.read(cx);
+        let display = if display_prop != snapshot.last_display_prop {
+            let next_display = display_prop.unwrap_or(snapshot.display_date);
+            state.update(cx, |s, _| {
+                s.last_display_prop = display_prop;
+                if let Some(d) = display_prop {
+                    s.display_date = d;
+                }
+            });
+            next_display
+        } else {
+            snapshot.display_date
+        };
         let selected = self.selected_date.unwrap_or(snapshot.selected);
-        let display = snapshot.display_date;
         let mode = snapshot.mode;
         let today = PleasantDate::today();
         let first_day_of_week = self
@@ -434,7 +448,7 @@ impl RenderOnce for PleasantCalendar {
                                 .into_any_element()
                         };
 
-                        let mut btn = div()
+                        div()
                             .id(cell_id.clone())
                             .flex()
                             .items_center()
@@ -487,12 +501,7 @@ impl RenderOnce for PleasantCalendar {
                                     })
                             })
                             .when(cell_disabled, |el| el.cursor_not_allowed())
-                            .child(inner);
-
-                        if self.disabled && !is_blackout {
-                            btn = btn.opacity(DISABLED_OPACITY);
-                        }
-                        btn
+                            .child(inner)
                     });
 
                     rows.push(h_stack().children(row_cells));
@@ -604,7 +613,7 @@ impl RenderOnce for PleasantCalendar {
             .disabled_style(self.disabled)
             .child(header_row)
             .child(body);
-        *root.style() = self.style;
+        root.style().refine(&self.style);
         root
     }
 }
@@ -757,7 +766,7 @@ fn render_large_calendar_button(
                 .with_ripple(id.with_suffix("ripple"), RippleConfig::new(c3).pill(), window, cx)
                 .on_click(move |_, window, cx| on_click(window, cx))
         })
-        .when(disabled, |el| el.opacity(DISABLED_OPACITY).cursor_not_allowed())
+        .when(disabled, |el| el.cursor_not_allowed())
 }
 
 #[cfg(test)]

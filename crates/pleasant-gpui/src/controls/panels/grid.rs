@@ -21,6 +21,7 @@ use gpui::*;
 use crate::controls::panels::common::grid_splitter::GridSplitter;
 use crate::impl_styled;
 use crate::utils::bounds::content_bounds;
+use crate::utils::elements::ElementIdExt;
 
 /// Sizing rule for a grid row or column track.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -455,9 +456,10 @@ enum GridStateSource {
     External(Entity<GridState>),
 }
 
-type SplitterBuilder = Box<dyn FnOnce(&Entity<GridState>) -> GridSplitter>;
+type SplitterBuilder = Box<dyn FnOnce(ElementId, &Entity<GridState>) -> GridSplitter>;
 
 struct PendingSplitter {
+    is_col: bool,
     row: usize,
     col: usize,
     row_span: usize,
@@ -862,16 +864,20 @@ impl Element for GridElement {
             let cell_w = span_size(&col_sizes, c0, c1, col_gap);
             let cell_h = span_size(&row_sizes, r0, r1, row_gap);
 
-            let child_size = match child_sizes[idx] {
-                Some(s) => s,
-                None => item.element.layout_as_root(
+            let child_size = if item.h_align == GridAlign::Stretch
+                || item.v_align == GridAlign::Stretch
+                || child_sizes[idx].is_none()
+            {
+                item.element.layout_as_root(
                     Size {
                         width: AvailableSpace::Definite(px(cell_w)),
                         height: AvailableSpace::Definite(px(cell_h)),
                     },
                     window,
                     cx,
-                ),
+                )
+            } else {
+                child_sizes[idx].expect("checked is_none above")
             };
 
             let dx = align_offset(item.h_align, cell_w, f32::from(child_size.width));
@@ -1036,13 +1042,13 @@ impl Grid {
         row_span: usize,
         configure: impl FnOnce(GridSplitter) -> GridSplitter + 'static,
     ) -> Self {
-        let id = ("grid-col-splitter", row * 1024 + splitter_col);
         self.splitters.push(PendingSplitter {
+            is_col: true,
             row,
             col: splitter_col,
             row_span: row_span.max(1),
             col_span: 1,
-            build: Box::new(move |state| {
+            build: Box::new(move |id, state| {
                 configure(GridSplitter::between_columns(id, state, splitter_col))
             }),
         });
@@ -1055,13 +1061,13 @@ impl Grid {
         col: usize,
         configure: impl FnOnce(GridSplitter) -> GridSplitter + 'static,
     ) -> Self {
-        let id = ("grid-row-splitter", splitter_row * 1024 + col);
         self.splitters.push(PendingSplitter {
+            is_col: false,
             row: splitter_row,
             col,
             row_span: 1,
             col_span: 1,
-            build: Box::new(move |state| {
+            build: Box::new(move |id, state| {
                 configure(GridSplitter::between_rows(id, state, splitter_row))
             }),
         });
@@ -1096,8 +1102,18 @@ impl RenderOnce for Grid {
         };
 
         if let Some(ref grid_state) = state {
-            for pending in self.splitters.drain(..) {
-                let mut splitter = (pending.build)(grid_state);
+            let view_id = window.current_view();
+            if grid_state.read(cx).owner_view != Some(view_id) {
+                grid_state.update(cx, |s, _| s.owner_view = Some(view_id));
+            }
+            let scope_id = self
+                .id
+                .clone()
+                .unwrap_or_else(|| ElementId::from(grid_state.entity_id().as_u64() as usize));
+            for (split_idx, pending) in self.splitters.drain(..).enumerate() {
+                let kind_tag = if pending.is_col { "col-split" } else { "row-split" };
+                let splitter_id = scope_id.with_suffix(kind_tag).with_index(split_idx);
+                let mut splitter = (pending.build)(splitter_id, grid_state);
                 if let Some(ref cb) = self.on_resize {
                     splitter = splitter.with_on_resize_rc(cb.clone());
                 }

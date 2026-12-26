@@ -14,7 +14,7 @@
 use gpui::{rgba, Rgba, Global, App, WindowAppearance, SharedString, Window};
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
-use crate::utils::color::{pack_rgb, unpack_rgb};
+use crate::utils::color::{is_light_rgba, pack_rgb, unpack_rgb};
 
 const DEFAULT_CRITICAL_COLOR: u32 = 0xC42B1CFF;
 const DEFAULT_SUCCESS_COLOR: u32 = 0x0F7B0FFF;
@@ -32,6 +32,13 @@ macro_rules! define_theme_colors {
             $( $field: u32, )*
         }
 
+        /// Identifies a color token slot in [`ThemeColors`].
+        #[allow(non_camel_case_types)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum ThemeColorToken {
+            $($field,)*
+        }
+
         impl ThemeColors {
             $(
                 /// Returns this theme color token as a GPUI [`Rgba`].
@@ -39,6 +46,22 @@ macro_rules! define_theme_colors {
                     rgba(self.$field)
                 }
             )*
+
+            /// Returns a copy of `self` with `token` replaced by `color`.
+            pub fn with(mut self, token: ThemeColorToken, color: Rgba) -> Self {
+                let packed = (pack_rgb(color.r * 255.0, color.g * 255.0, color.b * 255.0) << 8)
+                    | (color.a.clamp(0.0, 1.0) * 255.0).round() as u32;
+                match token {
+                    $(ThemeColorToken::$field => self.$field = packed,)*
+                }
+                self
+            }
+        }
+
+        impl Default for ThemeColors {
+            fn default() -> Self {
+                AppTheme::light().colors
+            }
         }
     };
 }
@@ -533,15 +556,26 @@ impl AppTheme {
             ThemeOption::Custom => return false,
         };
 
-        Self::apply(next, cx);
+        if cx.has_global::<crate::settings::PleasantSettingsManager>() {
+            let next_id = next.id.clone();
+            let appearance_is_dark = next.is_dark;
+            crate::settings::PleasantSettingsManager::update(cx, |s| {
+                s.active_theme_id = next_id;
+            });
+            if next.id == ThemeId::System {
+                let mut resolved = next;
+                resolved.is_dark = appearance_is_dark;
+                Self::apply(resolved, cx);
+            }
+        } else {
+            Self::apply(next, cx);
+        }
 
         true
     }
 
     pub fn is_light_color(hex: u32) -> bool {
-        let (r, g, b) = unpack_rgb(hex);
-        let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        luminance > 155.0
+        is_light_rgba(gpui::rgb(hex))
     }
 
     pub fn darken_rgb(hex: u32, amount: f32) -> u32 {

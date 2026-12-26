@@ -130,11 +130,11 @@ fn macos_accent() -> Option<u32> {
     unsafe {
         let accent = NSColor::controlAccentColor();
         let srgb = NSColorSpace::sRGBColorSpace();
-        let converted = accent.colorUsingColorSpace(&srgb);
+        let converted = accent.colorUsingColorSpace(&srgb)?;
 
-        let r = (*converted?.redComponent() * 255.0).round() as u32;
-        let g = (*converted?.greenComponent() * 255.0).round() as u32;
-        let b = (converted?.blueComponent() * 255.0).round() as u32;
+        let r = (converted.redComponent() * 255.0).clamp(0.0, 255.0).round() as u32;
+        let g = (converted.greenComponent() * 255.0).clamp(0.0, 255.0).round() as u32;
+        let b = (converted.blueComponent() * 255.0).clamp(0.0, 255.0).round() as u32;
 
         Some((r << 16) | (g << 8) | b)
     }

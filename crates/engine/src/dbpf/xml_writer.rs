@@ -2,7 +2,7 @@ use crate::database::{ExtractionBatch, StringLookup, XmlNameLookup, parse_u64_as
 pub use crate::dbpf::resource::MODULE_TUNING_TYPE;
 use crate::errors::xml::{Result, XmlProcessError};
 use crate::utils::{FxBuildHasher, FxHashMap, collapse_double_dashes};
-use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
+use quick_xml::events::{BytesComment, BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -840,7 +840,7 @@ impl CombinedXmlProcessor {
             insert_reference_comments(&mut doc.root, xml_lookup, string_lookup);
         }
 
-        let mut xml_writer = Writer::new_with_indent(writer, b' ', 2);
+        let mut xml_writer = Writer::new_with_indent(writer, char::from(b' '), 2);
         write_element_to_xml(&doc.root, &mut xml_writer)?;
         Ok(())
     }
@@ -1286,7 +1286,10 @@ fn write_element_to_xml<W: Write>(el: &XmlElement, writer: &mut Writer<W>) -> Re
                 writer.write_event(Event::Text(BytesText::new(text)))?;
             }
             XmlNode::Comment(comment) => {
-                writer.write_event(Event::Comment(BytesText::new(comment)))?;
+                let bytes_comment = BytesComment::new(comment)
+                    .map_err(XmlProcessError::InvalidXmlComment)?;
+
+                writer.write_event(Event::Comment(bytes_comment))?;
             }
         }
     }

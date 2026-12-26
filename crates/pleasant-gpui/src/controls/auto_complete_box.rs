@@ -214,8 +214,25 @@ impl RenderOnce for PleasantAutoCompleteBox {
                 s.highlighted = Some(0);
             });
             if let Some(ref cb) = self.on_change {
-                cb(query.clone(), window, cx);
+                let cb = cb.clone();
+                let next_q = query.clone();
+                window
+                    .spawn(cx, async move |cx| {
+                        let _ = cx.update(|window, cx| cb(next_q, window, cx));
+                    })
+                    .detach();
             }
+        } else if !is_focused && state.read(cx).is_open {
+            state.update(cx, |s, _| s.is_open = false);
+        } else if is_focused
+            && self.minimum_prefix_length == 0
+            && !state.read(cx).is_open
+            && state.read(cx).highlighted.is_none()
+        {
+            state.update(cx, |s, _| {
+                s.is_open = true;
+                s.highlighted = Some(0);
+            });
         }
 
         let filtered = filter_suggestions(

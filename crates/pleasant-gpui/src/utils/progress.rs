@@ -93,6 +93,9 @@ pub(crate) fn progress_gradient_brush(
 }
 
 pub(crate) fn normalize_progress(value: f64, minimum: f64, maximum: f64) -> f32 {
+    if !value.is_finite() || !minimum.is_finite() || !maximum.is_finite() {
+        return 0.0;
+    }
     let range = maximum - minimum;
     if range <= f64::EPSILON {
         return 0.0;
@@ -124,7 +127,12 @@ pub(crate) fn use_indeterminate_elapsed(
                     .get_or_insert_with(|| c.started_at.elapsed().as_secs_f32())
             } else {
                 if let Some(frozen) = c.frozen_elapsed.take() {
-                    c.started_at = Instant::now() - Duration::from_secs_f32(frozen);
+                    let delta = if frozen.is_finite() && frozen > 0.0 {
+                        Duration::from_secs_f32(frozen)
+                    } else {
+                        Duration::ZERO
+                    };
+                    c.started_at = Instant::now().checked_sub(delta).unwrap_or_else(Instant::now);
                 }
                 c.started_at.elapsed().as_secs_f32()
             }

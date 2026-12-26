@@ -308,7 +308,7 @@ impl RenderOnce for PleasantExpander {
                     cx,
                 )
                 .on_click(move |_, window, cx| {
-                    let next = !*state_for_click.read(cx);
+                    let next = !is_expanded;
                     if !controlled {
                         state_for_click.update(cx, |s, cx| {
                             *s = next;
@@ -360,7 +360,7 @@ impl RenderOnce for PleasantExpander {
         let mut root = DockPanel::new()
             .dock(self.direction.header_dock(), header_el)
             .fill(content_node);
-        *root.style() = self.style;
+        root.style().refine(&self.style);
         root
     }
 }
@@ -422,11 +422,15 @@ fn render_horizontal_collapse(
     let slide = if direction == ExpandDirection::Left {
         div().ml(spx(slide_offset))
     } else {
-        div().mr(spx(slide_offset))
+        div().ml(spx(-slide_offset))
     };
 
     let content = div()
         .relative()
+        .flex_shrink_0()
+        .when(measured_width > WIDTH_EPSILON && !is_fully_open, |this| {
+            this.w(px(measured_width))
+        })
         .opacity(progress)
         .child(slide.child(child))
         .child(probe);
@@ -435,6 +439,8 @@ fn render_horizontal_collapse(
         content.into_any_element()
     } else {
         div()
+            .flex()
+            .flex_row()
             .overflow_hidden()
             .w(px(measured_width * progress))
             .child(content)

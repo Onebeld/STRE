@@ -65,6 +65,20 @@ struct ScaledCacheKey {
     width_px: u32,
     height_px: u32,
     angle_qdeg: u16,
+    filter_key: u8,
+}
+
+fn filter_tag(filter: FilterType) -> u8 {
+    match filter {
+        FilterType::Box => 0,
+        FilterType::Bilinear => 1,
+        FilterType::Hamming => 2,
+        FilterType::CatmullRom => 3,
+        FilterType::Mitchell => 4,
+        FilterType::Gaussian => 5,
+        FilterType::Lanczos3 => 6,
+        _ => 255,
+    }
 }
 
 struct DecodedBgra {
@@ -74,18 +88,22 @@ struct DecodedBgra {
 }
 
 enum DecodeState {
-    Loading,
+    Loading(u64),
     Ready(Arc<DecodedBgra>),
     Failed,
 }
 
 enum ScaleState {
-    Loading,
+    Loading(u64),
     Ready(Arc<RenderImage>),
     Failed,
 }
 
+const MAX_DECODED_CACHE_ENTRIES: usize = 64;
+const MAX_SCALED_CACHE_ENTRIES: usize = 256;
+
 static NEXT_DYNAMIC_ID: AtomicU64 = AtomicU64::new(1);
+static NEXT_TASK_GEN: AtomicU64 = AtomicU64::new(1);
 
 static DIMENSIONS_CACHE: LazyLock<Mutex<HashMap<ImageKey, (u32, u32)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -358,7 +376,7 @@ impl Element for PleasantImageView {
                     angle_qdeg,
                 );
                 let rot_bounds = centered_bounds(image_bounds, rw, rh);
-                let radii = if angle_qdeg % 360 == 0 {
+                let radii = if angle_qdeg % 1440 == 0 {
                     corner_radii
                 } else {
                     Corners::default()
@@ -443,16 +461,30 @@ fn paint_placeholder(
 fn get_or_spawn_decode(image: &PleasantImage, cx: &mut App) -> Option<Arc<DecodedBgra>> {
     let key = image.cache_key();
 
-    {
+    let task_gen = {
         let mut cache = DECODED_CACHE.lock().expect("decoded image cache poisoned");
         match cache.get(&key) {
             Some(DecodeState::Ready(src)) => return Some(Arc::clone(src)),
-            Some(DecodeState::Loading) | Some(DecodeState::Failed) => return None,
+            Some(DecodeState::Loading(_)) | Some(DecodeState::Failed) => return None,
             None => {
-                cache.insert(key.clone(), DecodeState::Loading);
+                if cache.len() >= MAX_DECODED_CACHE_ENTRIES {
+                    let remove_count = cache.len() / 2;
+                    let old_keys: Vec<ImageKey> = cache
+                        .iter()
+                        .filter(|(_, v)| !matches!(v, DecodeState::Loading(_)))
+                        .map(|(k, _)| k.clone())
+                        .take(remove_count)
+                        .collect();
+                    for old_key in old_keys {
+                        cache.remove(&old_key);
+                    }
+                }
+                let task_gen = NEXT_TASK_GEN.fetch_add(1, Ordering::Relaxed);
+                cache.insert(key.clone(), DecodeState::Loading(task_gen));
+                task_gen
             }
         }
-    }
+    };
 
     let data = image.data.clone();
 
@@ -462,7 +494,7 @@ fn get_or_spawn_decode(image: &PleasantImage, cx: &mut App) -> Option<Arc<Decode
 
         let inserted = {
             let mut cache = DECODED_CACHE.lock().expect("decoded image cache poisoned");
-            if !matches!(cache.get(&key), Some(DecodeState::Loading)) {
+            if !matches!(cache.get(&key), Some(DecodeState::Loading(g)) if *g == task_gen) {
                 return false;
             }
             match decoded {
@@ -502,26 +534,46 @@ fn get_or_spawn_resample(
     filter: FilterType,
     cx: &mut App,
 ) -> Option<Arc<RenderImage>> {
+    let filter_key = filter_tag(filter);
     let cache_key = ScaledCacheKey {
         image: image_key.clone(),
         width_px,
         height_px,
         angle_qdeg,
+        filter_key,
     };
 
-    let should_spawn = {
+    let mut evicted = Vec::new();
+    let spawn_gen = {
         let mut cache = SCALED_CACHE.lock().expect("scaled image cache poisoned");
         match cache.get(&cache_key) {
             Some(ScaleState::Ready(img)) => return Some(Arc::clone(img)),
-            Some(ScaleState::Loading) | Some(ScaleState::Failed) => false,
+            Some(ScaleState::Loading(_)) | Some(ScaleState::Failed) => None,
             None => {
-                cache.insert(cache_key.clone(), ScaleState::Loading);
-                true
+                if cache.len() >= MAX_SCALED_CACHE_ENTRIES {
+                    let remove_count = cache.len() / 2;
+                    let old_keys: Vec<ScaledCacheKey> = cache
+                        .iter()
+                        .filter(|(_, v)| !matches!(v, ScaleState::Loading(_)))
+                        .map(|(k, _)| k.clone())
+                        .take(remove_count)
+                        .collect();
+                    for old_key in old_keys {
+                        if let Some(ScaleState::Ready(img)) = cache.remove(&old_key) {
+                            evicted.push(img);
+                        }
+                    }
+                }
+                let task_gen = NEXT_TASK_GEN.fetch_add(1, Ordering::Relaxed);
+                cache.insert(cache_key.clone(), ScaleState::Loading(task_gen));
+                Some(task_gen)
             }
         }
     };
 
-    if should_spawn {
+    drop_render_images(evicted, cx);
+
+    if let Some(task_gen) = spawn_gen {
         let src = Arc::clone(src);
         let key = cache_key.clone();
 
@@ -529,7 +581,7 @@ fn get_or_spawn_resample(
             let rendered = resample_bgra_simd(&src, width_px, height_px, angle_qdeg, filter);
             let mut cache = SCALED_CACHE.lock().expect("scaled image cache poisoned");
 
-            if !matches!(cache.get(&key), Some(ScaleState::Loading)) {
+            if !matches!(cache.get(&key), Some(ScaleState::Loading(g)) if *g == task_gen) {
                 return false;
             }
 
@@ -548,7 +600,7 @@ fn get_or_spawn_resample(
         spawn_refresh_on_ready(bg_task, cx);
     }
 
-    find_best_ready_fallback(image_key, width_px, height_px, angle_qdeg)
+    find_best_ready_fallback(image_key, width_px, height_px, angle_qdeg, filter_key)
 }
 
 fn find_best_ready_fallback(
@@ -556,6 +608,7 @@ fn find_best_ready_fallback(
     target_w: u32,
     target_h: u32,
     angle_qdeg: u16,
+    filter_key: u8,
 ) -> Option<Arc<RenderImage>> {
     let cache = SCALED_CACHE.lock().expect("scaled image cache poisoned");
     let target_area = (target_w as u64) * (target_h as u64);
@@ -564,7 +617,7 @@ fn find_best_ready_fallback(
     let mut best_smaller: Option<(u64, Arc<RenderImage>)> = None;
 
     for (k, state) in cache.iter() {
-        if &k.image != image_key || k.angle_qdeg != angle_qdeg {
+        if &k.image != image_key || k.angle_qdeg != angle_qdeg || k.filter_key != filter_key {
             continue;
         }
         let ScaleState::Ready(img) = state else {

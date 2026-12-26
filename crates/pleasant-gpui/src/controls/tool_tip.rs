@@ -141,13 +141,26 @@ impl_styled!(TooltipHost);
 
 impl RenderOnce for TooltipHost {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        if self.disable {
-            return div().child(self.child).into_any_element();
-        }
-
         let state = window.use_keyed_state(self.id.with_suffix("state"), cx, |_, _| {
             TooltipState::default()
         });
+
+        if self.disable {
+            let needs_reset = {
+                let s = state.read(cx);
+                s.open || s.hovered
+            };
+            if needs_reset {
+                state.update(cx, |s, _| {
+                    s.hovered = false;
+                    s.open = false;
+                    s.generation = s.generation.wrapping_add(1);
+                });
+            }
+            let mut wrapper = div().child(self.child);
+            wrapper.style().refine(&self.style);
+            return wrapper.into_any_element();
+        }
 
         let (anchor_bounds, bounds_tracker) =
             use_anchor_bounds(self.id.with_suffix("bounds"), window, cx);
@@ -179,7 +192,13 @@ impl RenderOnce for TooltipHost {
             .priority(TOOLTIP_PRIORITY)
             .px(spx(8.0))
             .py(spx(6.0))
-            .max_w(self.tooltip.max_width)
+            .when_some(
+                match self.tooltip.max_width {
+                    Length::Definite(DefiniteLength::Absolute(abs)) => Some(abs),
+                    _ => None,
+                },
+                PleasantPopup::max_width,
+            )
             .text_size(spx(12.0))
             .font_weight(FontWeight::NORMAL)
             .text_color(text_color)

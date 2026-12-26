@@ -313,9 +313,9 @@ impl RenderOnce for PleasantComboBox {
                 Some(input) => Some(input),
                 None => {
                     let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
-                    let observe_state = state.clone();
+                    let observe_weak = state.downgrade();
                     let sub = cx.observe(&input, move |_, cx| {
-                        observe_state.update(cx, |_, cx| cx.notify());
+                        let _ = observe_weak.update(cx, |_, cx| cx.notify());
                     });
                     state.update(cx, |s, _| {
                         s.search_input = Some(input.clone());
@@ -343,6 +343,10 @@ impl RenderOnce for PleasantComboBox {
             use_pointer_state(self.id.with_suffix("ptr"), self.disabled, window, cx);
         let (trigger_bounds, bounds_tracker) =
             use_anchor_bounds(self.id.with_suffix("bounds"), window, cx);
+
+        if self.disabled && state.read(cx).is_open {
+            state.update(cx, |s, _| s.is_open = false);
+        }
 
         let (is_open, internal_selected, measured_content_width, scroll_handle) = {
             let s = state.read(cx);

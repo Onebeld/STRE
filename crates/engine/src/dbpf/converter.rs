@@ -8,7 +8,7 @@ use crate::dbpf::xml_writer::{
 };
 use crate::errors::tuning::{Result, TuningError};
 use crate::utils::FxHashMap;
-use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
+use quick_xml::events::{BytesComment, BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
 use serde::{Deserialize, Serialize};
 use std::ffi::CStr;
@@ -808,7 +808,7 @@ impl<'a> FastBinaryCombinedIndexer<'a> {
 
                         let mut out = Vec::with_capacity(4096);
                         out.extend_from_slice(XML_DECLARATION);
-                        let mut xml_writer = Writer::new_with_indent(&mut out, b' ', 2);
+                        let mut xml_writer = Writer::new_with_indent(&mut out, char::from(b' '), 2);
                         self.write_resolved_binary_node(
                             item_offset,
                             false,
@@ -982,8 +982,11 @@ impl<'a> FastBinaryCombinedIndexer<'a> {
             && let Some(dep) = parse_leaf_dep_bytes(t_bytes)
             && let Some(comment) = resolve_leaf_dep_comment(dep, xml_lookup, string_lookup)
         {
+            let bytes_comment = BytesComment::new(&comment)
+                .map_err(TuningError::InvalidXmlComment)?;
+            
             writer
-                .write_event(Event::Comment(BytesText::new(&comment)))
+                .write_event(Event::Comment(bytes_comment))
                 .map_err(TuningError::Io)?;
         }
 
@@ -1115,7 +1118,7 @@ impl JazzProcessor {
             let root_offset = root_opt.ok_or(TuningError::MissingJazzRootName)?;
             let mut out = Vec::with_capacity(4096);
             out.extend_from_slice(XML_DECLARATION);
-            let mut xml_writer = Writer::new_with_indent(&mut out, b' ', 2);
+            let mut xml_writer = Writer::new_with_indent(&mut out, char::from(b' '), 2);
             indexer.write_resolved_binary_node(
                 root_offset,
                 false,

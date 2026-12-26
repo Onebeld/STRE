@@ -421,7 +421,10 @@ impl MessageBox {
                         let map_result = map_for_panel.clone();
                         let kind = btn.resolve_kind(style);
 
-                        PleasantButton::new(("message-box-btn", idx))
+                        PleasantButton::new((
+                            "message-box-btn",
+                            instance_id.wrapping_mul(64).wrapping_add(idx as u64),
+                        ))
                             .kind(kind)
                             .label(btn.text.clone())
                             .flex_1()
@@ -506,7 +509,7 @@ impl Render for MessageBoxBodyView {
             Some(builder(window, cx))
         } else {
             self.additional_text_state.as_ref().map(|state| {
-                PleasantTextBox::multiline("message-box-additional-text", state)
+                PleasantTextBox::multiline(("message-box-additional-text", self.scroll_id), state)
                     .multiline_flat()
                     .read_only(true)
                     .font_family("Cascadia Code")

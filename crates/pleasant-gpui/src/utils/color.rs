@@ -26,11 +26,22 @@ impl ThemeColors {
     }
 }
 
+/// Computes perceived relative luminance (`0.0..=1.0`) for an [`Rgba`] color.
+#[inline]
+pub fn relative_luminance(color: Rgba) -> f32 {
+    0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b
+}
+
+/// Returns `true` when `color` is light enough to require dark foreground text.
+#[inline]
+pub fn is_light_rgba(color: Rgba) -> bool {
+    relative_luminance(color) > 155.0 / 255.0
+}
+
 /// Selects dark or white foreground contrast color based on relative luminance of `bg`.
 #[inline]
 pub fn contrast_rgba(bg: Rgba) -> Rgba {
-    let luminance = 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b;
-    if luminance > 155.0 / 255.0 {
+    if is_light_rgba(bg) {
         rgb(0x111827)
     } else {
         rgb(0xffffff)

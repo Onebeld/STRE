@@ -197,6 +197,17 @@ impl PleasantWindow {
 
         apply_window_blur(window, win_settings.enable_blur);
 
+        let is_system_theme = cx
+            .try_global::<PleasantSettingsManager>()
+            .map(|m| m.current().active_theme_id == ThemeId::System)
+            .unwrap_or_else(|| cx.global::<AppTheme>().id == ThemeId::System);
+        if is_system_theme {
+            let resolved = AppTheme::from_system_appearance(window.appearance());
+            if cx.global::<AppTheme>().is_dark != resolved.is_dark {
+                AppTheme::apply(resolved, cx);
+            }
+        }
+
         let mut subscriptions = Vec::new();
 
         subscriptions.push(cx.observe_window_activation(window, |_this, _window, cx| {
@@ -232,7 +243,7 @@ impl PleasantWindow {
             splash_layer: None,
             overlays: Vec::new(),
             bg_opacity: PleasantTransition::new(initial_opacity, BACKGROUND_OPACITY_DURATION),
-            last_blur_enabled: None,
+            last_blur_enabled: Some(win_settings.enable_blur),
             last_is_dark: None,
             _subscriptions: subscriptions,
         }
@@ -313,6 +324,17 @@ impl Render for PleasantWindow {
         if self.last_blur_enabled != Some(win_settings.enable_blur) {
             self.last_blur_enabled = Some(win_settings.enable_blur);
             apply_window_blur(window, win_settings.enable_blur);
+
+        let is_system_theme = cx
+            .try_global::<PleasantSettingsManager>()
+            .map(|m| m.current().active_theme_id == ThemeId::System)
+            .unwrap_or_else(|| cx.global::<AppTheme>().id == ThemeId::System);
+        if is_system_theme {
+            let resolved = AppTheme::from_system_appearance(window.appearance());
+            if cx.global::<AppTheme>().is_dark != resolved.is_dark {
+                AppTheme::apply(resolved, cx);
+            }
+        }
         }
 
         let target_opacity = compute_bg_opacity(&win_settings, window.is_window_active());
@@ -463,7 +485,11 @@ fn compute_bg_opacity(settings: &WindowSettings, is_active: bool) -> f32 {
     }
 
     if cfg!(target_os = "windows") || is_active {
-        settings.opacity_level.clamp(0.0, 1.0)
+        if settings.opacity_level.is_finite() {
+            settings.opacity_level.clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
     } else {
         1.0
     }
@@ -473,9 +499,7 @@ fn apply_window_blur(window: &mut Window, enable_blur: bool) {
     window.set_background_appearance(background_appearance(enable_blur));
 
     #[cfg(target_os = "windows")]
-    if enable_blur {
-        crate::native::windows::apply_backdrop(window);
-    }
+    crate::native::windows::apply_backdrop(window, enable_blur);
 }
 
 fn background_appearance(enable_blur: bool) -> WindowBackgroundAppearance {

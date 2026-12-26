@@ -172,6 +172,7 @@ impl RenderOnce for PleasantRepeatButton {
         if self.disabled && repeat_state.read(cx).active {
             repeat_state.update(cx, |s, _| s.cancel());
         }
+        let is_active = repeat_state.read(cx).active;
 
         let progress = use_bool_transition(
             self.id.with_suffix("hover"),
@@ -212,7 +213,7 @@ impl RenderOnce for PleasantRepeatButton {
                 let down_state = repeat_state.clone();
                 let up_state = repeat_state.clone();
                 let up_out_state = repeat_state.clone();
-                let hover_cancel_state = repeat_state;
+                let hover_cancel_state = repeat_state.clone();
                 let on_click = self.on_click;
                 let delay = self.delay;
                 let interval = self.interval;
@@ -268,6 +269,25 @@ impl RenderOnce for PleasantRepeatButton {
                     .on_mouse_up_out(MouseButton::Left, move |_, _window, cx| {
                         up_out_state.update(cx, |s, _| s.cancel());
                     })
+            })
+            .when(!self.disabled && is_active, |this| {
+                let win_up_state = repeat_state.clone();
+                this.child(
+                    canvas(
+                        |_, _, _| {},
+                        move |_, _, window, _cx| {
+                            let up_state = win_up_state.clone();
+                            window.on_mouse_event(move |ev: &MouseUpEvent, phase, _window, cx| {
+                                if phase == DispatchPhase::Bubble && ev.button == MouseButton::Left {
+                                    up_state.update(cx, |s, _| s.cancel());
+                                }
+                            });
+                        },
+                    )
+                    .absolute()
+                    .inset_0()
+                    .size_full(),
+                )
             });
 
         root.style().refine(&self.style);

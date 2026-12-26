@@ -61,31 +61,51 @@ pub struct GraphNodeInfo {
     pub class_name: String,
     pub relative_package_path: String,
     pub is_known: bool,
+    name_lower: String,
+    type_lower: String,
+    id_str: String,
 }
 
 impl GraphNodeInfo {
     pub fn from_center(instance: u64, entry: Option<XmlNameEntry>, unknown_label: &str) -> Self {
         match entry {
-            Some(e) => Self {
-                instance: e.instance,
-                name: e.name,
-                instance_type: if e.instance_type.is_empty() {
+            Some(e) => {
+                let instance_type = if e.instance_type.is_empty() {
                     unknown_label.to_string()
                 } else {
                     e.instance_type
-                },
-                class_name: e.class_name,
-                relative_package_path: e.relative_package_path,
-                is_known: true,
-            },
-            None => Self {
-                instance,
-                name: instance.to_string(),
-                instance_type: unknown_label.to_string(),
-                class_name: String::new(),
-                relative_package_path: String::new(),
-                is_known: false,
-            },
+                };
+                let name_lower = e.name.to_lowercase();
+                let type_lower = instance_type.to_lowercase();
+                Self {
+                    instance: e.instance,
+                    name: e.name,
+                    instance_type,
+                    class_name: e.class_name,
+                    relative_package_path: e.relative_package_path,
+                    is_known: true,
+                    name_lower,
+                    type_lower,
+                    id_str: e.instance.to_string(),
+                }
+            }
+            None => {
+                let name = instance.to_string();
+                let instance_type = unknown_label.to_string();
+                let name_lower = name.to_lowercase();
+                let type_lower = instance_type.to_lowercase();
+                Self {
+                    instance,
+                    name,
+                    instance_type,
+                    class_name: String::new(),
+                    relative_package_path: String::new(),
+                    is_known: false,
+                    name_lower,
+                    type_lower,
+                    id_str: instance.to_string(),
+                }
+            }
         }
     }
 
@@ -110,6 +130,9 @@ impl GraphNodeInfo {
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| unknown_label.to_string());
 
+        let name_lower = name.to_lowercase();
+        let type_lower = instance_type.to_lowercase();
+
         Self {
             instance: neighbor_instance,
             name,
@@ -117,6 +140,9 @@ impl GraphNodeInfo {
             class_name: dep.target_class.unwrap_or_default(),
             relative_package_path: dep.target_package_path.unwrap_or_default(),
             is_known,
+            name_lower,
+            type_lower,
+            id_str: neighbor_instance.to_string(),
         }
     }
 
@@ -134,13 +160,10 @@ impl GraphNodeInfo {
         if terms.is_empty() {
             return false;
         }
-        let name_lower = self.name.to_lowercase();
-        let type_lower = self.instance_type.to_lowercase();
-        let id_str = self.instance.to_string();
         terms.iter().all(|term| {
-            name_lower.contains(term)
-                || type_lower.contains(term)
-                || id_str.contains(term)
+            self.name_lower.contains(term)
+                || self.type_lower.contains(term)
+                || self.id_str.contains(term)
         })
     }
 }
@@ -677,7 +700,7 @@ impl DependencyGraph {
         let pulse_t = now.saturating_duration_since(self.pulse_start).as_secs_f32();
         let pulse = 0.5 + 0.5 * (pulse_t * 5.0).sin();
 
-        if camera_animating || !self.search_query.is_empty() {
+        if camera_animating {
             window.request_animation_frame();
         }
 
@@ -1104,7 +1127,7 @@ impl DependencyGraph {
             })
             .item(
                 PleasantMenuItem::item(t!("tuning-search.actions.open-xml"))
-                    .disabled(!can_extract)
+                    .disabled(true)
                     .on_click(move |window, cx| {
                         let _ = view_open.update(cx, |this, cx| {
                             this.node_menu_open = false;
@@ -1154,6 +1177,22 @@ impl Render for DependencyGraph {
 
         let search_terms = self.search_terms();
         let pulse_scale = 1.0 + 0.045 * pulse;
+        let has_any_search_match = !search_terms.is_empty()
+            && self.data.as_ref().is_some_and(|data| {
+                data.center.matches_query(&search_terms)
+                    || data
+                        .incoming_groups
+                        .iter()
+                        .chain(data.outgoing_groups.iter())
+                        .any(|g| {
+                            let type_lower = g.type_name.to_lowercase();
+                            search_terms.iter().all(|t| type_lower.contains(t))
+                                || g.items.iter().any(|item| item.matches_query(&search_terms))
+                        })
+            });
+        if has_any_search_match {
+            window.request_animation_frame();
+        }
 
         let mut visible_nodes: Vec<AnyElement> = Vec::new();
         let mut edges: Vec<EdgeSegment> = Vec::new();
@@ -1748,6 +1787,13 @@ impl Render for DependencyGraph {
                             }
                         }),
                     )
+                    .on_mouse_up_out(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, _| {
+                            this.drag_pan = None;
+                            this.suppress_next_click = false;
+                        }),
+                    )
                     .on_scroll(cx.listener(|this, ev: &ScrollEvent, window, cx| {
                         cx.stop_propagation();
                         let delta_y = match ev.delta {
@@ -1813,41 +1859,41 @@ impl Render for DependencyGraph {
                             .text_size(spx(11.0))
                             .text_color(text_secondary)
                             .child(coords_text),
-                    ),
-            )
-            .when(any_popup_open, |this| {
-                this.child(
-                    div()
-                        .id("graph-popup-shield")
-                        .absolute()
-                        .inset_0()
-                        .size_full()
-                        .occlude()
-                        .on_scroll(|_, _, cx| cx.stop_propagation())
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.search_popup_open = false;
-                                this.menu_open = false;
-                                this.node_menu_open = false;
-                                this.hidden_popup_open = false;
-                                cx.notify();
-                            }),
+                    )
+                    .when(any_popup_open, |this| {
+                        this.child(
+                            div()
+                                .id("graph-popup-shield")
+                                .absolute()
+                                .inset_0()
+                                .size_full()
+                                .occlude()
+                                .on_scroll(|_, _, cx| cx.stop_propagation())
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.search_popup_open = false;
+                                        this.menu_open = false;
+                                        this.node_menu_open = false;
+                                        this.hidden_popup_open = false;
+                                        cx.notify();
+                                    }),
+                                )
+                                .on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.search_popup_open = false;
+                                        this.menu_open = false;
+                                        this.node_menu_open = false;
+                                        this.hidden_popup_open = false;
+                                        cx.notify();
+                                    }),
+                                ),
                         )
-                        .on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.search_popup_open = false;
-                                this.menu_open = false;
-                                this.node_menu_open = false;
-                                this.hidden_popup_open = false;
-                                cx.notify();
-                            }),
-                        ),
-                )
-            })
+                    }),
+            )
             .child(self.render_search_popup(search_anchor, cx))
             .child(self.render_menu_context(menu_anchor, cx))
             .child(self.render_hidden_nodes_popup(cx))

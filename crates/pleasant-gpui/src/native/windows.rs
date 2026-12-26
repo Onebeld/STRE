@@ -3,8 +3,8 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWINDOWATTRIBUTE, DWMWA_SYSTEMBACKDROP_TYPE,
-    DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DwmSetWindowAttribute, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWINDOWATTRIBUTE,
+    DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
 };
 
 pub(crate) fn window_hwnd_raw(window: &Window) -> Option<isize> {
@@ -38,12 +38,17 @@ unsafe fn set_dwm_attribute<T>(hwnd: HWND, attr: DWMWINDOWATTRIBUTE, value: &T) 
     }
 }
 
-pub(crate) fn apply_backdrop(window: &Window) {
+pub(crate) fn apply_backdrop(window: &Window, enable: bool) {
     let Some(hwnd) = window_hwnd(window) else {
         return;
     };
+    let backdrop = if enable {
+        DWMSBT_TRANSIENTWINDOW
+    } else {
+        DWMSBT_NONE
+    };
     unsafe {
-        set_dwm_attribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &DWMSBT_TRANSIENTWINDOW);
+        set_dwm_attribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop);
     }
 }
 

@@ -264,7 +264,12 @@ impl RenderOnce for PleasantNumericUpDown {
 
         let was_focused = state.read(cx).was_focused;
         if was_focused && !is_focused {
-            commit_text(window, cx);
+            let commit_on_blur = commit_text.clone();
+            window
+                .spawn(cx, async move |cx| {
+                    let _ = cx.update(|window, cx| commit_on_blur(window, cx));
+                })
+                .detach();
         }
         state.update(cx, |s, _| s.was_focused = is_focused);
 

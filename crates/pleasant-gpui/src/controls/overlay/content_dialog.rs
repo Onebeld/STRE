@@ -573,9 +573,13 @@ impl<T: 'static> Render for ContentDialogView<T> {
                     .children(body_element),
             )
             .when_some(bottom_element, |this, bottom| {
-                let bottom_corners = ResolvedCorners::uniform(self.corner_radius)
-                    .inset(px(1.0), window.rem_size())
-                    .bottom_only();
+                let bottom_corners = ResolvedCorners::from_style_adapted(
+                    &self.style,
+                    self.corner_radius,
+                    px(1.0),
+                    window.rem_size(),
+                )
+                .bottom_only();
                 this.child(
                     div()
                         .w_full()

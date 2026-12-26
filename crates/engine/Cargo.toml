@@ -9,15 +9,15 @@ bench = []
 
 [dependencies]
 log = { workspace = true }
-serde = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
 
 duckdb = { version = "1.20001.0", features = ["appender-arrow"] }
 binrw = "0.15.2"
 flate2 = "1.1.11"
 rayon = "1.12.0"
-thiserror = "2.0.21"
-quick-xml = "0.42.0"
-mimalloc = "0.1.52"
+thiserror = "2.0.24"
+quick-xml = "0.43.0"
+mimalloc = "3.7.3"
 serde_json = "1.0.157"
 ahash = { version = "0.8.17", default-features = false }
 

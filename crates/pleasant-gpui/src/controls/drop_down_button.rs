@@ -147,6 +147,9 @@ impl RenderOnce for PleasantDropDownButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.with_suffix("open"), cx, |_, _| false);
         let controlled = self.open.is_some();
+        if self.disabled && !controlled && *state.read(cx) {
+            state.update(cx, |open, _| *open = false);
+        }
         let is_open = !self.disabled && self.open.unwrap_or_else(|| *state.read(cx));
 
         let (pointer_state, pointer) =
@@ -248,21 +251,22 @@ impl RenderOnce for PleasantDropDownButton {
                             .size(spx(12.0 * chevron_scale))
                             .text_color(chevron_color),
                     ),
-            )
-            .when(!self.disabled, |this| {
-                let toggle = set_open.clone();
-                this.cursor_pointer()
-                    .track_pointer(&pointer_state)
-                    .on_click(move |_, window, cx| toggle(!is_open, window, cx))
-                    .with_ripple(
-                        self.id.with_suffix("ripple"),
-                        RippleConfig::new(ripple_color),
-                        window,
-                        cx,
-                    )
-            });
+            );
 
         trigger.style().refine(&self.style);
+
+        let trigger = trigger.when(!self.disabled, |this| {
+            let toggle = set_open.clone();
+            this.cursor_pointer()
+                .track_pointer(&pointer_state)
+                .on_click(move |_, window, cx| toggle(!is_open, window, cx))
+                .with_ripple(
+                    self.id.with_suffix("ripple"),
+                    RippleConfig::new(ripple_color),
+                    window,
+                    cx,
+                )
+        });
 
         let dismiss = set_open;
         let flyout = self.flyout;
@@ -289,7 +293,7 @@ impl RenderOnce for PleasantDropDownButton {
                 let list_id = popup_id.with_suffix("menu-list");
                 this.max_width(spx(456.0))
                     .content_with_height(move |_, window, cx| {
-                        render_menu_list(list_id, menu_items, 3, close_menu, window, cx)
+                        render_menu_list(list_id, menu_items, is_open, 3, close_menu, window, cx)
                     })
             });
 

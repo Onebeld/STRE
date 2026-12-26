@@ -15,7 +15,9 @@ use gpui::{App, BorrowAppContext, Global, Rgba, SharedString};
 use log::error;
 use serde::{Deserialize, Serialize};
 use crate::storage::ConfigStorage;
+use crate::system_accent::SystemAccent;
 use crate::theme::{AppTheme, ThemeId};
+use crate::utils::color::pack_rgb;
 
 /// Window decoration and translucency preferences.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -41,6 +43,7 @@ impl Default for WindowSettings {
 
 /// Top-level persisted PleasantUI appearance and window configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PleasantSettings {
     /// Selected theme identifier.
     pub active_theme_id: ThemeId,
@@ -81,6 +84,22 @@ impl PleasantSettings {
 
     /// Resolves [`PleasantSettings::active_theme_id`] against available presets and custom themes.
     pub fn resolve_active_theme(&self) -> AppTheme {
+        self.resolve_active_theme_with_dark(false)
+    }
+
+    /// Resolves [`PleasantSettings::active_theme_id`], using `system_is_dark` when
+    /// [`ThemeId::System`] is selected.
+    pub fn resolve_active_theme_with_dark(&self, system_is_dark: bool) -> AppTheme {
+        if self.active_theme_id == ThemeId::System {
+            let mut theme = if system_is_dark {
+                AppTheme::dark()
+            } else {
+                AppTheme::light()
+            };
+            theme.id = ThemeId::System;
+            return theme;
+        }
+
         self.all_themes()
             .into_iter()
             .find(|t| t.id == self.active_theme_id)
@@ -117,6 +136,7 @@ impl PleasantSettingsManager {
         let active_theme = settings.resolve_active_theme();
 
         AppTheme::apply(active_theme, cx);
+        apply_accent_settings(&settings, cx);
 
         cx.set_global(Self {
             settings,
@@ -129,18 +149,62 @@ impl PleasantSettingsManager {
         &self.settings
     }
 
-    /// Mutates the settings in-place, persists them to storage, and reapplies the active theme.
+    /// Mutates the settings in-place, persists them to storage, and applies any theme or accent changes.
     pub fn update(cx: &mut App, f: impl FnOnce(&mut PleasantSettings)) {
-        let active_theme = cx.update_global::<Self, _>(|manager, _| {
+        let current_is_dark = cx.try_global::<AppTheme>().is_some_and(|t| t.is_dark);
+
+        let (theme_update, accent_snapshot) = cx.update_global::<Self, _>(|manager, _| {
+            let prev_theme_id = manager.settings.active_theme_id.clone();
+            let prev_custom_themes = manager.settings.custom_themes.clone();
+            let prev_use_sys_accent = manager.settings.use_system_accent;
+            let prev_custom_accent = manager.settings.custom_accent;
+
             f(&mut manager.settings);
             if let Err(err) = manager.storage.save(&manager.settings) {
                 error!("Failed to save PleasantSettings: {err}")
             }
-            manager.settings.resolve_active_theme()
+
+            let theme_changed = manager.settings.active_theme_id != prev_theme_id
+                || manager.settings.custom_themes != prev_custom_themes;
+            let accent_changed = manager.settings.use_system_accent != prev_use_sys_accent
+                || manager.settings.custom_accent != prev_custom_accent;
+
+            let next_theme = theme_changed.then(|| {
+                manager
+                    .settings
+                    .resolve_active_theme_with_dark(current_is_dark)
+            });
+            let next_accent = accent_changed.then_some((
+                manager.settings.use_system_accent,
+                manager.settings.custom_accent,
+            ));
+
+            (next_theme, next_accent)
         });
 
-        AppTheme::apply(active_theme, cx);
+        if let Some(active_theme) = theme_update {
+            AppTheme::apply(active_theme, cx);
+        }
+
+        if let Some((use_system, custom)) = accent_snapshot {
+            apply_accent_values(use_system, custom, cx);
+        }
 
         cx.refresh_windows();
+    }
+}
+
+fn apply_accent_settings(settings: &PleasantSettings, cx: &mut App) {
+    apply_accent_values(settings.use_system_accent, settings.custom_accent, cx);
+}
+
+fn apply_accent_values(use_system: bool, custom: Option<Rgba>, cx: &mut App) {
+    if !use_system
+        && let Some(rgba) = custom
+    {
+        let hex = pack_rgb(rgba.r * 255.0, rgba.g * 255.0, rgba.b * 255.0);
+        cx.set_global(SystemAccent::from_hex(hex));
+    } else {
+        SystemAccent::sync(cx);
     }
 }

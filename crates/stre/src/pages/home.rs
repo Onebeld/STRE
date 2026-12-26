@@ -1,6 +1,7 @@
 use std::time::Duration;
 use gpui::*;
 use pleasant_gpui::controls::button::PleasantButton;
+use pleasant_gpui::controls::overlay::PleasantOverlayHost;
 use pleasant_gpui::controls::overlay::message_box::{
     MessageBox, MessageBoxButton, MessageBoxButtonResult,
 };
@@ -17,6 +18,9 @@ pub enum HomeEvent {
     OpenSearch,
 }
 
+struct StartupPromptShown;
+impl Global for StartupPromptShown {}
+
 pub struct HomePage;
 
 impl EventEmitter<HomeEvent> for HomePage {}
@@ -28,6 +32,10 @@ impl HomePage {
     }
 
     fn schedule_startup_prompt(window: &mut Window, cx: &mut Context<Self>) {
+        if cx.has_global::<StartupPromptShown>() {
+            return;
+        }
+
         let status = cx
             .try_global::<DatabaseStatus>()
             .cloned()
@@ -45,13 +53,24 @@ impl HomePage {
             return;
         }
 
+        cx.set_global(StartupPromptShown);
         let window_handle = window.window_handle();
 
         cx.spawn(async move |this, cx| {
-            // Yield until PleasantWindow has mounted PleasantOverlayHost.
-            cx.background_executor()
-                .timer(Duration::from_millis(20))
-                .await;
+            // Wait until PleasantWindow mounts PleasantOverlayHost (bounded retry).
+            for _ in 0..30 {
+                let host_ready = window_handle
+                    .update(cx, |_, window, cx| {
+                        PleasantOverlayHost::for_window(window, cx).is_some()
+                    })
+                    .unwrap_or(false);
+                if host_ready {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+            }
 
             let prompt_future = window_handle
                 .update(cx, |_, window, cx| match &status {

@@ -100,6 +100,8 @@ impl PleasantScrollPhysics {
         {
             self.last_frame = Some(now);
             let (max_x, max_y) = handle.max_offset_f64();
+            let max_x = max_x.max(0.0);
+            let max_y = max_y.max(0.0);
             let tx = raw_tx.clamp(-max_x, 0.0);
             let ty = raw_ty.clamp(-max_y, 0.0);
             self.target_offset = Some((tx, ty));
@@ -127,6 +129,8 @@ impl PleasantScrollPhysics {
         {
             self.last_frame = Some(now);
             let (max_x, max_y) = handle.max_offset_f64();
+            let max_x = max_x.max(0.0);
+            let max_y = max_y.max(0.0);
             let (cur_x, cur_y) = handle.offset_f64();
 
             let raw_x = cur_x + self.inertia_velocity.0 * dt;
@@ -167,7 +171,10 @@ impl PleasantScrollPhysics {
         handle: &impl ScrollableHandle,
         cfg: PleasantScrollPhysicsConfig,
     ) -> bool {
+        self.last_external_revision = handle.external_revision();
         let (max_x, max_y) = handle.max_offset_f64();
+        let max_x = max_x.max(0.0);
+        let max_y = max_y.max(0.0);
 
         match delta {
             ScrollDelta::Lines(d) => {
@@ -228,6 +235,7 @@ impl PleasantScrollPhysics {
 
     pub fn begin_drag(&mut self, pos: Point<Pixels>, handle: &impl ScrollableHandle) {
         let p = (f32::from(pos.x) as f64, f32::from(pos.y) as f64);
+        self.last_external_revision = handle.external_revision();
         self.pointer_down = true;
         self.is_dragging = false;
         self.last_drag_end = None;
@@ -266,9 +274,18 @@ impl PleasantScrollPhysics {
         let now = Instant::now();
         if let Some(prev_time) = self.last_drag_time {
             let dt = now.duration_since(prev_time).as_secs_f64();
-            if dt > 0.001 {
-                let vx = if cfg.can_scroll_x { (px_x - self.last_drag_pos.0) / dt } else { 0.0 };
-                let vy = if cfg.can_scroll_y { (px_y - self.last_drag_pos.1) / dt } else { 0.0 };
+            if dt >= 0.004 {
+                const MAX_INERTIA_VELOCITY: f64 = 8000.0;
+                let vx = if cfg.can_scroll_x {
+                    ((px_x - self.last_drag_pos.0) / dt).clamp(-MAX_INERTIA_VELOCITY, MAX_INERTIA_VELOCITY)
+                } else {
+                    0.0
+                };
+                let vy = if cfg.can_scroll_y {
+                    ((px_y - self.last_drag_pos.1) / dt).clamp(-MAX_INERTIA_VELOCITY, MAX_INERTIA_VELOCITY)
+                } else {
+                    0.0
+                };
                 self.inertia_velocity.0 = self.inertia_velocity.0 * 0.4 + vx * 0.6;
                 self.inertia_velocity.1 = self.inertia_velocity.1 * 0.4 + vy * 0.6;
             }
@@ -432,8 +449,8 @@ pub(crate) fn register_drag_listeners<S, H>(
     });
 
     let up_state = state.clone();
-    window.on_mouse_event(move |_event: &MouseUpEvent, phase, _window, cx| {
-        if phase != DispatchPhase::Bubble {
+    window.on_mouse_event(move |event: &MouseUpEvent, phase, _window, cx| {
+        if phase != DispatchPhase::Bubble || event.button != MouseButton::Left {
             return;
         }
         up_state.update(cx, |s, cx| {

@@ -374,7 +374,7 @@ impl ListBoxState {
 pub struct PleasantListBox {
     id: ElementId,
     items: ItemSource,
-    selected_index: Option<usize>,
+    selected_index: Option<Option<usize>>,
     item_height: AbsoluteLength,
     preset: ListItemPreset,
     external_handle: Option<VirtualScrollHandle>,
@@ -566,23 +566,22 @@ impl PleasantListBox {
         EI: IntoElement,
     {
         struct Bucket<G, T> {
-            group: G,
+            group: Rc<G>,
             entries: Vec<(usize, RowKey, T)>,
         }
 
-        let mut group_map: HashMap<RowKey, usize> = HashMap::new();
+        let mut group_map: HashMap<Rc<G>, usize> = HashMap::new();
         let mut buckets: Vec<Bucket<G, T>> = Vec::new();
 
         for (source_index, item) in items.into_iter().enumerate() {
-            let g = group_key(&item);
-            let g_hash = hash_key(2, &g);
+            let g = Rc::new(group_key(&item));
             let i_hash = hash_key(1, &item_key(&item));
 
-            if let Some(&bucket_idx) = group_map.get(&g_hash) {
+            if let Some(&bucket_idx) = group_map.get(&g) {
                 buckets[bucket_idx].entries.push((source_index, i_hash, item));
             } else {
                 let bucket_idx = buckets.len();
-                group_map.insert(g_hash, bucket_idx);
+                group_map.insert(Rc::clone(&g), bucket_idx);
                 buckets.push(Bucket {
                     group: g,
                     entries: vec![(source_index, i_hash, item)],
@@ -602,7 +601,7 @@ impl PleasantListBox {
 
         for bucket in buckets {
             let group_count = bucket.entries.len();
-            let g_key = hash_key(2, &bucket.group);
+            let g_key = hash_key(2, bucket.group.as_ref());
             let group_rc = Rc::new(bucket.group);
             let header_fn = render_header.clone();
 
@@ -637,7 +636,7 @@ impl PleasantListBox {
     }
 
     pub fn selected_index(mut self, index: Option<usize>) -> Self {
-        self.selected_index = index;
+        self.selected_index = Some(index);
         self
     }
 
@@ -734,7 +733,19 @@ impl RenderOnce for PleasantListBox {
         let item_height_f32 = f32::from(self.item_height.to_pixels(window.rem_size())).max(1.0);
         let item_height_f64 = item_height_f32 as f64;
 
+        let state = window.use_keyed_state(self.id.with_suffix("lb-state"), cx, |_, _| {
+            ListBoxState::default()
+        });
+
         if self.items.is_empty() {
+            state.update(cx, |s, _| {
+                s.physics.cancel();
+                s.last_layout = None;
+                s.last_fingerprint = None;
+                s.last_row_positions.clear();
+                s.entrance_anims.clear();
+                s.reposition_anims.clear();
+            });
             if let Some(ref handle) = self.external_handle {
                 let (w, h) = handle.viewport_size_f64();
                 handle.update_metrics(size(px(w as f32), px(h as f32)), 0, item_height_f64);
@@ -749,10 +760,6 @@ impl RenderOnce for PleasantListBox {
             empty.style().refine(&self.style);
             return empty.into_any_element();
         }
-
-        let state = window.use_keyed_state(self.id.with_suffix("lb-state"), cx, |_, _| {
-            ListBoxState::default()
-        });
 
         let (handle, internal_selected, known_viewport) = {
             let s = state.read(cx);
@@ -784,7 +791,8 @@ impl RenderOnce for PleasantListBox {
 
         step_scroll_physics(&state, &handle, physics_cfg, window, cx);
 
-        let effective_selected = self.selected_index.or(internal_selected);
+        let controlled = self.selected_index.is_some();
+        let effective_selected = self.selected_index.unwrap_or(internal_selected);
         let (_, vp_h) = handle.viewport_size_f64();
         let effective_vp_h = if vp_h > 0.5 { vp_h } else { 400.0 };
 
@@ -864,7 +872,7 @@ impl RenderOnce for PleasantListBox {
                 Some(item_index) => {
                     let is_selected = effective_selected == Some(item_index);
                     let content = self.items.render_row(row_index, window, cx);
-                    let item_id = self.id.with_index(row_index % SLOT_POOL_SIZE);
+                    let item_id = self.id.with_index(row_key.0 as usize);
 
                     let click_state = state.clone();
                     let item_on_change = on_change.clone();
@@ -887,10 +895,12 @@ impl RenderOnce for PleasantListBox {
                                 return;
                             }
                             if !is_selected {
-                                click_state.update(cx, |s, cx| {
-                                    s.selected_index = Some(item_index);
-                                    cx.notify();
-                                });
+                                if !controlled {
+                                    click_state.update(cx, |s, cx| {
+                                        s.selected_index = Some(item_index);
+                                        cx.notify();
+                                    });
+                                }
                                 if let Some(ref cb) = item_on_change {
                                     cb(item_index, window, cx);
                                 }

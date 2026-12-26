@@ -68,7 +68,7 @@ fn local_date_time_parts() -> (i32, u8, u8, u8, u8, u8) {
     )
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, target_pointer_width = "64"))]
 fn local_date_time_parts() -> (i32, u8, u8, u8, u8, u8) {
     #[repr(C)]
     struct PosixTm {
@@ -78,15 +78,19 @@ fn local_date_time_parts() -> (i32, u8, u8, u8, u8, u8) {
         tm_mday: i32,
         tm_mon: i32,
         tm_year: i32,
-        _rest: [usize; 8],
+        tm_wday: i32,
+        tm_yday: i32,
+        tm_isdst: i32,
+        tm_gmtoff: i64,
+        tm_zone: *const u8,
     }
     unsafe extern "C" {
-        fn localtime_r(timep: *const isize, result: *mut PosixTm) -> *mut PosixTm;
+        fn localtime_r(timep: *const i64, result: *mut PosixTm) -> *mut PosixTm;
     }
 
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as isize)
+        .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
     let mut tm = PosixTm {
         tm_sec: 0,
@@ -95,12 +99,16 @@ fn local_date_time_parts() -> (i32, u8, u8, u8, u8, u8) {
         tm_mday: 1,
         tm_mon: 0,
         tm_year: 70,
-        _rest: [0; 8],
+        tm_wday: 0,
+        tm_yday: 0,
+        tm_isdst: -1,
+        tm_gmtoff: 0,
+        tm_zone: std::ptr::null(),
     };
     let ptr = unsafe { localtime_r(&secs, &mut tm) };
     if ptr.is_null() {
-        let d = PleasantDate::civil_from_days((secs as i64).div_euclid(86_400));
-        let sod = (secs as i64).rem_euclid(86_400);
+        let d = PleasantDate::civil_from_days(secs.div_euclid(86_400));
+        let sod = secs.rem_euclid(86_400);
         return (
             d.year,
             d.month,
@@ -120,7 +128,7 @@ fn local_date_time_parts() -> (i32, u8, u8, u8, u8, u8) {
     )
 }
 
-#[cfg(not(any(target_os = "windows", unix)))]
+#[cfg(not(any(target_os = "windows", all(unix, target_pointer_width = "64"))))]
 fn local_date_time_parts() -> (i32, u8, u8, u8, u8, u8) {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)

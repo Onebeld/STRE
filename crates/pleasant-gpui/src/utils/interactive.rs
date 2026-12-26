@@ -40,10 +40,13 @@ pub fn use_pointer_state(
 ) -> (Entity<PointerState>, PointerState) {
     let state = window.use_keyed_state(id.into(), cx, |_, _| PointerState::default());
     let snapshot = if disabled {
-        state.update(cx, |s, _| {
-            s.hovered = false;
-            s.pressed = false;
-        });
+        let current = *state.read(cx);
+        if current.hovered || current.pressed {
+            state.update(cx, |s, _| {
+                s.hovered = false;
+                s.pressed = false;
+            });
+        }
         PointerState::default()
     } else {
         *state.read(cx)

@@ -80,11 +80,9 @@ impl RenderOnce for PleasantCaptionButtons {
                 .child(btn)
         };
 
-        let maximize_icon = if is_maximized {
-            PleasantIcon::CLOSE
-        } else {
-            PleasantIcon::SQUARE
-        };
+        // TODO: replace with a dedicated restore icon once available; avoid reusing CLOSE.
+        let _ = is_maximized;
+        let maximize_icon = PleasantIcon::SQUARE;
 
         div()
             .id(self.id.clone())

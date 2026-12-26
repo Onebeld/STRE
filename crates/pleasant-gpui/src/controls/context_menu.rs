@@ -124,6 +124,7 @@ impl RenderOnce for PleasantContextMenu {
         };
         let close_for_popup = on_dismiss.clone();
         let close_for_list = on_dismiss;
+        let open = self.open;
         let items = self.items;
         let max_width = self.max_width;
         let min_height = self.min_height;
@@ -148,6 +149,7 @@ impl RenderOnce for PleasantContextMenu {
                 let content = render_menu_list(
                     list_id,
                     items,
+                    open,
                     priority + 1,
                     close_for_list,
                     window,
@@ -162,7 +164,7 @@ impl RenderOnce for PleasantContextMenu {
                     .child(div().mx(spx(1.0)).my(spx(2.0)).child(content))
             });
 
-        *popup.style() = self.style;
+        popup.style().refine(&self.style);
         popup
     }
 }
@@ -259,7 +261,7 @@ impl RenderOnce for ContextMenuHost {
                     }),
             );
 
-        *host.style() = self.style;
+        host.style().refine(&self.style);
         host
     }
 }

@@ -323,13 +323,20 @@ struct WindowSnackbarQueue {
 }
 
 #[derive(Default)]
-struct SnackbarQueueRegistry {
+pub(super) struct SnackbarQueueRegistry {
     queues: HashMap<WindowId, WindowSnackbarQueue>,
 }
 
 impl Global for SnackbarQueueRegistry {}
 
 impl SnackbarQueueRegistry {
+    pub(super) fn clear_window(window_id: WindowId, cx: &mut App) {
+        if cx.has_global::<Self>() {
+            cx.update_global::<Self, _>(|reg, _| {
+                reg.queues.remove(&window_id);
+            });
+        }
+    }
     fn ensure_global(cx: &mut App) {
         if !cx.has_global::<Self>() {
             cx.set_global(Self::default());
@@ -408,6 +415,9 @@ impl SnackbarQueueRegistry {
         });
 
         let Some(host) = host.upgrade() else {
+            cx.update_global::<Self, _>(|reg, _| {
+                reg.queues.remove(&window_id);
+            });
             return;
         };
 
@@ -903,7 +913,7 @@ impl Render for PleasantSnackbarView {
                                 })
                                 .child(
                                     div()
-                                        .when(!is_open, |msg| msg.whitespace_nowrap())
+                                        .when(!is_open && !is_measuring, |msg| msg.whitespace_nowrap())
                                         .child(self.message.clone()),
                                 ),
                         )

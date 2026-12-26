@@ -53,11 +53,29 @@ where
     }
 
     fn save(&self, config: &T) -> StorageResult<()> {
-        if let Some(parent) = self.path.parent() {
+        if let Some(parent) = self.path.parent()
+            && !parent.as_os_str().is_empty()
+        {
             fs::create_dir_all(parent)?;
         }
         let json = serde_json::to_string_pretty(config)?;
-        fs::write(&self.path, json)?;
+        let tmp_name = format!(
+            ".{}.tmp.{}",
+            self.path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("config"),
+            std::process::id()
+        );
+        let tmp_path = self.path.with_file_name(tmp_name);
+        if let Err(err) = fs::write(&tmp_path, json) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err.into());
+        }
+        if let Err(err) = fs::rename(&tmp_path, &self.path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err.into());
+        }
         Ok(())
     }
 }

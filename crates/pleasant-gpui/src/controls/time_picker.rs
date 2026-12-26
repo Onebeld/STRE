@@ -131,6 +131,9 @@ impl RenderOnce for PleasantTimePicker {
             }
         });
 
+        if self.disabled && state.read(cx).open {
+            state.update(cx, |s, _| s.open = false);
+        }
         let controlled = self.selected_time.is_some();
         let snapshot = *state.read(cx);
         let active_time = self.selected_time.unwrap_or(snapshot.selected);

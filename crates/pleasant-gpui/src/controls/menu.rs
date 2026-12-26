@@ -326,7 +326,7 @@ impl RenderOnce for PleasantMenu {
                     .priority(2)
                     .on_dismiss(move |window, cx| dismiss_cb(window, cx))
                     .content_with_height(move |_, window, cx| {
-                        render_menu_list(list_id, submenu, 3, close_inside, window, cx)
+                        render_menu_list(list_id, submenu, is_open, 3, close_inside, window, cx)
                     })
                     .into_any_element()
             } else {
@@ -337,7 +337,7 @@ impl RenderOnce for PleasantMenu {
         });
 
         let mut bar = h_stack().gap(spx(2.0)).children(children);
-        *bar.style() = self.style;
+        bar.style().refine(&self.style);
         bar
     }
 }
@@ -345,6 +345,7 @@ impl RenderOnce for PleasantMenu {
 pub(crate) fn render_menu_list(
     list_id: ElementId,
     items: Vec<PleasantMenuItem>,
+    is_open: bool,
     popup_priority: usize,
     on_close_all: SharedActionHandler,
     window: &mut Window,
@@ -353,7 +354,10 @@ pub(crate) fn render_menu_list(
     let open_submenu = window.use_keyed_state(list_id.with_suffix("open-sub"), cx, |_, _| {
         None::<usize>
     });
-    let active_sub = *open_submenu.read(cx);
+    if !is_open && open_submenu.read(cx).is_some() {
+        open_submenu.update(cx, |s, _| *s = None);
+    }
+    let active_sub = if is_open { *open_submenu.read(cx) } else { None };
     let has_leading = items.iter().any(PleasantMenuItem::has_leading_indicator);
 
     let theme = cx.global::<AppTheme>();
@@ -497,6 +501,12 @@ pub(crate) fn render_menu_list(
                                     cx.notify();
                                 });
                             } else {
+                                sub_click.update(cx, |s, cx| {
+                                    if s.is_some() {
+                                        *s = None;
+                                        cx.notify();
+                                    }
+                                });
                                 if let Some(cb) = &on_click {
                                     cb(window, cx);
                                 }
@@ -532,6 +542,7 @@ pub(crate) fn render_menu_list(
                             render_menu_list(
                                 sub_list_id,
                                 submenu,
+                                is_sub_open,
                                 popup_priority + 1,
                                 close_child,
                                 window,

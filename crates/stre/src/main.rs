@@ -53,6 +53,13 @@ fn main() {
 
     cleanup_old_logs(&log_dir, 15);
 
+    let settings_dir = get_settings_dir().ok();
+    let app_config: AppSettings = settings_dir
+        .as_ref()
+        .map(|dir| JsonFileStorage::new(dir.join("app.json")).load().unwrap_or_default())
+        .unwrap_or_default();
+    rust_i18n::set_locale(&app_config.locale);
+
     #[cfg(windows)]
     if !check::dx_check::is_dx11_supported() {
         log::error!("Critical error: The graphics card does not support hardware DirectX 11 (Feature Level 11_0)");
@@ -60,18 +67,13 @@ fn main() {
         std::process::exit(1);
     }
 
-    application().run(|cx| {
+    application().run(move |cx| {
         init(cx);
-        
-        if let Ok(settings_dir) = get_settings_dir() {
-            let app_storage = JsonFileStorage::new(settings_dir.join("app.json"));
-            let app_config: AppSettings = app_storage.load().unwrap_or_default();
 
+        if let Some(ref settings_dir) = settings_dir {
             pleasant_gpui::apply(cx, settings_dir.join("pleasant_gpui.json"));
-            rust_i18n::set_locale(&app_config.locale);
-
-            cx.set_global(app_config);
         }
+        cx.set_global(app_config);
 
         cx.set_global(check_database_status());
 

@@ -76,12 +76,16 @@ impl PleasantOverlayHost {
             reg.hosts.insert(window_id, weak);
         });
 
+        let entity_id = cx.entity_id();
         cx.on_release(move |_, cx| {
             if cx.has_global::<OverlayRegistry>() {
                 cx.update_global::<OverlayRegistry, _>(|reg, _| {
-                    reg.hosts.remove(&window_id);
+                    if reg.hosts.get(&window_id).is_some_and(|w| w.entity_id() == entity_id) {
+                        reg.hosts.remove(&window_id);
+                    }
                 });
             }
+            snackbar::SnackbarQueueRegistry::clear_window(window_id, cx);
         })
             .detach();
 

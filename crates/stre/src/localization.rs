@@ -3,8 +3,6 @@ use std::sync::OnceLock;
 use gpui::*;
 use rust_i18n::t;
 use sys_locale::get_locale;
-use pleasant_gpui::storage::{ConfigStorage, JsonFileStorage};
-use crate::get_settings_dir;
 use crate::settings::AppSettings;
 
 #[derive(Debug, Clone)]
@@ -50,10 +48,7 @@ pub fn switch_app_locale(new_locale: &str, cx: &mut App) {
         cfg.clone()
     });
 
-    if let Ok(settings_dir) = get_settings_dir() {
-        let storage = JsonFileStorage::new(settings_dir.join("app.json"));
-        let _ = storage.save(&updated);
-    }
+    updated.save();
 
     cx.refresh_windows();
 }

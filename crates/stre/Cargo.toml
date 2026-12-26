@@ -18,7 +18,7 @@ log = { workspace = true }
 
 sys-locale = "0.3.2"
 fern = { version = "0.7.1", features = ["date-based", "colored"] }
-chrono = "0.4.45"
+chrono = "0.4.46"
 winreg = "0.56.0"
 
 [build-dependencies]

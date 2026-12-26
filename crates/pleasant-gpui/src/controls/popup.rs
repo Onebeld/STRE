@@ -14,6 +14,7 @@
 //! # let _ = popup;
 //! ```
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use gpui::*;
@@ -32,6 +33,74 @@ const DEFAULT_OPEN_DURATION: Duration = Duration::from_millis(150);
 const DEFAULT_CLOSE_DURATION: Duration = Duration::from_millis(55);
 const DEFAULT_SLIDE_DISTANCE: f32 = 15.0;
 const POINTER_CURSOR_OFFSET: f32 = 16.0;
+
+type PopupEntry = (usize, WeakEntity<Option<Bounds<Pixels>>>);
+
+#[derive(Default)]
+pub(crate) struct ActivePopupRegistry {
+    popups: HashMap<WindowId, Vec<PopupEntry>>,
+}
+
+impl Global for ActivePopupRegistry {}
+
+impl ActivePopupRegistry {
+    pub(crate) fn contains_any(
+        window_id: WindowId,
+        pos: Point<Pixels>,
+        cx: &App,
+    ) -> bool {
+        Self::contains_higher_priority(window_id, 0, pos, cx)
+            || cx
+                .try_global::<Self>()
+                .and_then(|reg| reg.popups.get(&window_id))
+                .is_some_and(|entries| {
+                    entries.iter().any(|(_, weak)| {
+                        weak.upgrade()
+                            .and_then(|e| *e.read(cx))
+                            .is_some_and(|b| b.contains(&pos))
+                    })
+                })
+    }
+
+    fn register(
+        window_id: WindowId,
+        priority: usize,
+        bounds: &Entity<Option<Bounds<Pixels>>>,
+        cx: &mut App,
+    ) {
+        if !cx.has_global::<Self>() {
+            cx.set_global(Self::default());
+        }
+        let target_id = bounds.entity_id();
+        let weak = bounds.downgrade();
+        cx.update_global::<Self, _>(|reg, _| {
+            let entries = reg.popups.entry(window_id).or_default();
+            entries.retain(|(_, w)| w.entity_id() != target_id && w.upgrade().is_some());
+            entries.push((priority, weak));
+        });
+    }
+
+    fn contains_higher_priority(
+        window_id: WindowId,
+        min_priority: usize,
+        pos: Point<Pixels>,
+        cx: &App,
+    ) -> bool {
+        let Some(reg) = cx.try_global::<Self>() else {
+            return false;
+        };
+        let Some(entries) = reg.popups.get(&window_id) else {
+            return false;
+        };
+        entries.iter().any(|(prio, weak)| {
+            *prio > min_priority
+                && weak
+                    .upgrade()
+                    .and_then(|e| *e.read(cx))
+                    .is_some_and(|b| b.contains(&pos))
+        })
+    }
+}
 
 type PopupContent = Box<dyn FnOnce(Pixels, &mut Window, &mut App) -> AnyElement>;
 
@@ -259,7 +328,15 @@ impl RenderOnce for PleasantPopup {
         };
 
         if !self.open && progress <= 0.01 {
+            if bounds_state.read(cx).is_some() {
+                bounds_state.update(cx, |s, _| *s = None);
+            }
             return Empty.into_any_element();
+        }
+
+        let window_id = window.window_handle().window_id();
+        if self.open && self.interactive {
+            ActivePopupRegistry::register(window_id, self.priority, &bounds_state, cx);
         }
 
         let measured = *bounds_state.read(cx);
@@ -385,15 +462,23 @@ impl RenderOnce for PleasantPopup {
             .shadow(self.shadow.into_box_shadows_scaled(progress, scale))
             .child(bounds_tracker)
             .when(self.interactive, |this| {
+                let popup_priority = self.priority;
                 this.stop_click_propagation().when(self.open, |this| {
                     this.occlude().on_mouse_down_out(move |event, window, cx| {
                         let inside_anchor = anchor.contains(&event.position);
                         let inside_popup = bounds_state
                             .read(cx)
                             .is_some_and(|pb| pb.contains(&event.position));
+                        let inside_child_popup = ActivePopupRegistry::contains_higher_priority(
+                            window_id,
+                            popup_priority,
+                            event.position,
+                            cx,
+                        );
 
                         if !inside_anchor
                             && !inside_popup
+                            && !inside_child_popup
                             && let Some(ref cb) = on_dismiss
                         {
                             cb(window, cx);

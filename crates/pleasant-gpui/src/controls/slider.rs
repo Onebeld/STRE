@@ -339,8 +339,8 @@ impl RenderOnce for PleasantSlider {
                 });
 
                 let up_state = drag_state.clone();
-                window.on_mouse_event(move |_event: &MouseUpEvent, phase, _window, cx| {
-                    if phase != DispatchPhase::Bubble {
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, _window, cx| {
+                    if phase != DispatchPhase::Bubble || event.button != MouseButton::Left {
                         return;
                     }
                     up_state.update(cx, |s, cx| {
@@ -441,8 +441,9 @@ impl RenderOnce for PleasantSlider {
             .when(!self.disabled, |this| {
                 let down_state = state.clone();
                 let down_apply = apply_value.clone();
+                let up_state = state.clone();
+                let up_out_state = state.clone();
                 this.on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                    cx.stop_propagation();
                     let bounds = down_state.read(cx).track_bounds;
                     down_state.update(cx, |s, cx| {
                         s.focus_handle.focus(window, cx);
@@ -458,6 +459,22 @@ impl RenderOnce for PleasantSlider {
                         );
                         down_apply(ratio_to_value(next_ratio, min, max), window, cx);
                     }
+                })
+                .on_mouse_up(MouseButton::Left, move |_, _window, cx| {
+                    up_state.update(cx, |s, cx| {
+                        if s.is_dragging {
+                            s.is_dragging = false;
+                            cx.notify();
+                        }
+                    });
+                })
+                .on_mouse_up_out(MouseButton::Left, move |_, _window, cx| {
+                    up_out_state.update(cx, |s, cx| {
+                        if s.is_dragging {
+                            s.is_dragging = false;
+                            cx.notify();
+                        }
+                    });
                 })
             });
 
@@ -514,13 +531,19 @@ impl RenderOnce for PleasantSlider {
             })
             .when(self.disabled, |this| this.opacity(DISABLED_OPACITY).cursor_not_allowed())
             .when(!self.disabled, |this| {
+                let key_state = state.clone();
                 this.cursor_pointer()
                     .track_focus(&focus_handle)
                     .track_pointer(&pointer_state)
                     .on_key_down(move |ev, window, cx| {
+                        let cur = if controlled {
+                            current_value
+                        } else {
+                            key_state.read(cx).value
+                        };
                         let next = match ev.keystroke.key.as_str() {
-                            "left" | "down" => Some(current_value - key_step),
-                            "right" | "up" => Some(current_value + key_step),
+                            "left" | "down" => Some(cur - key_step),
+                            "right" | "up" => Some(cur + key_step),
                             "home" => Some(min),
                             "end" => Some(max),
                             _ => None,
@@ -557,11 +580,7 @@ fn position_to_ratio(
 }
 
 pub(crate) fn value_to_ratio(value: f64, min: f64, max: f64) -> f32 {
-    let span = max - min;
-    if span <= f64::EPSILON {
-        return 0.0;
-    }
-    ((value - min) / span).clamp(0.0, 1.0) as f32
+    crate::utils::progress::normalize_progress(value, min, max)
 }
 
 pub(crate) fn ratio_to_value(ratio: f32, min: f64, max: f64) -> f64 {
@@ -577,6 +596,9 @@ pub(crate) fn snap_slider_value(
     snap_to_ticks: bool,
     ticks: &[f64],
 ) -> f64 {
+    if !value.is_finite() {
+        return min;
+    }
     let clamped = value.clamp(min, max);
     if snap_to_ticks {
         if !ticks.is_empty() {

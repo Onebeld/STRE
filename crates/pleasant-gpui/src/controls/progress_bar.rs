@@ -165,7 +165,7 @@ impl RenderOnce for PleasantProgressBar {
             let elapsed = use_indeterminate_elapsed(
                 self.id.with_suffix("indet-clock"),
                 self.disabled,
-                false,
+                true,
                 window,
                 cx,
             );

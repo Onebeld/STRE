@@ -103,7 +103,8 @@ impl Lerp for TextBoxVisual {
 #[derive(Default)]
 struct TextBoxChromeState {
     revealed: bool,
-    mask_initialized: bool,
+    last_password: bool,
+    configured_textarea_id: Option<EntityId>,
     scrollbar_ctx: Rc<RefCell<Option<EditorScrollbarContext>>>,
     scroll_physics: PleasantScrollPhysics,
 }
@@ -298,18 +299,29 @@ impl RenderOnce for PleasantTextBox {
             TextBoxChromeState::default()
         });
 
-        let (revealed, needs_mask_init, scrollbar_ctx_slot) = chrome.update(cx, |c, _| {
-            let init_mask = self.password && !c.mask_initialized;
-            if init_mask {
-                c.mask_initialized = true;
-            }
-            (c.revealed, init_mask, c.scrollbar_ctx.clone())
-        });
+        let (revealed, needs_mask_sync, scrollbar_ctx_slot, configured_textarea_id) =
+            chrome.update(cx, |c, _| {
+                let mut sync_mask = false;
+                if self.password != c.last_password {
+                    c.last_password = self.password;
+                    c.revealed = false;
+                    sync_mask = true;
+                } else if self.password && is_empty && c.revealed {
+                    c.revealed = false;
+                    sync_mask = true;
+                }
+                (
+                    c.revealed,
+                    sync_mask,
+                    c.scrollbar_ctx.clone(),
+                    c.configured_textarea_id,
+                )
+            });
 
-        if needs_mask_init
+        if needs_mask_sync
             && let TextBoxBackend::SingleLine(ref state) = self.backend
         {
-            state.update(cx, |s, cx| s.set_masked(true, window, cx));
+            state.update(cx, |s, cx| s.set_masked(self.password && !revealed, window, cx));
         }
 
         let physics_cfg = PleasantScrollPhysicsConfig {
@@ -350,16 +362,23 @@ impl RenderOnce for PleasantTextBox {
                 Input::new(state).into_any_element()
             }
             TextBoxBackend::MultiLine(state) => {
+                let textarea_id = state.entity_id();
+                let needs_sb = configured_textarea_id != Some(textarea_id);
                 let sb_id = self.id.with_suffix("scrollbar");
                 state.update(cx, |s, cx| {
                     configure_editor!(s, cx);
-                    s.set_scrollbar_renderer(Some(pleasant_textarea_scrollbar(
-                        sb_id,
-                        state.clone(),
-                        scrollbar_ctx_slot.clone(),
-                        true,
-                    )));
+                    if needs_sb {
+                        s.set_scrollbar_renderer(Some(pleasant_textarea_scrollbar(
+                            sb_id,
+                            state.clone(),
+                            scrollbar_ctx_slot.clone(),
+                            true,
+                        )));
+                    }
                 });
+                if needs_sb {
+                    chrome.update(cx, |c, _| c.configured_textarea_id = Some(textarea_id));
+                }
                 Textarea::new(state).into_any_element()
             }
         };
@@ -378,9 +397,22 @@ impl RenderOnce for PleasantTextBox {
                             let textarea_wheel = textarea_wheel.clone();
                             let ctx_slot = ctx_slot.clone();
 
-                            window.on_mouse_event(move |event: &ScrollEvent, phase, _window, cx| {
+                            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                                 if phase != DispatchPhase::Capture
                                     || !bounds.contains(&event.position)
+                                {
+                                    return;
+                                }
+                                let window_id = window.window_handle().window_id();
+                                if crate::controls::overlay::PleasantOverlayHost::for_window(
+                                    window, cx,
+                                )
+                                .is_some_and(|h| h.read(cx).has_modals())
+                                    || crate::controls::popup::ActivePopupRegistry::contains_any(
+                                        window_id,
+                                        event.position,
+                                        cx,
+                                    )
                                 {
                                     return;
                                 }
@@ -424,7 +456,7 @@ impl RenderOnce for PleasantTextBox {
             .id(self.id.clone())
             .relative()
             .min_w(spx(64.0))
-            .h(spx(32.0))
+            .when(!is_multiline, |this| this.h(spx(32.0)))
             .when(is_multiline, |this| this.items_start())
             .rounded(corner_radius)
             .bg(visual.bg)

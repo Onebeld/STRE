@@ -187,19 +187,21 @@ impl SearchPage {
                 .await;
 
             let _ = this.update(cx, |view, cx| {
-                if view.search_generation != generation {
-                    return;
-                }
-                view.is_loading = false;
                 match initial {
                     Ok((types, addons, items)) => {
                         view.available_types = types;
                         view.available_addons = addons;
-                        view.results = items;
-                        view.results_generation += 1;
-                        view.selected_index = None;
+                        if view.search_generation == generation {
+                            view.is_loading = false;
+                            view.results = items;
+                            view.results_generation += 1;
+                            view.selected_index = None;
+                        }
                     }
                     Err(err) => {
+                        if view.search_generation == generation {
+                            view.is_loading = false;
+                        }
                         log::error!("Failed to load initial tuning search data: {}", err);
                     }
                 }
@@ -930,7 +932,7 @@ impl Render for SearchPage {
                                             .child(
                                                 PleasantButton::new("btn-open-xml")
                                                     .label(t!("tuning-search.actions.open-xml"))
-                                                    .disabled(!has_selection)
+                                                    .disabled(true)
                                                     .on_click(cx.listener(|this, _, window, cx| {
                                                         if let Some(entry) = this.selected_entry() {
                                                             open_tuning_xml(entry, window, cx);

@@ -22,6 +22,9 @@ pub enum XmlProcessError {
     #[error("The <I>/<M> tuning element is missing the required attribute '{0}'")]
     MissingTuningAttribute(&'static str),
 
+    #[error("Invalid XML comment at byte offset {0} (contains '--' or ends with '-')")]
+    InvalidXmlComment(usize),
+
     #[error("Empty XML document")]
     EmptyDocument,
 

@@ -156,11 +156,19 @@ pub fn show_indexing_progress(
                         }));
 
                         let worker_shared = Arc::clone(&shared);
+                        let worker_done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                        let worker_done_flag = Arc::clone(&worker_done);
                         std::thread::spawn(move || {
-                            let outcome = execute_indexing_job(&export_data, &worker_shared);
+                            let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                                || execute_indexing_job(&export_data, &worker_shared),
+                            )) {
+                                Ok(res) => res,
+                                Err(_) => Err("Indexing worker panicked unexpectedly".to_string()),
+                            };
                             if let Ok(mut guard) = worker_shared.lock() {
                                 guard.result = Some(outcome);
                             }
+                            worker_done_flag.store(true, std::sync::atomic::Ordering::Release);
                         });
 
                         window.spawn(cx, async move |cx| {
@@ -171,14 +179,19 @@ pub fn show_indexing_progress(
                                     .timer(Duration::from_millis(50))
                                     .await;
 
-                                let (current_stage, maybe_result) = {
-                                    let Ok(mut guard) = shared.lock() else {
-                                        break;
+                                let (current_stage, maybe_result, poisoned) =
+                                    match shared.lock() {
+                                        Ok(mut guard) => (guard.stage, guard.result.take(), false),
+                                        Err(_) => (
+                                            IndexingStage::Completed,
+                                            Some(Err(
+                                                "Indexing worker terminated unexpectedly".to_string(),
+                                            )),
+                                            true,
+                                        ),
                                     };
-                                    (guard.stage, guard.result.take())
-                                };
 
-                                if last_stage.as_ref() != Some(&current_stage) {
+                                if !poisoned && last_stage.as_ref() != Some(&current_stage) {
                                     last_stage = Some(current_stage);
                                     let text = format_stage_text(&current_stage);
                                     let _ = cx.update(|_window, cx| {
@@ -190,7 +203,16 @@ pub fn show_indexing_progress(
                                     });
                                 }
 
-                                if let Some(result) = maybe_result {
+                                let final_result = maybe_result.or_else(|| {
+                                    worker_done
+                                        .load(std::sync::atomic::Ordering::Acquire)
+                                        .then(|| {
+                                            Err("Indexing worker finished without a result"
+                                                .to_string())
+                                        })
+                                });
+
+                                if let Some(result) = final_result {
                                     let _ = cx.update(|window, cx| {
                                         handle.close(TaskOutcome::Completed(result), window, cx);
                                     });

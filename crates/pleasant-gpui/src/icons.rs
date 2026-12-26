@@ -158,6 +158,7 @@ struct RasterCacheKey {
     color: Option<[u8; 4]>,
 }
 
+const MAX_RASTER_CACHE_ENTRIES: usize = 512;
 static SVG_META_CACHE: LazyLock<Mutex<HashMap<(usize, usize), SvgMeta>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -423,7 +424,7 @@ impl Element for PleasantIconView {
 
         let rotation = self.rotation;
 
-        style.paint(bounds, window, cx, |window, _cx| {
+        style.paint(bounds, window, cx, |window, cx| {
             let rem_size = window.rem_size();
             let content = content_bounds(bounds, style, rem_size);
             let w = f32::from(content.size.width);
@@ -468,6 +469,7 @@ impl Element for PleasantIconView {
                     angle_qdeg,
                     color: tint,
                 },
+                cx,
             );
             let corner_radii = style.corner_radii.to_pixels(rem_size);
             let _ = window.paint_image(paint_bounds, paint_bounds, corner_radii, render_image, 0, false);
@@ -518,7 +520,11 @@ fn rgba_to_bytes(rgba: Rgba) -> [u8; 4] {
     [to_u8(rgba.r), to_u8(rgba.g), to_u8(rgba.b), to_u8(rgba.a)]
 }
 
-fn rasterize_cached(raw_svg: &'static [u8], params: RasterParams) -> Arc<RenderImage> {
+fn rasterize_cached(
+    raw_svg: &'static [u8],
+    params: RasterParams,
+    cx: &mut App,
+) -> Arc<RenderImage> {
     let key = RasterCacheKey {
         svg_ptr: raw_svg.as_ptr() as usize,
         svg_len: raw_svg.len(),
@@ -538,22 +544,50 @@ fn rasterize_cached(raw_svg: &'static [u8], params: RasterParams) -> Arc<RenderI
 
     let rendered = rasterize_svg(raw_svg, params).unwrap_or_else(|| Arc::clone(&EMPTY_IMAGE));
 
-    let mut cache = RASTER_CACHE.lock().expect("icon raster cache poisoned");
-    Arc::clone(cache.entry(key).or_insert(rendered))
+    let mut evicted = Vec::new();
+    let result = {
+        let mut cache = RASTER_CACHE.lock().expect("icon raster cache poisoned");
+        if cache.len() >= MAX_RASTER_CACHE_ENTRIES && !cache.contains_key(&key) {
+            let remove_count = cache.len() / 2;
+            let keys_to_remove: Vec<RasterCacheKey> =
+                cache.keys().take(remove_count).copied().collect();
+            for old_key in keys_to_remove {
+                if let Some(img) = cache.remove(&old_key) {
+                    evicted.push(img);
+                }
+            }
+        }
+        Arc::clone(cache.entry(key).or_insert(rendered))
+    };
+
+    drop_render_images(evicted, cx);
+    result
 }
 
 fn rasterize_svg(raw_svg: &[u8], params: RasterParams) -> Option<Arc<RenderImage>> {
     let svg_bytes: Cow<'_, [u8]> = match (params.kind, params.color) {
-        (IconKind::Colored, Some([r, g, b, _])) => {
+        (IconKind::Colored, Some([r, g, b, a])) => {
             let svg_str = std::str::from_utf8(raw_svg).ok()?;
-            let hex = format!("#{r:02x}{g:02x}{b:02x}");
-            Cow::Owned(svg_str.replace("currentColor", &hex).into_bytes())
+            let replacement = if a == 255 {
+                format!("#{r:02x}{g:02x}{b:02x}")
+            } else {
+                let alpha = (a as f32) / 255.0;
+                format!("rgba({r},{g},{b},{alpha:.3})")
+            };
+            Cow::Owned(svg_str.replace("currentColor", &replacement).into_bytes())
         }
         _ => Cow::Borrowed(raw_svg),
     };
 
     let tree = Tree::from_data(&svg_bytes, &Options::default()).ok()?;
     let svg_size = tree.size();
+    if !svg_size.width().is_finite()
+        || !svg_size.height().is_finite()
+        || svg_size.width() <= 0.0
+        || svg_size.height() <= 0.0
+    {
+        return None;
+    }
     let sx = params.base_w_px as f32 / svg_size.width();
     let sy = params.base_h_px as f32 / svg_size.height();
     let scale = sx.min(sy);
