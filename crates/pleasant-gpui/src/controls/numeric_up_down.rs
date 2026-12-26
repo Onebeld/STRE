@@ -22,7 +22,7 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use gpui_base::input::{Input, InputAccessibility, InputEditorStyle, InputState};
+use gpui_base::input::{Input, InputAccessibility, InputState};
 use gpui_base::Disableable;
 use crate::constants::ROUNDED_CONTROL_CORNER_RADIUS;
 use crate::controls::button::sized_button_icon;
@@ -30,13 +30,14 @@ use crate::controls::button_spinner::{ButtonSpinnerLocation, PleasantButtonSpinn
 use crate::controls::tool_tip::TooltipExt;
 use crate::icons::{PleasantIcon, PleasantIconView};
 use crate::{impl_corner_radius, impl_disableable, impl_styled};
-use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
+use crate::utils::callbacks::SharedValueHandler;
 use crate::utils::elements::ElementIdExt;
+use crate::utils::input::{input_state, pleasant_editor_style};
 use crate::utils::layout::center;
 use crate::utils::rem_scale::spx;
 
-type NumericChangeHandler = Rc<dyn Fn(Option<f64>, &mut Window, &mut App) + 'static>;
+type NumericChangeHandler = SharedValueHandler<Option<f64>>;
 
 struct NumericState {
     input: Entity<InputState>,
@@ -209,12 +210,10 @@ impl RenderOnce for PleasantNumericUpDown {
 
         let state = window.use_keyed_state(self.id.with_suffix("num-state"), cx, |window, cx| {
             let input = external.unwrap_or_else(|| {
-                let st = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
-                if let Some(v) = initial_val {
-                    let formatted = format_display_number(v, decimals, format_string.as_deref());
-                    st.update(cx, |s, cx| s.set_value(formatted, window, cx));
-                }
-                st
+                let formatted = initial_val
+                    .map(|v| format_display_number(v, decimals, format_string.as_deref()))
+                    .unwrap_or_default();
+                input_state(placeholder, formatted, window, cx)
             });
             let _input_sub = cx.observe(&input, |_, _, cx| cx.notify());
             NumericState {
@@ -285,18 +284,10 @@ impl RenderOnce for PleasantNumericUpDown {
         }
 
         let (editor_style, danger_color, icon_color) = {
+            let editor_style = pleasant_editor_style(cx);
             let theme = cx.global::<AppTheme>();
-            let accent = cx.global::<SystemAccent>();
             (
-                InputEditorStyle {
-                    foreground: theme.colors.text_color_1().into(),
-                    muted_foreground: theme.colors.text_color_3().into(),
-                    background: theme.colors.background_color_1().into(),
-                    border: theme.colors.control_border_color().into(),
-                    selection: accent.selection(),
-                    caret: theme.colors.text_color_1().into(),
-                    ..InputEditorStyle::default()
-                },
+                editor_style,
                 theme.colors.danger_color(),
                 theme.colors.text_color_2(),
             )

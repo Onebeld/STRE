@@ -2,14 +2,13 @@ use gpui::*;
 use gpui_base::{v_flex, StyledExt};
 use rust_i18n::t;
 use pleasant_gpui::constants::CONTROL_CORNER_RADIUS;
-use pleasant_gpui::controls::button::{PleasantButton};
 use pleasant_gpui::controls::combo_box::PleasantComboBox;
 use pleasant_gpui::controls::options_display_item::OptionsDisplayItem;
 use pleasant_gpui::controls::scroll_viewer::PleasantScrollViewer;
-use pleasant_gpui::controls::tool_tip::TooltipExt;
 use pleasant_gpui::settings::PleasantSettingsManager;
 use pleasant_gpui::theme::{AppTheme, ThemeId, ThemeOption};
 use pleasant_gpui::utils::rem_scale::spx;
+use crate::helpers::ui::page_header;
 use crate::localization::{available_languages, switch_app_locale};
 use crate::settings::AppSettings;
 use crate::vectors::AppIcons;
@@ -43,11 +42,7 @@ impl SettingsPage {
         let theme_options = AppTheme::available_options();
         let theme_labels = theme_options.iter().map(ThemeOption::title).collect();
 
-        let mut system_fonts = cx.text_system().all_font_names();
-        system_fonts.sort();
-        system_fonts.dedup();
-
-        let mut fonts: Vec<Option<SharedString>> = Self::load_valid_fonts(cx);
+        let fonts = Self::load_valid_fonts(cx);
 
         Self {
             selecting_custom_theme: false,
@@ -178,25 +173,13 @@ impl SettingsPage {
     }
 
     fn render_header(&self, cx: &Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .font_semibold()
-            .text_2xl()
-            .mb_2()
-            .child(
-                PleasantButton::new("go-back")
-                    .icon(AppIcons::ARROW_LEFT)
-                    .size(spx(32.0))
-                    .on_click(cx.listener(|_, _, _, cx| {
-                        cx.emit(SettingsEvent::GoBack);
-                    }))
-                    .with_tooltip("go_back_tooltip", t!("pleasant_gpui.common.back"), false),
-            )
-            .child(AppIcons::SETTINGS.view().size(spx(24.0)))
-            .child(t!("settings.title"))
+        page_header(
+            AppIcons::SETTINGS.view().size(spx(24.0)),
+            t!("settings.title"),
+            cx.listener(|_, _, _, cx| {
+                cx.emit(SettingsEvent::GoBack);
+            }),
+        )
     }
 
     fn section_title(label: impl Into<SharedString>, color: Rgba) -> Div {
@@ -274,7 +257,7 @@ impl Render for SettingsPage {
                                             .icon(AppIcons::TYPE)
                                             .action_button(PleasantComboBox::new("font-selector")
                                                 .searchable(true)
-                                                .max_drop_down_height(px(340.0))
+                                                .max_drop_down_height(spx(340.0))
                                                 .selected_index(selected_font_index)
                                                 .searchable_items_with(
                                                     font_items,

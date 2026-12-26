@@ -25,17 +25,17 @@ use crate::effects::scroll_physics::{
     step_scroll_physics, HasScrollPhysics, PleasantScrollPhysics, PleasantScrollPhysicsConfig,
 };
 use crate::icons::PleasantIcon;
-use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
-use crate::utils::transition::{use_transition, Lerp};
-use gpui_base::input::{EditorScrollbarContext, InputAccessibility, InputEditorStyle};
+use crate::utils::input::pleasant_editor_style;
+use crate::utils::transition::use_transition;
+use gpui_base::input::{EditorScrollbarContext, InputAccessibility};
 use gpui_base::input::{Input, InputState, Textarea, TextareaState};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use std::cell::RefCell;
 use std::rc::Rc;
-use crate::{impl_disableable, impl_styled};
+use crate::{impl_disableable, impl_lerp, impl_styled};
 use crate::utils::color::ColorExt;
 use crate::utils::interactive::{use_pointer_state, InteractiveExt, StatefulInteractiveExt};
 use crate::utils::layout::{center, h_stack, v_stack};
@@ -91,14 +91,7 @@ struct TextBoxVisual {
     border: Rgba,
 }
 
-impl Lerp for TextBoxVisual {
-    fn lerp(self, target: Self, t: f32) -> Self {
-        Self {
-            bg: self.bg.lerp(target.bg, t),
-            border: self.border.lerp(target.border, t),
-        }
-    }
-}
+impl_lerp!(TextBoxVisual { bg, border });
 
 #[derive(Default)]
 struct TextBoxChromeState {
@@ -249,18 +242,9 @@ impl RenderOnce for PleasantTextBox {
             use_pointer_state(self.id.with_suffix("ptr"), self.disabled, window, cx);
 
         let (editor_style, target_visual, text_primary, text_secondary, hover_bg, danger_color) = {
+            let editor_style = pleasant_editor_style(cx);
             let theme = cx.global::<AppTheme>();
-            let accent = cx.global::<SystemAccent>();
-
-            let editor_style = InputEditorStyle {
-                foreground: theme.colors.text_color_1().into(),
-                muted_foreground: theme.colors.text_color_3().into(),
-                background: theme.colors.background_color_1().into(),
-                border: theme.colors.control_border_color().into(),
-                selection: accent.selection(),
-                caret: theme.colors.text_color_1().into(),
-                ..InputEditorStyle::default()
-            };
+            let accent = cx.global::<crate::system_accent::SystemAccent>();
 
             let target = TextBoxVisual {
                 bg: if is_focused || pointer.hovered {

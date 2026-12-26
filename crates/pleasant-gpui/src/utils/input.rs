@@ -12,39 +12,56 @@
 //! # }
 //! ```
 
-use gpui_base::input::{InputState, TextareaState};
+use gpui_base::input::{InputEditorStyle, InputState, TextareaState};
 use gpui::*;
+use crate::system_accent::SystemAccent;
+use crate::theme::AppTheme;
 
-/// Creates a single-line `InputState` entity initialized with `placeholder` and `initial` text.
-pub fn input_state(
-    placeholder: impl Into<SharedString>,
-    initial: impl Into<SharedString>,
-    window: &mut Window,
-    cx: &mut App,
-) -> Entity<InputState> {
-    let placeholder = placeholder.into();
-    let initial = initial.into();
-    let state = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
-    if !initial.is_empty() {
-        state.update(cx, |s, cx| s.set_value(initial, window, cx));
-    }
-    state
+macro_rules! define_text_state_builder {
+    ($fn_name:ident, $state_ty:ty, $doc:literal) => {
+        #[doc = $doc]
+        pub fn $fn_name(
+            placeholder: impl Into<SharedString>,
+            initial: impl Into<SharedString>,
+            window: &mut Window,
+            cx: &mut App,
+        ) -> Entity<$state_ty> {
+            let placeholder = placeholder.into();
+            let initial = initial.into();
+            let state = cx.new(|cx| <$state_ty>::new(window, cx).placeholder(placeholder));
+            if !initial.is_empty() {
+                state.update(cx, |s, cx| s.set_value(initial, window, cx));
+            }
+            state
+        }
+    };
 }
 
-/// Creates a multi-line `TextareaState` entity initialized with `placeholder` and `initial` text.
-pub fn textarea_state(
-    placeholder: impl Into<SharedString>,
-    initial: impl Into<SharedString>,
-    window: &mut Window,
-    cx: &mut App,
-) -> Entity<TextareaState> {
-    let placeholder = placeholder.into();
-    let initial = initial.into();
-    let state = cx.new(|cx| TextareaState::new(window, cx).placeholder(placeholder));
-    if !initial.is_empty() {
-        state.update(cx, |s, cx| s.set_value(initial, window, cx));
+define_text_state_builder!(
+    input_state,
+    InputState,
+    "Creates a single-line `InputState` entity initialized with `placeholder` and `initial` text."
+);
+
+define_text_state_builder!(
+    textarea_state,
+    TextareaState,
+    "Creates a multi-line `TextareaState` entity initialized with `placeholder` and `initial` text."
+);
+
+/// Builds the standard Pleasant [`InputEditorStyle`] from [`AppTheme`] and [`SystemAccent`].
+pub(crate) fn pleasant_editor_style(cx: &App) -> InputEditorStyle {
+    let theme = cx.global::<AppTheme>();
+    let accent = cx.global::<SystemAccent>();
+    InputEditorStyle {
+        foreground: theme.colors.text_color_1().into(),
+        muted_foreground: theme.colors.text_color_3().into(),
+        background: theme.colors.background_color_1().into(),
+        border: theme.colors.control_border_color().into(),
+        selection: accent.selection(),
+        caret: theme.colors.text_color_1().into(),
+        ..InputEditorStyle::default()
     }
-    state
 }
 
 /// Ergonomic text reading and mutation helpers for `Entity<InputState>`.

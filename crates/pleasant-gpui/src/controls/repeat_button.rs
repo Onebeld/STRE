@@ -21,23 +21,21 @@ use std::time::Duration;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::constants::{CONTROL_CORNER_RADIUS, ROUNDED_CONTROL_CORNER_RADIUS};
-use crate::controls::button::{sized_button_icon, PleasantButtonKind, PleasantButtonSize};
+use crate::controls::button::{
+    render_button_chrome, ButtonChromeConfig, PleasantButtonKind, PleasantButtonSize,
+};
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIconView;
-use crate::{impl_disableable, impl_styled};
+use crate::{impl_button_size, impl_disableable, impl_styled};
+use crate::utils::callbacks::SharedActionHandler;
 use crate::utils::color::lerp_color;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
-use crate::utils::layout::center;
-
-use crate::utils::style::PleasantStyledExt;
 use crate::utils::transition::{use_bool_transition, PleasantEasing};
 
 const HOVER_DURATION: Duration = Duration::from_millis(150);
 const DEFAULT_DELAY: Duration = Duration::from_millis(300);
 const DEFAULT_INTERVAL: Duration = Duration::from_millis(50);
-
-type RepeatHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
 #[derive(Default)]
 struct RepeatState {
@@ -64,7 +62,7 @@ pub struct PleasantRepeatButton {
     delay: Duration,
     interval: Duration,
     disabled: bool,
-    on_click: Option<RepeatHandler>,
+    on_click: Option<SharedActionHandler>,
     style: StyleRefinement,
 }
 
@@ -118,27 +116,6 @@ impl PleasantRepeatButton {
         self
     }
 
-    pub fn with_size(mut self, size: PleasantButtonSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    pub fn xsmall(self) -> Self {
-        self.with_size(PleasantButtonSize::XSmall)
-    }
-
-    pub fn small(self) -> Self {
-        self.with_size(PleasantButtonSize::Small)
-    }
-
-    pub fn medium(self) -> Self {
-        self.with_size(PleasantButtonSize::Medium)
-    }
-
-    pub fn large(self) -> Self {
-        self.with_size(PleasantButtonSize::Large)
-    }
-
     pub fn delay(mut self, delay: Duration) -> Self {
         self.delay = delay;
         self
@@ -155,6 +132,7 @@ impl PleasantRepeatButton {
     }
 }
 
+impl_button_size!(PleasantRepeatButton);
 impl_disableable!(PleasantRepeatButton);
 impl_styled!(PleasantRepeatButton);
 
@@ -195,21 +173,21 @@ impl RenderOnce for PleasantRepeatButton {
             CONTROL_CORNER_RADIUS
         };
 
-        let mut root = center()
-            .id(self.id.clone())
-            .gap_2()
-            .h(height)
-            .px(pad_x)
-            .rounded(corner_radius)
-            .bg(bg_color)
-            .text_color(fg_color)
-            .text_size(text_size)
-            .font_weight(spec.font_weight)
-            .disabled_style(self.disabled)
-            .when_some(self.icon, |this, icon| this.child(sized_button_icon(icon)))
-            .when_some(self.label, |this, label| this.child(label))
-            .when_some(self.child, |this, child| this.child(child))
-            .when(!self.disabled, |this| {
+        let mut root = render_button_chrome(ButtonChromeConfig {
+            id: self.id.clone(),
+            height,
+            pad_x,
+            text_size,
+            corner_radius,
+            bg: Background::from(bg_color),
+            fg_color,
+            font_weight: spec.font_weight,
+            disabled: self.disabled,
+            icon: self.icon,
+            label: self.label,
+            child: self.child,
+        })
+        .when(!self.disabled, |this| {
                 let down_state = repeat_state.clone();
                 let up_state = repeat_state.clone();
                 let up_out_state = repeat_state.clone();

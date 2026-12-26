@@ -15,6 +15,7 @@ use gpui::{rgba, Rgba, Global, App, WindowAppearance, SharedString, Window};
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use crate::utils::color::{is_light_rgba, pack_rgb, unpack_rgb};
+use crate::utils::interactive::PointerState;
 
 const DEFAULT_CRITICAL_COLOR: u32 = 0xC42B1CFF;
 const DEFAULT_SUCCESS_COLOR: u32 = 0x0F7B0FFF;
@@ -55,6 +56,17 @@ macro_rules! define_theme_colors {
                     $(ThemeColorToken::$field => self.$field = packed,)*
                 }
                 self
+            }
+
+            /// Resolves the standard control background (`control_color_1..3`) from pointer state.
+            pub fn control_bg(&self, pointer: PointerState) -> Rgba {
+                if pointer.pressed {
+                    self.control_color_3()
+                } else if pointer.hovered {
+                    self.control_color_2()
+                } else {
+                    self.control_color_1()
+                }
             }
         }
 

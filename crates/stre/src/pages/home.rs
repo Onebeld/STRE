@@ -8,6 +8,7 @@ use pleasant_gpui::controls::overlay::message_box::{
 use pleasant_gpui::utils::rem_scale::spx;
 use rust_i18n::t;
 use crate::common::database::{check_database_status, DatabaseStatus};
+use crate::helpers::ui::show_alert;
 use crate::modals::export_dialog::show_export_dialog;
 use crate::modals::progress_dialog::{show_indexing_progress, TaskOutcome};
 use crate::vectors::AppIcons;
@@ -180,15 +181,22 @@ impl HomePage {
                             deps = summary.stats.resource_dependencies_count,
                             seconds = format!("{:.2}", summary.elapsed.as_secs_f64()),
                         );
-                        MessageBox::new(t!("home.indexing-result.success-title"), details)
-                            .button(MessageBoxButton::ok().text(t!("system.ok")))
-                            .open(window, cx, |_, _, _| {});
+                        show_alert(
+                            t!("home.indexing-result.success-title"),
+                            details,
+                            false,
+                            window,
+                            cx,
+                        );
                     }
                     Err(err) => {
-                        MessageBox::new(t!("home.indexing-result.error-title"), err)
-                            .danger()
-                            .button(MessageBoxButton::ok().text(t!("system.ok")))
-                            .open(window, cx, |_, _, _| {});
+                        show_alert(
+                            t!("home.indexing-result.error-title"),
+                            err,
+                            true,
+                            window,
+                            cx,
+                        );
                     }
                 }
             });

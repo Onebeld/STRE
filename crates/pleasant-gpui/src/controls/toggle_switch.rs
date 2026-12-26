@@ -22,7 +22,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::*;
 
 use crate::constants::NORMAL_TRANSITION;
-use crate::{impl_disableable, impl_styled};
+use crate::{impl_disableable, impl_lerp, impl_styled};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
@@ -30,7 +30,7 @@ use crate::utils::interactive::{use_pointer_state, PointerState, StatefulInterac
 use crate::utils::layout::{center, h_stack, v_stack};
 use crate::utils::rem_scale::spx;
 use crate::utils::style::PleasantStyledExt;
-use crate::utils::transition::{use_transition, Lerp, use_bool_transition, PleasantEasing};
+use crate::utils::transition::{use_bool_transition, use_transition, PleasantEasing};
 
 const KNOB_TRANSITION_DURATION: Duration = Duration::from_millis(200);
 const TRACK_WIDTH: f32 = 40.0;
@@ -47,16 +47,12 @@ struct ToggleVisual {
     knob_fill: Rgba,
 }
 
-impl Lerp for ToggleVisual {
-    fn lerp(self, target: Self, t: f32) -> Self {
-        Self {
-            track_bg: self.track_bg.lerp(target.track_bg, t),
-            track_border: self.track_border.lerp(target.track_border, t),
-            track_opacity: self.track_opacity.lerp(target.track_opacity, t),
-            knob_fill: self.knob_fill.lerp(target.knob_fill, t),
-        }
-    }
-}
+impl_lerp!(ToggleVisual {
+    track_bg,
+    track_border,
+    track_opacity,
+    knob_fill,
+});
 
 impl ToggleVisual {
     fn target(

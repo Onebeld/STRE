@@ -1,6 +1,17 @@
 //! Internal bounding-box geometry helpers (padding and border inset calculations).
 
-use gpui::{point, Bounds, Pixels, Style, size, px};
+use gpui::{point, Bounds, Pixels, Size, Style, size, px};
+
+pub(crate) fn size_approx_eq(a: Size<Pixels>, b: Size<Pixels>, eps: f32) -> bool {
+    (f32::from(a.width) - f32::from(b.width)).abs() <= eps
+        && (f32::from(a.height) - f32::from(b.height)).abs() <= eps
+}
+
+pub(crate) fn bounds_approx_eq(a: Bounds<Pixels>, b: Bounds<Pixels>, eps: f32) -> bool {
+    (f32::from(a.origin.x) - f32::from(b.origin.x)).abs() <= eps
+        && (f32::from(a.origin.y) - f32::from(b.origin.y)).abs() <= eps
+        && size_approx_eq(a.size, b.size, eps)
+}
 
 pub(crate) fn content_bounds(bounds: Bounds<Pixels>, style: &Style, rem_size: Pixels) -> Bounds<Pixels> {
     let parent_w = bounds.size.width.into();

@@ -30,7 +30,7 @@ use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, PixmapRef, Transform}
 use crate::impl_styled;
 use crate::utils::bounds::content_bounds;
 use crate::utils::media::{
-    drop_render_images, measure_aspect_box, render_image_from_raw, style_max_size_px,
+    drop_render_images, lock_cache, measure_aspect_box, render_image_from_raw, style_max_size_px,
     unpremultiply_channel,
 };
 use crate::utils::rotation::{centered_bounds, quantize_angle, rotated_aabb_size};
@@ -168,7 +168,7 @@ impl PleasantImage {
     fn cached_or_probe_dimensions(&self) -> Option<(u32, u32)> {
         let key = self.cache_key();
         {
-            let cache = DIMENSIONS_CACHE.lock().expect("dimensions cache poisoned");
+            let cache = lock_cache(&DIMENSIONS_CACHE, "dimensions cache");
             if let Some(&dims) = cache.get(&key) {
                 return Some(dims);
             }
@@ -186,10 +186,7 @@ impl PleasantImage {
             .into_dimensions()
             .ok()?;
 
-        DIMENSIONS_CACHE
-            .lock()
-            .expect("dimensions cache poisoned")
-            .insert(key, dims);
+        lock_cache(&DIMENSIONS_CACHE, "dimensions cache").insert(key, dims);
 
         Some(dims)
     }
@@ -408,19 +405,13 @@ impl Element for PleasantImageView {
 pub fn evict_image(image: &PleasantImage, cx: &mut App) {
     let key = image.cache_key();
 
-    DIMENSIONS_CACHE
-        .lock()
-        .expect("dimensions cache poisoned")
-        .remove(&key);
+    lock_cache(&DIMENSIONS_CACHE, "dimensions cache").remove(&key);
 
-    DECODED_CACHE
-        .lock()
-        .expect("decoded image cache poisoned")
-        .remove(&key);
+    lock_cache(&DECODED_CACHE, "decoded image cache").remove(&key);
 
     let mut evicted = Vec::new();
     {
-        let mut cache = SCALED_CACHE.lock().expect("scaled image cache poisoned");
+        let mut cache = lock_cache(&SCALED_CACHE, "scaled image cache");
         cache.retain(|k, state| {
             if k.image == key {
                 if let ScaleState::Ready(img) = state {
@@ -462,7 +453,7 @@ fn get_or_spawn_decode(image: &PleasantImage, cx: &mut App) -> Option<Arc<Decode
     let key = image.cache_key();
 
     let task_gen = {
-        let mut cache = DECODED_CACHE.lock().expect("decoded image cache poisoned");
+        let mut cache = lock_cache(&DECODED_CACHE, "decoded image cache");
         match cache.get(&key) {
             Some(DecodeState::Ready(src)) => return Some(Arc::clone(src)),
             Some(DecodeState::Loading(_)) | Some(DecodeState::Failed) => return None,
@@ -493,7 +484,7 @@ fn get_or_spawn_decode(image: &PleasantImage, cx: &mut App) -> Option<Arc<Decode
         let dims = decoded.as_ref().map(|s| (s.width, s.height));
 
         let inserted = {
-            let mut cache = DECODED_CACHE.lock().expect("decoded image cache poisoned");
+            let mut cache = lock_cache(&DECODED_CACHE, "decoded image cache");
             if !matches!(cache.get(&key), Some(DecodeState::Loading(g)) if *g == task_gen) {
                 return false;
             }
@@ -512,10 +503,7 @@ fn get_or_spawn_decode(image: &PleasantImage, cx: &mut App) -> Option<Arc<Decode
         if inserted
             && let Some(dims) = dims
         {
-            DIMENSIONS_CACHE
-                .lock()
-                .expect("dimensions cache poisoned")
-                .insert(key, dims);
+            lock_cache(&DIMENSIONS_CACHE, "dimensions cache").insert(key, dims);
         }
         inserted
     });
@@ -545,7 +533,7 @@ fn get_or_spawn_resample(
 
     let mut evicted = Vec::new();
     let spawn_gen = {
-        let mut cache = SCALED_CACHE.lock().expect("scaled image cache poisoned");
+        let mut cache = lock_cache(&SCALED_CACHE, "scaled image cache");
         match cache.get(&cache_key) {
             Some(ScaleState::Ready(img)) => return Some(Arc::clone(img)),
             Some(ScaleState::Loading(_)) | Some(ScaleState::Failed) => None,
@@ -579,7 +567,7 @@ fn get_or_spawn_resample(
 
         let bg_task = cx.background_executor().spawn(async move {
             let rendered = resample_bgra_simd(&src, width_px, height_px, angle_qdeg, filter);
-            let mut cache = SCALED_CACHE.lock().expect("scaled image cache poisoned");
+            let mut cache = lock_cache(&SCALED_CACHE, "scaled image cache");
 
             if !matches!(cache.get(&key), Some(ScaleState::Loading(g)) if *g == task_gen) {
                 return false;
@@ -610,7 +598,7 @@ fn find_best_ready_fallback(
     angle_qdeg: u16,
     filter_key: u8,
 ) -> Option<Arc<RenderImage>> {
-    let cache = SCALED_CACHE.lock().expect("scaled image cache poisoned");
+    let cache = lock_cache(&SCALED_CACHE, "scaled image cache");
     let target_area = (target_w as u64) * (target_h as u64);
 
     let mut best_larger: Option<(u64, Arc<RenderImage>)> = None;

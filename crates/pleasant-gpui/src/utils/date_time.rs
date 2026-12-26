@@ -282,58 +282,65 @@ impl PleasantDate {
 
     /// Returns the localized full month name for `month` (`1..=12`), falling back to English.
     pub fn localized_month_name(month: u8) -> String {
-        let fallback = Self::month_name(month);
-        match month {
-            1 => tr_or(t!("date.months.1"), "date.months.1", fallback),
-            2 => tr_or(t!("date.months.2"), "date.months.2", fallback),
-            3 => tr_or(t!("date.months.3"), "date.months.3", fallback),
-            4 => tr_or(t!("date.months.4"), "date.months.4", fallback),
-            5 => tr_or(t!("date.months.5"), "date.months.5", fallback),
-            6 => tr_or(t!("date.months.6"), "date.months.6", fallback),
-            7 => tr_or(t!("date.months.7"), "date.months.7", fallback),
-            8 => tr_or(t!("date.months.8"), "date.months.8", fallback),
-            9 => tr_or(t!("date.months.9"), "date.months.9", fallback),
-            10 => tr_or(t!("date.months.10"), "date.months.10", fallback),
-            11 => tr_or(t!("date.months.11"), "date.months.11", fallback),
-            12 => tr_or(t!("date.months.12"), "date.months.12", fallback),
-            _ => String::new(),
+        const KEYS: [&str; 12] = [
+            "date.months.1",
+            "date.months.2",
+            "date.months.3",
+            "date.months.4",
+            "date.months.5",
+            "date.months.6",
+            "date.months.7",
+            "date.months.8",
+            "date.months.9",
+            "date.months.10",
+            "date.months.11",
+            "date.months.12",
+        ];
+        if let Some(key) = KEYS.get(month.wrapping_sub(1) as usize) {
+            tr_or(t!(*key), key, Self::month_name(month))
+        } else {
+            String::new()
         }
     }
 
     /// Returns the localized abbreviated month name for `month` (`1..=12`), falling back to English.
     pub fn localized_month_short_name(month: u8) -> String {
-        let fallback = Self::month_short_name(month);
-        match month {
-            1 => tr_or(t!("date.months-short.1"), "date.months-short.1", fallback),
-            2 => tr_or(t!("date.months-short.2"), "date.months-short.2", fallback),
-            3 => tr_or(t!("date.months-short.3"), "date.months-short.3", fallback),
-            4 => tr_or(t!("date.months-short.4"), "date.months-short.4", fallback),
-            5 => tr_or(t!("date.months-short.5"), "date.months-short.5", fallback),
-            6 => tr_or(t!("date.months-short.6"), "date.months-short.6", fallback),
-            7 => tr_or(t!("date.months-short.7"), "date.months-short.7", fallback),
-            8 => tr_or(t!("date.months-short.8"), "date.months-short.8", fallback),
-            9 => tr_or(t!("date.months-short.9"), "date.months-short.9", fallback),
-            10 => tr_or(t!("date.months-short.10"), "date.months-short.10", fallback),
-            11 => tr_or(t!("date.months-short.11"), "date.months-short.11", fallback),
-            12 => tr_or(t!("date.months-short.12"), "date.months-short.12", fallback),
-            _ => String::new(),
+        const KEYS: [&str; 12] = [
+            "date.months-short.1",
+            "date.months-short.2",
+            "date.months-short.3",
+            "date.months-short.4",
+            "date.months-short.5",
+            "date.months-short.6",
+            "date.months-short.7",
+            "date.months-short.8",
+            "date.months-short.9",
+            "date.months-short.10",
+            "date.months-short.11",
+            "date.months-short.12",
+        ];
+        if let Some(key) = KEYS.get(month.wrapping_sub(1) as usize) {
+            tr_or(t!(*key), key, Self::month_short_name(month))
+        } else {
+            String::new()
         }
     }
 
     /// Returns the localized abbreviated weekday labels rotated so `first_day_of_week` (`0..=6`) is first.
     pub fn localized_day_short_names(first_day_of_week: u8) -> [String; 7] {
+        const DAYS: [(&str, &str); 7] = [
+            ("date.weekdays-short.0", "Su"),
+            ("date.weekdays-short.1", "Mo"),
+            ("date.weekdays-short.2", "Tu"),
+            ("date.weekdays-short.3", "We"),
+            ("date.weekdays-short.4", "Th"),
+            ("date.weekdays-short.5", "Fr"),
+            ("date.weekdays-short.6", "Sa"),
+        ];
         let start = (first_day_of_week as usize) % 7;
         std::array::from_fn(|i| {
-            let day = (start + i) % 7;
-            match day {
-                0 => tr_or(t!("date.weekdays-short.0"), "date.weekdays-short.0", "Su"),
-                1 => tr_or(t!("date.weekdays-short.1"), "date.weekdays-short.1", "Mo"),
-                2 => tr_or(t!("date.weekdays-short.2"), "date.weekdays-short.2", "Tu"),
-                3 => tr_or(t!("date.weekdays-short.3"), "date.weekdays-short.3", "We"),
-                4 => tr_or(t!("date.weekdays-short.4"), "date.weekdays-short.4", "Th"),
-                5 => tr_or(t!("date.weekdays-short.5"), "date.weekdays-short.5", "Fr"),
-                _ => tr_or(t!("date.weekdays-short.6"), "date.weekdays-short.6", "Sa"),
-            }
+            let (key, fallback) = DAYS[(start + i) % 7];
+            tr_or(t!(key), key, fallback)
         })
     }
 

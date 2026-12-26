@@ -199,7 +199,8 @@ impl RenderOnce for PleasantDropDownButton {
         );
 
         let (height, pad_x, text_size) = self.size.metrics();
-        let on_open_change = self.on_open_change.map(Rc::new);
+        let on_open_change: Option<crate::utils::callbacks::SharedValueHandler<bool>> =
+            self.on_open_change.map(Rc::from);
 
         let set_open = {
             let state = state.clone();

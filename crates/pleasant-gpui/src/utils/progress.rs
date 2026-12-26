@@ -10,6 +10,79 @@ pub(crate) const VALUE_TRANSITION_DURATION: Duration = Duration::from_millis(250
 pub(crate) const MODE_FADE_DURATION: Duration = Duration::from_millis(197);
 pub(crate) const COLOR_TRANSITION_DURATION: Duration = Duration::from_millis(500);
 
+pub(crate) struct ProgressProps {
+    pub value: f64,
+    pub minimum: f64,
+    pub maximum: f64,
+    pub indeterminate: bool,
+    pub background: Option<Rgba>,
+    pub foreground: Option<Rgba>,
+}
+
+impl Default for ProgressProps {
+    fn default() -> Self {
+        Self {
+            value: 0.0,
+            minimum: 0.0,
+            maximum: 100.0,
+            indeterminate: false,
+            background: None,
+            foreground: None,
+        }
+    }
+}
+
+impl ProgressProps {
+    pub fn normalized_value(&self) -> f32 {
+        normalize_progress(self.value, self.minimum, self.maximum)
+    }
+}
+
+macro_rules! impl_progress_props {
+    ($ty:ty) => {
+        impl $ty {
+            pub fn value(mut self, value: f64) -> Self {
+                self.props.value = value;
+                self
+            }
+
+            pub fn progress(mut self, progress: f32) -> Self {
+                self.props.minimum = 0.0;
+                self.props.maximum = 1.0;
+                self.props.value = progress as f64;
+                self
+            }
+
+            pub fn minimum(mut self, min: f64) -> Self {
+                self.props.minimum = min;
+                self
+            }
+
+            pub fn maximum(mut self, max: f64) -> Self {
+                self.props.maximum = max;
+                self
+            }
+
+            pub fn indeterminate(mut self, enabled: bool) -> Self {
+                self.props.indeterminate = enabled;
+                self
+            }
+
+            pub fn background(mut self, color: Rgba) -> Self {
+                self.props.background = Some(color);
+                self
+            }
+
+            pub fn foreground(mut self, color: Rgba) -> Self {
+                self.props.foreground = Some(color);
+                self
+            }
+        }
+    };
+}
+
+pub(crate) use impl_progress_props;
+
 pub(crate) struct ProgressVisuals {
     pub track: Rgba,
     pub fg_start: Rgba,

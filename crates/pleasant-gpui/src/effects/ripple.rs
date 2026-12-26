@@ -18,6 +18,8 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::time::{Duration, Instant};
 use gpui::*;
+use crate::constants::ROUNDED_CONTROL_CORNER_RADIUS;
+use crate::utils::elements::ElementIdExt;
 use crate::utils::rem_scale::spx;
 use crate::utils::transition::PleasantEasing;
 
@@ -52,7 +54,7 @@ impl RippleConfig {
     }
 
     pub fn pill(mut self) -> Self {
-        self.corner_radius = AbsoluteLength::Rems(spx(f32::MAX));
+        self.corner_radius = ROUNDED_CONTROL_CORNER_RADIUS.into();
         self
     }
 
@@ -204,7 +206,7 @@ where
             RippleRadii::from_style(self.style(), config.corner_radius, window.rem_size());
 
         let id = id.into();
-        let state = window.use_keyed_state((id, "ripple-state"), cx, |_, _| {
+        let state = window.use_keyed_state(id.with_suffix("ripple-state"), cx, |_, _| {
             RippleState::default()
         });
 

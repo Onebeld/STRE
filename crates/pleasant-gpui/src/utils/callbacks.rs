@@ -26,7 +26,7 @@ pub type ValueHandler<T> = Box<dyn Fn(T, &mut Window, &mut App) + 'static>;
 /// Boxed boolean toggle callback.
 pub type ToggleHandler = Box<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 /// Boxed selection notification callback.
-pub type SelectHandler = Box<dyn Fn(&mut Window, &mut App) + 'static>;
+pub type SelectHandler = ActionHandler;
 
 /// Reference-counted UI action callback shareable across child closures.
 pub type SharedActionHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;

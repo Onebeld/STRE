@@ -913,17 +913,11 @@ impl Element for GridElement {
 
 #[derive(IntoElement)]
 pub struct Grid {
-    id: Option<ElementId>,
+    inner: GridElement,
     state_source: GridStateSource,
-    columns: Vec<TrackDef>,
-    rows: Vec<TrackDef>,
-    col_spacing: Option<DefiniteLength>,
-    row_spacing: Option<DefiniteLength>,
-    items: Vec<GridItem>,
     splitters: Vec<PendingSplitter>,
     on_resize: Option<GridResizeCallback>,
     on_resize_end: Option<GridResizeCallback>,
-    style: StyleRefinement,
 }
 
 impl Default for Grid {
@@ -935,24 +929,18 @@ impl Default for Grid {
 impl Grid {
     pub fn new() -> Self {
         Self {
-            id: None,
+            inner: GridElement::new(),
             state_source: GridStateSource::None,
-            columns: Vec::new(),
-            rows: Vec::new(),
-            col_spacing: None,
-            row_spacing: None,
-            items: Vec::new(),
             splitters: Vec::new(),
             on_resize: None,
             on_resize_end: None,
-            style: StyleRefinement::default(),
         }
     }
 
     pub fn stateful(id: impl Into<ElementId>) -> Self {
         let id = id.into();
         Self {
-            id: Some(id.clone()),
+            inner: GridElement::new().id(id.clone()),
             state_source: GridStateSource::Keyed(id),
             ..Self::new()
         }
@@ -966,48 +954,48 @@ impl Grid {
     }
 
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
-        self.id = Some(id.into());
+        self.inner = self.inner.id(id);
         self
     }
 
     pub fn columns(mut self, cols: impl IntoIterator<Item = impl Into<TrackDef>>) -> Self {
-        self.columns = cols.into_iter().map(Into::into).collect();
+        self.inner = self.inner.columns(cols);
         self
     }
 
     pub fn rows(mut self, rows: impl IntoIterator<Item = impl Into<TrackDef>>) -> Self {
-        self.rows = rows.into_iter().map(Into::into).collect();
+        self.inner = self.inner.rows(rows);
         self
     }
 
     pub fn spacing(mut self, spacing: impl Into<DefiniteLength>) -> Self {
-        let len = spacing.into();
-        self.col_spacing = Some(len);
-        self.row_spacing = Some(len);
+        self.inner = self.inner.spacing(spacing);
         self
     }
 
     pub fn col_spacing(mut self, spacing: impl Into<DefiniteLength>) -> Self {
-        self.col_spacing = Some(spacing.into());
+        self.inner = self.inner.col_spacing(spacing);
         self
     }
 
     pub fn row_spacing(mut self, spacing: impl Into<DefiniteLength>) -> Self {
-        self.row_spacing = Some(spacing.into());
+        self.inner = self.inner.row_spacing(spacing);
         self
     }
 
     pub fn item(mut self, item: GridItem) -> Self {
-        self.items.push(item);
+        self.inner = self.inner.item(item);
         self
     }
 
-    pub fn cell(self, row: usize, col: usize, element: impl IntoElement) -> Self {
-        self.item(GridItem::new(element).at(row, col))
+    pub fn cell(mut self, row: usize, col: usize, element: impl IntoElement) -> Self {
+        self.inner = self.inner.cell(row, col, element);
+        self
     }
 
-    pub fn child(self, element: impl IntoElement) -> Self {
-        self.item(GridItem::new(element))
+    pub fn child(mut self, element: impl IntoElement) -> Self {
+        self.inner = self.inner.child(element);
+        self
     }
 
     pub fn on_resize(
@@ -1075,7 +1063,11 @@ impl Grid {
     }
 }
 
-impl_styled!(Grid);
+impl Styled for Grid {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.inner.style
+    }
+}
 
 pub struct GridRequestLayoutState {
     style: Style,
@@ -1092,8 +1084,8 @@ impl RenderOnce for Grid {
             GridStateSource::None => None,
             GridStateSource::External(s) => Some(s),
             GridStateSource::Keyed(key) => {
-                let init_cols = self.columns.clone();
-                let init_rows = self.rows.clone();
+                let init_cols = self.inner.columns.clone();
+                let init_rows = self.inner.rows.clone();
                 let s = window.use_keyed_state((key, "grid-state"), cx, |_, _| {
                     GridState::new(init_cols, init_rows)
                 });
@@ -1107,6 +1099,7 @@ impl RenderOnce for Grid {
                 grid_state.update(cx, |s, _| s.owner_view = Some(view_id));
             }
             let scope_id = self
+                .inner
                 .id
                 .clone()
                 .unwrap_or_else(|| ElementId::from(grid_state.entity_id().as_u64() as usize));
@@ -1120,7 +1113,7 @@ impl RenderOnce for Grid {
                 if let Some(ref cb) = self.on_resize_end {
                     splitter = splitter.with_on_resize_end_rc(cb.clone());
                 }
-                self.items.push(
+                self.inner.items.push(
                     GridItem::new(splitter)
                         .at(pending.row, pending.col)
                         .row_span(pending.row_span)
@@ -1129,16 +1122,8 @@ impl RenderOnce for Grid {
             }
         }
 
-        GridElement {
-            id: self.id,
-            state,
-            columns: self.columns,
-            rows: self.rows,
-            col_spacing: self.col_spacing,
-            row_spacing: self.row_spacing,
-            items: self.items,
-            style: self.style,
-        }
+        self.inner.state = state;
+        self.inner
     }
 }
 

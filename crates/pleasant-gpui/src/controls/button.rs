@@ -22,7 +22,7 @@ use gpui::prelude::FluentBuilder;
 use crate::constants::{CONTROL_CORNER_RADIUS, ROUNDED_CONTROL_CORNER_RADIUS};
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIconView;
-use crate::{impl_disableable, impl_on_click, impl_styled};
+use crate::{impl_button_size, impl_disableable, impl_on_click, impl_styled};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::callbacks::ClickHandler;
@@ -158,6 +158,71 @@ impl PleasantButtonKind {
     }
 }
 
+pub(crate) fn checked_accent_fill(accent: &SystemAccent, progress: f32) -> Background {
+    let start = lerp_color(accent.color.into(), accent.light_1.into(), progress);
+    let end = lerp_color(accent.light_2.into(), accent.light_1.into(), progress);
+    if progress >= 0.999 {
+        Background::from(end)
+    } else {
+        linear_gradient(
+            90.0,
+            linear_color_stop(start, 0.0),
+            linear_color_stop(end, 1.0),
+        )
+    }
+}
+
+pub(crate) fn app_bar_icon_button(
+    id: ElementId,
+    icon: PleasantIconView,
+    disabled: bool,
+    pill: bool,
+    on_click: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let (ptr_state, ptr) = use_pointer_state(id.with_suffix("ptr"), disabled, window, cx);
+    let spec = PleasantButtonKind::AppBar.resolve_spec(cx);
+    let hover_p = use_bool_transition(
+        id.with_suffix("hover"),
+        ptr.is_hot(),
+        (HOVER_DURATION, PleasantEasing::EaseInOut),
+        window,
+        cx,
+    );
+    let bg = if ptr.pressed {
+        spec.bg_hover
+    } else {
+        lerp_color(spec.bg_base, spec.bg_hover, hover_p)
+    };
+    let fg: Hsla = if disabled {
+        cx.global::<AppTheme>().colors.text_color_3().into()
+    } else {
+        spec.fg_base
+    };
+
+    let btn = center()
+        .id(id.clone())
+        .bg(bg)
+        .when(pill, Styled::rounded_full)
+        .when(!pill, |d| d.rounded(CONTROL_CORNER_RADIUS))
+        .child(icon.color(fg));
+
+    if disabled {
+        btn.cursor_not_allowed()
+    } else {
+        let ripple = if pill {
+            RippleConfig::new(spec.ripple_color).pill()
+        } else {
+            RippleConfig::new(spec.ripple_color)
+        };
+        btn.cursor_pointer()
+            .track_pointer(&ptr_state)
+            .with_ripple(id.with_suffix("ripple"), ripple, window, cx)
+            .on_click(move |_, window, cx| on_click(window, cx))
+    }
+}
+
 pub(crate) fn sized_button_icon(mut icon: PleasantIconView) -> PleasantIconView {
     let s = icon.style();
     let has_size = s.size.width.is_some()
@@ -168,6 +233,38 @@ pub(crate) fn sized_button_icon(mut icon: PleasantIconView) -> PleasantIconView 
         icon = icon.size(spx(16.0));
     }
     icon
+}
+
+pub(crate) struct ButtonChromeConfig {
+    pub id: ElementId,
+    pub height: Rems,
+    pub pad_x: Rems,
+    pub text_size: Rems,
+    pub corner_radius: Rems,
+    pub bg: Background,
+    pub fg_color: Hsla,
+    pub font_weight: FontWeight,
+    pub disabled: bool,
+    pub icon: Option<PleasantIconView>,
+    pub label: Option<SharedString>,
+    pub child: Option<AnyElement>,
+}
+
+pub(crate) fn render_button_chrome(cfg: ButtonChromeConfig) -> Stateful<Div> {
+    center()
+        .id(cfg.id)
+        .gap_2()
+        .h(cfg.height)
+        .px(cfg.pad_x)
+        .rounded(cfg.corner_radius)
+        .bg(cfg.bg)
+        .text_color(cfg.fg_color)
+        .text_size(cfg.text_size)
+        .font_weight(cfg.font_weight)
+        .disabled_style(cfg.disabled)
+        .when_some(cfg.icon, |this, icon| this.child(sized_button_icon(icon)))
+        .when_some(cfg.label, |this, label| this.child(label))
+        .when_some(cfg.child, |this, child| this.child(child))
 }
 
 /// Interactive push button supporting text, icons, sizes, visual kinds, and ripple effects.
@@ -244,45 +341,17 @@ impl PleasantButton {
         self.icon = Some(icon.into());
         self
     }
-
-    pub fn with_size(mut self, size: PleasantButtonSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    pub fn xsmall(self) -> Self {
-        self.with_size(PleasantButtonSize::XSmall)
-    }
-
-    pub fn small(self) -> Self {
-        self.with_size(PleasantButtonSize::Small)
-    }
-
-    pub fn medium(self) -> Self {
-        self.with_size(PleasantButtonSize::Medium)
-    }
-
-    pub fn large(self) -> Self {
-        self.with_size(PleasantButtonSize::Large)
-    }
-
-    fn resolve_spec(&self, cx: &App) -> ButtonSpec {
-        self.kind.resolve_spec(cx)
-    }
-
-    fn size_metrics(&self) -> (Rems, Rems, Rems) {
-        self.size.metrics()
-    }
 }
 
+impl_button_size!(PleasantButton);
 impl_disableable!(PleasantButton);
 impl_on_click!(PleasantButton);
 impl_styled!(PleasantButton);
 
 impl RenderOnce for PleasantButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let spec = self.resolve_spec(cx);
-        let (height, pad_x, text_size) = self.size_metrics();
+        let spec = self.kind.resolve_spec(cx);
+        let (height, pad_x, text_size) = self.size.metrics();
 
         let (pointer_state, pointer) = use_pointer_state(
             self.id.with_suffix("pleasant-pointer"),
@@ -312,26 +381,27 @@ impl RenderOnce for PleasantButton {
             CONTROL_CORNER_RADIUS
         };
 
-        let mut root = center()
-            .id(self.id.clone())
-            .gap_2()
-            .h(height)
-            .px(pad_x)
-            .rounded(corner_radius)
-            .bg(bg_color)
-            .text_color(fg_color)
-            .text_size(text_size)
-            .font_weight(spec.font_weight)
-            .disabled_style(self.disabled)
-            .when_some(self.icon, |this, icon| this.child(sized_button_icon(icon)))
-            .when_some(self.label, |this, label| this.child(label))
-            .when(!self.disabled, |this| {
-                this.cursor_pointer()
-                    .track_pointer(&pointer_state)
-                    .when_some(self.on_click, |this, handler| {
-                        this.on_click(move |ev, window, cx| handler(ev, window, cx))
-                    })
-            });
+        let mut root = render_button_chrome(ButtonChromeConfig {
+            id: self.id.clone(),
+            height,
+            pad_x,
+            text_size,
+            corner_radius,
+            bg: Background::from(bg_color),
+            fg_color,
+            font_weight: spec.font_weight,
+            disabled: self.disabled,
+            icon: self.icon,
+            label: self.label,
+            child: None,
+        })
+        .when(!self.disabled, |this| {
+            this.cursor_pointer()
+                .track_pointer(&pointer_state)
+                .when_some(self.on_click, |this, handler| {
+                    this.on_click(move |ev, window, cx| handler(ev, window, cx))
+                })
+        });
 
         root.style().refine(&self.style);
 

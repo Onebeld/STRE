@@ -137,69 +137,78 @@ impl From<&mut PleasantTabItem> for TabItemHeader {
     }
 }
 
-/// Standalone tab strip header row with animated accent selection indicator.
-#[derive(IntoElement)]
-pub struct PleasantTabStrip {
-    id: ElementId,
-    placement: TabStripPlacement,
-    items: Vec<PleasantTabItem>,
-    selected_index: Option<usize>,
-    default_selected_index: usize,
-    disabled: bool,
-    on_change: Option<ValueHandler<usize>>,
-    style: StyleRefinement,
-}
-
-impl PleasantTabStrip {
-    pub fn new(id: impl Into<ElementId>) -> Self {
-        Self {
-            id: id.into(),
-            placement: TabStripPlacement::Top,
-            items: Vec::new(),
-            selected_index: None,
-            default_selected_index: 0,
-            disabled: false,
-            on_change: None,
-            style: StyleRefinement::default(),
+macro_rules! define_tab_widget {
+    ($(#[$meta:meta])* $name:ident) => {
+        $(#[$meta])*
+        #[derive(IntoElement)]
+        pub struct $name {
+            id: ElementId,
+            placement: TabStripPlacement,
+            items: Vec<PleasantTabItem>,
+            selected_index: Option<usize>,
+            default_selected_index: usize,
+            disabled: bool,
+            on_change: Option<ValueHandler<usize>>,
+            style: StyleRefinement,
         }
-    }
 
-    pub fn placement(mut self, placement: TabStripPlacement) -> Self {
-        self.placement = placement;
-        self
-    }
+        impl $name {
+            pub fn new(id: impl Into<ElementId>) -> Self {
+                Self {
+                    id: id.into(),
+                    placement: TabStripPlacement::Top,
+                    items: Vec::new(),
+                    selected_index: None,
+                    default_selected_index: 0,
+                    disabled: false,
+                    on_change: None,
+                    style: StyleRefinement::default(),
+                }
+            }
 
-    pub fn item(mut self, item: PleasantTabItem) -> Self {
-        self.items.push(item);
-        self
-    }
+            pub fn placement(mut self, placement: TabStripPlacement) -> Self {
+                self.placement = placement;
+                self
+            }
 
-    pub fn items(mut self, items: impl IntoIterator<Item = PleasantTabItem>) -> Self {
-        self.items.extend(items);
-        self
-    }
+            pub fn item(mut self, item: PleasantTabItem) -> Self {
+                self.items.push(item);
+                self
+            }
 
-    pub fn selected_index(mut self, index: impl Into<Option<usize>>) -> Self {
-        self.selected_index = index.into();
-        self
-    }
+            pub fn items(mut self, items: impl IntoIterator<Item = PleasantTabItem>) -> Self {
+                self.items.extend(items);
+                self
+            }
 
-    pub fn default_selected_index(mut self, index: usize) -> Self {
-        self.default_selected_index = index;
-        self
-    }
+            pub fn selected_index(mut self, index: impl Into<Option<usize>>) -> Self {
+                self.selected_index = index.into();
+                self
+            }
 
-    pub fn on_change(
-        mut self,
-        handler: impl Fn(usize, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.on_change = Some(Box::new(handler));
-        self
-    }
+            pub fn default_selected_index(mut self, index: usize) -> Self {
+                self.default_selected_index = index;
+                self
+            }
+
+            pub fn on_change(
+                mut self,
+                handler: impl Fn(usize, &mut Window, &mut App) + 'static,
+            ) -> Self {
+                self.on_change = Some(Box::new(handler));
+                self
+            }
+        }
+
+        impl_disableable!($name);
+        impl_styled!($name);
+    };
 }
 
-impl_disableable!(PleasantTabStrip);
-impl_styled!(PleasantTabStrip);
+define_tab_widget!(
+    /// Standalone tab strip header row with animated accent selection indicator.
+    PleasantTabStrip
+);
 
 impl RenderOnce for PleasantTabStrip {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -232,69 +241,10 @@ impl RenderOnce for PleasantTabStrip {
     }
 }
 
-/// Docked tab strip paired with a content area displaying the active [`PleasantTabItem`].
-#[derive(IntoElement)]
-pub struct PleasantTabControl {
-    id: ElementId,
-    placement: TabStripPlacement,
-    items: Vec<PleasantTabItem>,
-    selected_index: Option<usize>,
-    default_selected_index: usize,
-    disabled: bool,
-    on_change: Option<ValueHandler<usize>>,
-    style: StyleRefinement,
-}
-
-impl PleasantTabControl {
-    pub fn new(id: impl Into<ElementId>) -> Self {
-        Self {
-            id: id.into(),
-            placement: TabStripPlacement::Top,
-            items: Vec::new(),
-            selected_index: None,
-            default_selected_index: 0,
-            disabled: false,
-            on_change: None,
-            style: StyleRefinement::default(),
-        }
-    }
-
-    pub fn placement(mut self, placement: TabStripPlacement) -> Self {
-        self.placement = placement;
-        self
-    }
-
-    pub fn item(mut self, item: PleasantTabItem) -> Self {
-        self.items.push(item);
-        self
-    }
-
-    pub fn items(mut self, items: impl IntoIterator<Item = PleasantTabItem>) -> Self {
-        self.items.extend(items);
-        self
-    }
-
-    pub fn selected_index(mut self, index: impl Into<Option<usize>>) -> Self {
-        self.selected_index = index.into();
-        self
-    }
-
-    pub fn default_selected_index(mut self, index: usize) -> Self {
-        self.default_selected_index = index;
-        self
-    }
-
-    pub fn on_change(
-        mut self,
-        handler: impl Fn(usize, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.on_change = Some(Box::new(handler));
-        self
-    }
-}
-
-impl_disableable!(PleasantTabControl);
-impl_styled!(PleasantTabControl);
+define_tab_widget!(
+    /// Docked tab strip paired with a content area displaying the active [`PleasantTabItem`].
+    PleasantTabControl
+);
 
 impl RenderOnce for PleasantTabControl {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {

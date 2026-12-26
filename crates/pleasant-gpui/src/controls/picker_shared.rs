@@ -3,28 +3,51 @@ use std::time::Duration;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::Disableable;
-use crate::constants::{
-    CONTROL_CORNER_RADIUS, FONT_SIZE, NORMAL_TRANSITION,
-};
-use crate::controls::button::PleasantButtonKind;
+use crate::constants::{CONTROL_CORNER_RADIUS, FONT_SIZE};
+use crate::controls::button::app_bar_icon_button;
 use crate::controls::repeat_button::PleasantRepeatButton;
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIcon;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::callbacks::SharedValueHandler;
-use crate::utils::color::lerp_color;
 use crate::utils::elements::ElementIdExt;
-use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
+use crate::utils::interactive::{use_control_bg, use_pointer_state, StatefulInteractiveExt};
 use crate::utils::layout::{center, h_stack, v_stack};
 use crate::utils::rem_scale::spx;
 use crate::utils::style::PleasantStyledExt;
-use crate::utils::transition::{use_bool_transition, PleasantEasing};
 use crate::utils::ui::{divider_h, divider_v};
 
 pub(crate) const PICKER_ROW_HEIGHT: f32 = 40.0;
 pub(crate) const PICKER_VISIBLE_ROWS: usize = 5;
 const STEP_BTN_HEIGHT: f32 = 22.0;
+
+#[derive(Clone, Copy)]
+pub(crate) struct PickerState<T: Copy> {
+    pub open: bool,
+    pub selected: Option<T>,
+    pub draft: T,
+}
+
+pub(crate) fn use_picker_state<T: Copy + 'static>(
+    id: &ElementId,
+    disabled: bool,
+    initial_selected: Option<T>,
+    default_draft: impl FnOnce() -> T,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Entity<PickerState<T>>, PickerState<T>) {
+    let state = window.use_keyed_state(id.with_suffix("state"), cx, |_, _| PickerState {
+        open: false,
+        selected: initial_selected,
+        draft: initial_selected.unwrap_or_else(default_draft),
+    });
+    if disabled && state.read(cx).open {
+        state.update(cx, |s, _| s.open = false);
+    }
+    let snapshot = *state.read(cx);
+    (state, snapshot)
+}
 
 pub(crate) struct PickerColumnSpec {
     pub items: Vec<SharedString>,
@@ -80,30 +103,15 @@ pub(crate) fn picker_trigger_button<E: IntoElement, F: Fn(&mut Window, &mut App)
         bounds_tracker,
         on_click,
     } = spec;
-    let (ptr_state, ptr) = use_pointer_state(id.with_suffix("ptr"), disabled, window, cx);
-    let hover_p = use_bool_transition(
-        id.with_suffix("hover"),
-        ptr.is_hot(),
-        (NORMAL_TRANSITION, PleasantEasing::EaseInOut),
-        window,
-        cx,
-    );
+    let (ptr_state, _ptr, bg) = use_control_bg(&id, disabled, window, cx);
 
     let theme = cx.global::<AppTheme>();
-    let c1: Hsla = theme.colors.control_color_1().into();
-    let c2: Hsla = theme.colors.control_color_2().into();
     let c3: Hsla = theme.colors.control_color_3().into();
     let border_color = theme.colors.control_border_color();
     let text_color = if disabled || !has_value {
         theme.colors.text_color_3()
     } else {
         theme.colors.text_color_1()
-    };
-
-    let bg = if ptr.pressed {
-        c3
-    } else {
-        lerp_color(c1, c2, hover_p)
     };
 
     let mut row = h_stack().w_full().h_full().items_center();
@@ -434,35 +442,9 @@ fn render_footer_icon_btn(
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    let (ptr_state, ptr) = use_pointer_state(id.with_suffix("ptr"), false, window, cx);
-    let spec = PleasantButtonKind::AppBar.resolve_spec(cx);
-    let hover_p = use_bool_transition(
-        id.with_suffix("hover"),
-        ptr.is_hot(),
-        (NORMAL_TRANSITION, PleasantEasing::EaseInOut),
-        window,
-        cx,
-    );
-    let bg = if ptr.pressed {
-        spec.bg_hover
-    } else {
-        lerp_color(spec.bg_base, spec.bg_hover, hover_p)
-    };
-
-    div()
-        .id(id.clone())
+    app_bar_icon_button(id, icon, false, false, on_click, window, cx)
         .flex_1()
         .h_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(CONTROL_CORNER_RADIUS)
-        .bg(bg)
-        .cursor_pointer()
-        .track_pointer(&ptr_state)
-        .with_ripple(id.with_suffix("ripple"), RippleConfig::new(spec.ripple_color), window, cx)
-        .on_click(move |_, window, cx| on_click(window, cx))
-        .child(icon.color(spec.fg_base))
 }
 
 #[cfg(test)]

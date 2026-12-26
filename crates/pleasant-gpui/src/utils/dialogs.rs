@@ -47,18 +47,23 @@ pub fn confirm_dialog(
     mb.show(window, cx)
 }
 
-/// Standard `80px` modal footer action bar containing `buttons`.
-pub fn dialog_footer(buttons: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
-    let bg = cx.global::<AppTheme>().colors.background_color_2();
+/// Horizontal footer button row suitable for [`ContentDialog::bottom_panel`](crate::controls::overlay::content_dialog::ContentDialog::bottom_panel).
+pub fn dialog_action_row(buttons: impl IntoIterator<Item = AnyElement>) -> Div {
     div()
         .w_full()
-        .h(spx(80.0))
-        .flex_shrink_0()
-        .bg(bg)
         .px(spx(15.0))
         .flex()
         .flex_row()
         .items_center()
         .gap(spx(10.0))
         .children(buttons)
+}
+
+/// Standard `80px` modal footer action bar containing `buttons`.
+pub fn dialog_footer(buttons: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
+    let bg = cx.global::<AppTheme>().colors.background_color_2();
+    dialog_action_row(buttons)
+        .h(spx(80.0))
+        .flex_shrink_0()
+        .bg(bg)
 }

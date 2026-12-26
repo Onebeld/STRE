@@ -25,15 +25,15 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use crate::constants::DISABLED_OPACITY;
 use crate::{impl_disableable, impl_styled};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::callbacks::SharedValueHandler;
 use crate::utils::elements::ElementIdExt;
-use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
+use crate::utils::interactive::{register_window_drag, use_pointer_state, StatefulInteractiveExt};
 use crate::utils::layout::center;
 use crate::utils::rem_scale::{spx, window_rem_scale};
+use crate::utils::style::PleasantStyledExt;
 use crate::utils::transition::{use_transition, PleasantEasing};
 
 const THUMB_SCALE_DURATION: Duration = Duration::from_millis(167);
@@ -311,45 +311,29 @@ impl RenderOnce for PleasantSlider {
                     return;
                 }
 
-                let move_state = drag_state.clone();
                 let move_apply = drag_apply.clone();
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                    if phase != DispatchPhase::Bubble {
-                        return;
-                    }
-                    if event.pressed_button != Some(MouseButton::Left) {
-                        move_state.update(cx, |s, cx| {
+                let end_state = drag_state.clone();
+                register_window_drag(
+                    move |cx| drag_state.read(cx).is_dragging,
+                    move |event, window, cx| {
+                        let next_ratio = position_to_ratio(
+                            event.position,
+                            bounds,
+                            is_horizontal,
+                            window_rem_scale(window),
+                        );
+                        move_apply(ratio_to_value(next_ratio, min, max), window, cx);
+                    },
+                    move |_, _window, cx| {
+                        end_state.update(cx, |s, cx| {
                             if s.is_dragging {
                                 s.is_dragging = false;
                                 cx.notify();
                             }
                         });
-                        return;
-                    }
-                    if !move_state.read(cx).is_dragging {
-                        return;
-                    }
-                    let next_ratio = position_to_ratio(
-                        event.position,
-                        bounds,
-                        is_horizontal,
-                        window_rem_scale(window),
-                    );
-                    move_apply(ratio_to_value(next_ratio, min, max), window, cx);
-                });
-
-                let up_state = drag_state.clone();
-                window.on_mouse_event(move |event: &MouseUpEvent, phase, _window, cx| {
-                    if phase != DispatchPhase::Bubble || event.button != MouseButton::Left {
-                        return;
-                    }
-                    up_state.update(cx, |s, cx| {
-                        if s.is_dragging {
-                            s.is_dragging = false;
-                            cx.notify();
-                        }
-                    });
-                });
+                    },
+                    window,
+                );
             },
         )
             .absolute()
@@ -529,7 +513,7 @@ impl RenderOnce for PleasantSlider {
             .when(!is_horizontal, |this| {
                 this.flex_row().min_h(spx(100.0)).gap(spx(4.0))
             })
-            .when(self.disabled, |this| this.opacity(DISABLED_OPACITY).cursor_not_allowed())
+            .disabled_style(self.disabled)
             .when(!self.disabled, |this| {
                 let key_state = state.clone();
                 this.cursor_pointer()

@@ -35,6 +35,12 @@ impl DatabaseStatus {
     }
 }
 
+pub fn open_database() -> Result<ResourceDatabase, String> {
+    let db_path = get_database_path()
+        .ok_or_else(|| "Could not resolve the Documents/STRE directory".to_string())?;
+    ResourceDatabase::open(&db_path).map_err(|e| e.to_string())
+}
+
 pub fn check_database_status() -> DatabaseStatus {
     let Some(db_path) = get_database_path() else {
         return DatabaseStatus::NotFound;

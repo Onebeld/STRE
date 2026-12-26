@@ -17,6 +17,11 @@
 //! ```
 
 use gpui::*;
+use crate::constants::NORMAL_TRANSITION;
+use crate::theme::AppTheme;
+use crate::utils::color::lerp_color;
+use crate::utils::elements::ElementIdExt;
+use crate::utils::transition::{use_bool_transition, PleasantEasing};
 
 /// Snapshot of pointer hover and left-button press state.
 #[derive(Debug, Clone, Copy, Default)]
@@ -52,6 +57,61 @@ pub fn use_pointer_state(
         *state.read(cx)
     };
     (state, snapshot)
+}
+
+/// Keyed pointer + animated hover/press background color helper for standard controls.
+pub fn use_control_bg(
+    id: &ElementId,
+    disabled: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Entity<PointerState>, PointerState, Hsla) {
+    let (ptr_state, ptr) = use_pointer_state(id.with_suffix("ptr"), disabled, window, cx);
+    let hover_p = use_bool_transition(
+        id.with_suffix("hover"),
+        ptr.is_hot(),
+        (NORMAL_TRANSITION, PleasantEasing::EaseInOut),
+        window,
+        cx,
+    );
+    let theme = cx.global::<AppTheme>();
+    let bg = if ptr.pressed {
+        theme.colors.control_color_3().into()
+    } else {
+        lerp_color(
+            theme.colors.control_color_1().into(),
+            theme.colors.control_color_2().into(),
+            hover_p,
+        )
+    };
+    (ptr_state, ptr, bg)
+}
+
+/// Registers window-level bubble `MouseMoveEvent` and left-button `MouseUpEvent` drag listeners.
+pub fn register_window_drag(
+    is_dragging: impl Fn(&App) -> bool + Clone + 'static,
+    on_move: impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static,
+    on_end: impl Fn(Option<&MouseUpEvent>, &mut Window, &mut App) + Clone + 'static,
+    window: &mut Window,
+) {
+    let move_check = is_dragging.clone();
+    let move_end = on_end.clone();
+    window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, cx| {
+        if phase != DispatchPhase::Bubble || !move_check(cx) {
+            return;
+        }
+        if ev.pressed_button != Some(MouseButton::Left) {
+            move_end(None, window, cx);
+            return;
+        }
+        on_move(ev, window, cx);
+    });
+
+    window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, cx| {
+        if phase == DispatchPhase::Bubble && ev.button == MouseButton::Left && is_dragging(cx) {
+            on_end(Some(ev), window, cx);
+        }
+    });
 }
 
 /// Attaches hover and left mouse press listeners synced into a [`PointerState`] entity.

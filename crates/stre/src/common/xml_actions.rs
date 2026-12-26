@@ -1,12 +1,12 @@
 use std::path::PathBuf;
-use engine::database::{ResourceDatabase, XmlNameEntry};
+use engine::database::XmlNameEntry;
 use engine::dbpf::resource::{JAZZ_RESOURCE_TYPE, MODULE_TUNING_TYPE};
 use engine::dbpf::xml_writer::{AttributeNormalization, get_tuning_type_id};
 use engine::scanning::extract_resource_xml;
 use gpui::*;
-use pleasant_gpui::controls::overlay::message_box::{MessageBox, MessageBoxButton};
 use rust_i18n::t;
-use crate::common::define_path::get_database_path;
+use crate::common::database::open_database;
+use crate::helpers::ui::show_alert;
 use crate::modals::naming_dialog::show_naming_dialog;
 use crate::settings::AppSettings;
 
@@ -94,9 +94,7 @@ pub fn export_tuning_xml(entry: XmlNameEntry, window: &mut Window, cx: &mut App)
         let export_result: Result<PathBuf, String> = cx
             .background_executor()
             .spawn(async move {
-                let db_path = get_database_path()
-                    .ok_or_else(|| "Could not resolve the Documents/STRE directory".to_string())?;
-                let db = ResourceDatabase::open(&db_path).map_err(|e| e.to_string())?;
+                let db = open_database()?;
                 let extracted =
                     extract_resource_xml(&db, instance, AttributeNormalization::None)
                         .map_err(|e| e.to_string())?
@@ -117,21 +115,25 @@ pub fn export_tuning_xml(entry: XmlNameEntry, window: &mut Window, cx: &mut App)
         let _ = window_handle.update(cx, |_, window, cx| match export_result {
             Ok(saved_path) => {
                 let path_display = saved_path.to_string_lossy().to_string();
-                MessageBox::new(
+                show_alert(
                     t!("tuning-search.export-result.success-title"),
                     t!(
                         "tuning-search.export-result.success-message",
                         path = path_display
                     ),
-                )
-                .button(MessageBoxButton::ok().text(t!("system.ok")))
-                .open(window, cx, |_, _, _| {});
+                    false,
+                    window,
+                    cx,
+                );
             }
             Err(err) => {
-                MessageBox::new(t!("tuning-search.export-result.error-title"), err)
-                    .danger()
-                    .button(MessageBoxButton::ok().text(t!("system.ok")))
-                    .open(window, cx, |_, _, _| {});
+                show_alert(
+                    t!("tuning-search.export-result.error-title"),
+                    err,
+                    true,
+                    window,
+                    cx,
+                );
             }
         });
     })

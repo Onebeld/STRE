@@ -846,8 +846,10 @@ impl RenderOnce for PleasantListBox {
             None
         };
 
-        let on_change = self.on_change.map(Rc::new);
-        let on_item_click = self.on_item_click.map(Rc::new);
+        let on_change: Option<crate::utils::callbacks::SharedValueHandler<usize>> =
+            self.on_change.map(Rc::from);
+        let on_item_click: Option<crate::utils::callbacks::SharedValueHandler<usize>> =
+            self.on_item_click.map(Rc::from);
 
         let mut visible_rows = div().absolute().inset_0();
         let mut any_anim_active = false;

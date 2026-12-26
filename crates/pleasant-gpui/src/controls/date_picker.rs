@@ -22,7 +22,7 @@ use std::rc::Rc;
 use gpui::*;
 use crate::constants::CONTROL_CORNER_RADIUS;
 use crate::controls::picker_shared::{
-    picker_popup_shell, picker_trigger_button, PickerColumnSpec, PickerTriggerSpec,
+    picker_popup_shell, picker_trigger_button, use_picker_state, PickerColumnSpec, PickerTriggerSpec,
 };
 use crate::controls::popup::{use_anchor_bounds, PleasantPopup, PopupAlign, PopupPlacement};
 use crate::effects::shadow::ShadowPreset;
@@ -35,13 +35,6 @@ use crate::utils::rem_scale::spx;
 const POPUP_WIDTH: f32 = 296.0;
 const DEFAULT_MIN_YEAR: i32 = 1920;
 const DEFAULT_MAX_YEAR: i32 = 2100;
-
-#[derive(Clone, Copy)]
-struct DatePickerState {
-    open: bool,
-    selected: Option<PleasantDate>,
-    draft: PleasantDate,
-}
 
 /// Segmented trigger button paired with a wheel-based month/day/year selector popup.
 #[derive(IntoElement)]
@@ -133,19 +126,15 @@ impl RenderOnce for PleasantDatePicker {
         let max_year = self.max_year.max(min_year);
         let initial_selected = self.selected_date.unwrap_or(self.default_selected_date);
 
-        let state = window.use_keyed_state(self.id.with_suffix("state"), cx, |_, _| {
-            DatePickerState {
-                open: false,
-                selected: initial_selected,
-                draft: initial_selected.unwrap_or_else(PleasantDate::today),
-            }
-        });
-
-        if self.disabled && state.read(cx).open {
-            state.update(cx, |s, _| s.open = false);
-        }
+        let (state, snapshot) = use_picker_state(
+            &self.id,
+            self.disabled,
+            initial_selected,
+            PleasantDate::today,
+            window,
+            cx,
+        );
         let controlled = self.selected_date.is_some();
-        let snapshot = *state.read(cx);
         let active_date = self.selected_date.unwrap_or(snapshot.selected);
         let is_open = !self.disabled && snapshot.open;
 

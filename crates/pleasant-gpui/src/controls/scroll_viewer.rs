@@ -19,6 +19,7 @@ use crate::effects::scroll_physics::{
     attach_drag_handlers, register_drag_listeners, step_scroll_physics, HasScrollPhysics,
     PleasantScrollPhysics, PleasantScrollPhysicsConfig,
 };
+use crate::utils::bounds::size_approx_eq;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::rem_scale::spx;
 use gpui::prelude::FluentBuilder;
@@ -51,8 +52,7 @@ impl ScrollMetrics {
     fn approx_eq(&self, other: &Self, eps: f32) -> bool {
         (f32::from(self.max_offset.x) - f32::from(other.max_offset.x)).abs() <= eps
             && (f32::from(self.max_offset.y) - f32::from(other.max_offset.y)).abs() <= eps
-            && (f32::from(self.viewport.width) - f32::from(other.viewport.width)).abs() <= eps
-            && (f32::from(self.viewport.height) - f32::from(other.viewport.height)).abs() <= eps
+            && size_approx_eq(self.viewport, other.viewport, eps)
     }
 }
 

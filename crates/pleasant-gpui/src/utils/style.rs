@@ -136,12 +136,9 @@ pub struct SurfaceStyle {
 }
 
 impl SurfaceStyle {
-    pub fn take_from(
-        root_style: &mut StyleRefinement,
-        default_radius: impl Into<AbsoluteLength>,
-    ) -> Self {
+    fn take_with_corners(root_style: &mut StyleRefinement, corners: ResolvedCorners) -> Self {
         Self {
-            corners: ResolvedCorners::take_from(root_style, default_radius),
+            corners,
             background: root_style.background.take(),
             border_color: root_style.border_color.take(),
             border_top: root_style.border_widths.top.take(),
@@ -151,19 +148,20 @@ impl SurfaceStyle {
         }
     }
 
+    pub fn take_from(
+        root_style: &mut StyleRefinement,
+        default_radius: impl Into<AbsoluteLength>,
+    ) -> Self {
+        let corners = ResolvedCorners::take_from(root_style, default_radius);
+        Self::take_with_corners(root_style, corners)
+    }
+
     pub fn take_keeping_root_corners(
         root_style: &mut StyleRefinement,
         default_radius: impl Into<AbsoluteLength>,
     ) -> Self {
-        Self {
-            corners: ResolvedCorners::from_style(root_style, default_radius),
-            background: root_style.background.take(),
-            border_color: root_style.border_color.take(),
-            border_top: root_style.border_widths.top.take(),
-            border_right: root_style.border_widths.right.take(),
-            border_bottom: root_style.border_widths.bottom.take(),
-            border_left: root_style.border_widths.left.take(),
-        }
+        let corners = ResolvedCorners::from_style(root_style, default_radius);
+        Self::take_with_corners(root_style, corners)
     }
 
     pub fn apply_to<E: Styled>(&self, element: &mut E) {
@@ -180,17 +178,15 @@ impl SurfaceStyle {
         if let Some(bc) = self.border_color {
             s.border_color = Some(bc);
         }
-        if self.border_top.is_some() {
-            s.border_widths.top = self.border_top;
-        }
-        if self.border_right.is_some() {
-            s.border_widths.right = self.border_right;
-        }
-        if self.border_bottom.is_some() {
-            s.border_widths.bottom = self.border_bottom;
-        }
-        if self.border_left.is_some() {
-            s.border_widths.left = self.border_left;
+        for (src, dst) in [
+            (self.border_top, &mut s.border_widths.top),
+            (self.border_right, &mut s.border_widths.right),
+            (self.border_bottom, &mut s.border_widths.bottom),
+            (self.border_left, &mut s.border_widths.left),
+        ] {
+            if let Some(w) = src {
+                *dst = Some(w);
+            }
         }
     }
 }

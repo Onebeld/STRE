@@ -26,7 +26,9 @@ use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIcon;
 use crate::{impl_disableable, impl_styled};
 use crate::theme::AppTheme;
+use crate::utils::bounds::bounds_approx_eq;
 use crate::utils::elements::ElementIdExt;
+use crate::utils::interactive::register_window_drag;
 use crate::utils::layout::{center, overlay_fill};
 use crate::utils::rem_scale::{spx, window_rem_scale};
 use crate::utils::transition::{use_bool_transition, PleasantEasing};
@@ -240,13 +242,6 @@ pub enum ScrollBarOrientation {
     #[default]
     Vertical,
     Horizontal,
-}
-
-fn bounds_approx_eq(a: Bounds<Pixels>, b: Bounds<Pixels>, eps: f32) -> bool {
-    (f32::from(a.origin.x) - f32::from(b.origin.x)).abs() <= eps
-        && (f32::from(a.origin.y) - f32::from(b.origin.y)).abs() <= eps
-        && (f32::from(a.size.width) - f32::from(b.size.width)).abs() <= eps
-        && (f32::from(a.size.height) - f32::from(b.size.height)).abs() <= eps
 }
 
 struct ScrollBarIds {
@@ -559,75 +554,59 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
 
                 let move_state = drag_state.clone();
                 let move_handle = drag_handle.clone();
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _window, cx| {
-                    if phase != DispatchPhase::Bubble {
-                        return;
-                    }
-                    if event.pressed_button != Some(MouseButton::Left) {
-                        move_state.update(cx, |s, cx| {
+                let end_state = drag_state.clone();
+                register_window_drag(
+                    move |cx| drag_state.read(cx).is_dragging,
+                    move |event, _window, cx| {
+                        let (start_pos, start_offset) = {
+                            let s = move_state.read(cx);
+                            (s.drag_start_pos, s.drag_start_offset)
+                        };
+
+                        let cursor = if is_vertical {
+                            event.position.y
+                        } else {
+                            event.position.x
+                        };
+                        let delta_px = f32::from(cursor - start_pos) as f64;
+                        let (max_x, max_y) = move_handle.max_offset_f64();
+                        let cur_max = if is_vertical { max_y } else { max_x };
+                        let next_scroll = (start_offset + (delta_px / movable_track) * cur_max)
+                            .clamp(0.0, cur_max);
+
+                        let (cur_x, cur_y) = move_handle.offset_f64();
+                        let changed = if is_vertical {
+                            let target_y = -next_scroll;
+                            if (target_y - cur_y).abs() >= OFFSET_EPSILON {
+                                move_handle.set_offset_f64(cur_x, target_y);
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            let target_x = -next_scroll;
+                            if (target_x - cur_x).abs() >= OFFSET_EPSILON {
+                                move_handle.set_offset_f64(target_x, cur_y);
+                                true
+                            } else {
+                                false
+                            }
+                        };
+
+                        if changed {
+                            move_state.update(cx, |_, cx| cx.notify());
+                        }
+                    },
+                    move |_, _window, cx| {
+                        end_state.update(cx, |s, cx| {
                             if s.is_dragging {
                                 s.is_dragging = false;
                                 cx.notify();
                             }
                         });
-                        return;
-                    }
-
-                    let (dragging, start_pos, start_offset) = {
-                        let s = move_state.read(cx);
-                        (s.is_dragging, s.drag_start_pos, s.drag_start_offset)
-                    };
-                    if !dragging {
-                        return;
-                    }
-
-                    let cursor = if is_vertical {
-                        event.position.y
-                    } else {
-                        event.position.x
-                    };
-                    let delta_px = f32::from(cursor - start_pos) as f64;
-                    let (max_x, max_y) = move_handle.max_offset_f64();
-                    let cur_max = if is_vertical { max_y } else { max_x };
-                    let next_scroll =
-                        (start_offset + (delta_px / movable_track) * cur_max).clamp(0.0, cur_max);
-
-                    let (cur_x, cur_y) = move_handle.offset_f64();
-                    let changed = if is_vertical {
-                        let target_y = -next_scroll;
-                        if (target_y - cur_y).abs() >= OFFSET_EPSILON {
-                            move_handle.set_offset_f64(cur_x, target_y);
-                            true
-                        } else {
-                            false
-                        }
-                    } else {
-                        let target_x = -next_scroll;
-                        if (target_x - cur_x).abs() >= OFFSET_EPSILON {
-                            move_handle.set_offset_f64(target_x, cur_y);
-                            true
-                        } else {
-                            false
-                        }
-                    };
-
-                    if changed {
-                        move_state.update(cx, |_, cx| cx.notify());
-                    }
-                });
-
-                let up_state = drag_state.clone();
-                window.on_mouse_event(move |_event: &MouseUpEvent, phase, _window, cx| {
-                    if phase != DispatchPhase::Bubble {
-                        return;
-                    }
-                    up_state.update(cx, |s, cx| {
-                        if s.is_dragging {
-                            s.is_dragging = false;
-                            cx.notify();
-                        }
-                    });
-                });
+                    },
+                    window,
+                );
             },
         )
             .absolute()
@@ -767,6 +746,39 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
     }
 }
 
+fn scrollbar_overlay<H: ScrollableHandle>(
+    id: ElementId,
+    handle: H,
+    orientation: ScrollBarOrientation,
+    inset_end: bool,
+    allow_auto_hide: bool,
+    line_step: Option<AbsoluteLength>,
+    disabled: bool,
+) -> Div {
+    let mut sb = PleasantScrollBar::new(id, handle)
+        .orientation(orientation)
+        .allow_auto_hide(allow_auto_hide)
+        .disabled(disabled);
+    if let Some(step) = line_step {
+        sb = sb.line_step(step);
+    }
+
+    let container = div().absolute();
+    match orientation {
+        ScrollBarOrientation::Vertical => container
+            .top_0()
+            .right_0()
+            .when(inset_end, |d| d.bottom(spx(BAR_THICKNESS)))
+            .when(!inset_end, |d| d.bottom_0()),
+        ScrollBarOrientation::Horizontal => container
+            .left_0()
+            .bottom_0()
+            .when(inset_end, |d| d.right(spx(BAR_THICKNESS)))
+            .when(!inset_end, |d| d.right_0()),
+    }
+    .child(sb)
+}
+
 pub(crate) fn vertical_scrollbar_overlay<H: ScrollableHandle>(
     id: ElementId,
     handle: H,
@@ -775,20 +787,15 @@ pub(crate) fn vertical_scrollbar_overlay<H: ScrollableHandle>(
     line_step: Option<AbsoluteLength>,
     disabled: bool,
 ) -> Div {
-    let mut sb = PleasantScrollBar::vertical(id, handle)
-        .allow_auto_hide(allow_auto_hide)
-        .disabled(disabled);
-    if let Some(step) = line_step {
-        sb = sb.line_step(step);
-    }
-
-    div()
-        .absolute()
-        .top_0()
-        .right_0()
-        .when(inset_bottom, |d| d.bottom(spx(BAR_THICKNESS)))
-        .when(!inset_bottom, |d| d.bottom_0())
-        .child(sb)
+    scrollbar_overlay(
+        id,
+        handle,
+        ScrollBarOrientation::Vertical,
+        inset_bottom,
+        allow_auto_hide,
+        line_step,
+        disabled,
+    )
 }
 
 pub(crate) fn horizontal_scrollbar_overlay<H: ScrollableHandle>(
@@ -799,20 +806,15 @@ pub(crate) fn horizontal_scrollbar_overlay<H: ScrollableHandle>(
     line_step: Option<AbsoluteLength>,
     disabled: bool,
 ) -> Div {
-    let mut sb = PleasantScrollBar::horizontal(id, handle)
-        .allow_auto_hide(allow_auto_hide)
-        .disabled(disabled);
-    if let Some(step) = line_step {
-        sb = sb.line_step(step);
-    }
-
-    div()
-        .absolute()
-        .left_0()
-        .bottom_0()
-        .when(inset_right, |d| d.right(spx(BAR_THICKNESS)))
-        .when(!inset_right, |d| d.right_0())
-        .child(sb)
+    scrollbar_overlay(
+        id,
+        handle,
+        ScrollBarOrientation::Horizontal,
+        inset_right,
+        allow_auto_hide,
+        line_step,
+        disabled,
+    )
 }
 
 pub fn pleasant_textarea_scrollbar(

@@ -11,20 +11,6 @@
 //! ```
 
 use gpui::{rgb, Hsla, Rgba};
-use crate::theme::ThemeColors;
-use crate::utils::interactive::PointerState;
-
-impl ThemeColors {
-    pub fn control_bg(&self, pointer: PointerState) -> Rgba {
-        if pointer.pressed {
-            self.control_color_3()
-        } else if pointer.hovered {
-            self.control_color_2()
-        } else {
-            self.control_color_1()
-        }
-    }
-}
 
 /// Computes perceived relative luminance (`0.0..=1.0`) for an [`Rgba`] color.
 #[inline]

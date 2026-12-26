@@ -21,7 +21,7 @@ use gpui::*;
 use crate::constants::{
     CONTROL_CORNER_RADIUS, DISABLED_OPACITY, FONT_SIZE, NORMAL_TRANSITION,
 };
-use crate::controls::button::PleasantButtonKind;
+use crate::controls::button::app_bar_icon_button;
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIcon;
 use crate::{impl_corner_radius, impl_disableable, impl_styled};
@@ -513,93 +513,68 @@ impl RenderOnce for PleasantCalendar {
                     .children(rows)
                     .into_any_element()
             }
-            CalendarDisplayMode::Year => {
-                let mut rows = Vec::with_capacity(3);
-                for row_idx in 0..3 {
-                    let row_cells = (0..4).map(|col_idx| {
-                        let month = (row_idx * 4 + col_idx + 1) as u8;
-                        let is_current = self.is_today_highlighted
-                            && display.year == today.year
-                            && month == today.month;
-                        let is_selected = selected
-                            .is_some_and(|d| d.year == display.year && d.month == month);
-                        let state_click = state.clone();
+            CalendarDisplayMode::Year => render_zoom_grid(3, 4, window, cx, |idx, window, cx| {
+                let month = (idx + 1) as u8;
+                let is_current = self.is_today_highlighted
+                    && display.year == today.year
+                    && month == today.month;
+                let is_selected = selected
+                    .is_some_and(|d| d.year == display.year && d.month == month);
+                let state_click = state.clone();
 
-                        render_large_calendar_button(
-                            self.id.with_suffix("month").with_index(month as usize),
-                            PleasantDate::localized_month_short_name(month).into(),
-                            is_selected,
-                            is_current,
-                            false,
-                            self.disabled,
-                            move |_, cx| {
-                                state_click.update(cx, |s, cx| {
-                                    s.display_date = PleasantDate::clamped(
-                                        s.display_date.year,
-                                        month,
-                                        s.display_date.day,
-                                    );
-                                    s.mode = CalendarDisplayMode::Month;
-                                    cx.notify();
-                                });
-                            },
-                            window,
-                            cx,
-                        )
-                    });
-                    rows.push(h_stack().justify_around().children(row_cells));
-                }
-
-                v_stack()
-                    .min_h(spx(290.0))
-                    .justify_center()
-                    .gap(spx(6.0))
-                    .children(rows)
-                    .into_any_element()
-            }
+                render_large_calendar_button(
+                    self.id.with_suffix("month").with_index(month as usize),
+                    PleasantDate::localized_month_short_name(month).into(),
+                    is_selected,
+                    is_current,
+                    false,
+                    self.disabled,
+                    move |_, cx| {
+                        state_click.update(cx, |s, cx| {
+                            s.display_date = PleasantDate::clamped(
+                                s.display_date.year,
+                                month,
+                                s.display_date.day,
+                            );
+                            s.mode = CalendarDisplayMode::Month;
+                            cx.notify();
+                        });
+                    },
+                    window,
+                    cx,
+                )
+            }),
             CalendarDisplayMode::Decade => {
                 let start = decade_start(display.year) - 1;
-                let mut rows = Vec::with_capacity(3);
-                for row_idx in 0..3 {
-                    let row_cells = (0..4).map(|col_idx| {
-                        let idx = row_idx * 4 + col_idx;
-                        let year = start + idx as i32;
-                        let is_outer = idx == 0 || idx == 11;
-                        let is_current = self.is_today_highlighted && year == today.year;
-                        let is_selected = selected.is_some_and(|d| d.year == year);
-                        let state_click = state.clone();
+                render_zoom_grid(3, 4, window, cx, |idx, window, cx| {
+                    let year = start + idx as i32;
+                    let is_outer = idx == 0 || idx == 11;
+                    let is_current = self.is_today_highlighted && year == today.year;
+                    let is_selected = selected.is_some_and(|d| d.year == year);
+                    let state_click = state.clone();
 
-                        render_large_calendar_button(
-                            self.id.with_suffix("year").with_index(idx),
-                            year.to_string().into(),
-                            is_selected,
-                            is_current,
-                            is_outer,
-                            self.disabled,
-                            move |_, cx| {
-                                state_click.update(cx, |s, cx| {
-                                    s.display_date = PleasantDate::clamped(
-                                        year,
-                                        s.display_date.month,
-                                        s.display_date.day,
-                                    );
-                                    s.mode = CalendarDisplayMode::Year;
-                                    cx.notify();
-                                });
-                            },
-                            window,
-                            cx,
-                        )
-                    });
-                    rows.push(h_stack().justify_around().children(row_cells));
-                }
-
-                v_stack()
-                    .min_h(spx(290.0))
-                    .justify_center()
-                    .gap(spx(6.0))
-                    .children(rows)
-                    .into_any_element()
+                    render_large_calendar_button(
+                        self.id.with_suffix("year").with_index(idx),
+                        year.to_string().into(),
+                        is_selected,
+                        is_current,
+                        is_outer,
+                        self.disabled,
+                        move |_, cx| {
+                            state_click.update(cx, |s, cx| {
+                                s.display_date = PleasantDate::clamped(
+                                    year,
+                                    s.display_date.month,
+                                    s.display_date.day,
+                                );
+                                s.mode = CalendarDisplayMode::Year;
+                                cx.notify();
+                            });
+                        },
+                        window,
+                        cx,
+                    )
+                })
             }
         };
 
@@ -618,6 +593,30 @@ impl RenderOnce for PleasantCalendar {
     }
 }
 
+fn render_zoom_grid(
+    row_count: usize,
+    col_count: usize,
+    window: &mut Window,
+    cx: &mut App,
+    mut build_cell: impl FnMut(usize, &mut Window, &mut App) -> Stateful<Div>,
+) -> AnyElement {
+    let mut rows = Vec::with_capacity(row_count);
+    for row_idx in 0..row_count {
+        let row_cells = (0..col_count).map(|col_idx| {
+            let idx = row_idx * col_count + col_idx;
+            build_cell(idx, window, cx)
+        });
+        rows.push(h_stack().justify_around().children(row_cells));
+    }
+
+    v_stack()
+        .min_h(spx(290.0))
+        .justify_center()
+        .gap(spx(6.0))
+        .children(rows)
+        .into_any_element()
+}
+
 fn render_nav_arrow_btn(
     id: ElementId,
     rotate_deg: f32,
@@ -626,49 +625,20 @@ fn render_nav_arrow_btn(
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    let (ptr_state, ptr) = use_pointer_state(id.with_suffix("ptr"), disabled, window, cx);
-    let spec = PleasantButtonKind::AppBar.resolve_spec(cx);
-    let hover_p = use_bool_transition(
-        id.with_suffix("hover"),
-        ptr.is_hot(),
-        (NORMAL_TRANSITION, PleasantEasing::EaseInOut),
+    app_bar_icon_button(
+        id,
+        PleasantIcon::CHEVRON_DOWN
+            .view()
+            .size(spx(10.0))
+            .rotate_deg(rotate_deg),
+        disabled,
+        true,
+        on_click,
         window,
         cx,
-    );
-    let bg = if ptr.pressed {
-        spec.bg_hover
-    } else {
-        lerp_color(spec.bg_base, spec.bg_hover, hover_p)
-    };
-    let fg = if disabled {
-        cx.global::<AppTheme>().colors.text_color_3().into()
-    } else {
-        spec.fg_base
-    };
-
-    div()
-        .id(id.clone())
-        .flex()
-        .items_center()
-        .justify_center()
-        .w(spx(40.0))
-        .h(spx(36.0))
-        .rounded_full()
-        .bg(bg)
-        .child(
-            PleasantIcon::CHEVRON_DOWN
-                .view()
-                .size(spx(10.0))
-                .color(fg)
-                .rotate_deg(rotate_deg),
-        )
-        .when(!disabled, |el| {
-            el.cursor_pointer()
-                .track_pointer(&ptr_state)
-                .with_ripple(id.with_suffix("ripple"), RippleConfig::new(spec.ripple_color).pill(), window, cx)
-                .on_click(move |_, window, cx| on_click(window, cx))
-        })
-        .when(disabled, |el| el.cursor_not_allowed())
+    )
+    .w(spx(40.0))
+    .h(spx(36.0))
 }
 
 #[allow(clippy::too_many_arguments)]

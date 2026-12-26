@@ -19,8 +19,8 @@ use crate::constants::ROUNDED_CONTROL_CORNER_RADIUS;
 use crate::{impl_corner_radius, impl_disableable, impl_styled};
 use crate::utils::elements::ElementIdExt;
 use crate::utils::progress::{
-    normalize_progress, progress_gradient_brush, use_indeterminate_elapsed, use_progress_visuals,
-    VALUE_TRANSITION_DURATION,
+    impl_progress_props, progress_gradient_brush, use_indeterminate_elapsed, use_progress_visuals,
+    ProgressProps, VALUE_TRANSITION_DURATION,
 };
 use crate::utils::rem_scale::spx;
 use crate::utils::transition::{use_transition, PleasantEasing};
@@ -45,14 +45,9 @@ pub enum ProgressBarOrientation {
 #[derive(IntoElement)]
 pub struct PleasantProgressBar {
     id: ElementId,
-    value: f64,
-    minimum: f64,
-    maximum: f64,
-    indeterminate: bool,
+    props: ProgressProps,
     orientation: ProgressBarOrientation,
     disabled: bool,
-    background: Option<Rgba>,
-    foreground: Option<Rgba>,
     corner_radius: AbsoluteLength,
     style: StyleRefinement,
 }
@@ -62,44 +57,12 @@ impl PleasantProgressBar {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
-            value: 0.0,
-            minimum: 0.0,
-            maximum: 100.0,
-            indeterminate: false,
+            props: ProgressProps::default(),
             orientation: ProgressBarOrientation::Horizontal,
             disabled: false,
-            background: None,
-            foreground: None,
             corner_radius: ROUNDED_CONTROL_CORNER_RADIUS.into(),
             style: StyleRefinement::default(),
         }
-    }
-
-    pub fn value(mut self, value: f64) -> Self {
-        self.value = value;
-        self
-    }
-
-    pub fn progress(mut self, progress: f32) -> Self {
-        self.minimum = 0.0;
-        self.maximum = 1.0;
-        self.value = progress as f64;
-        self
-    }
-
-    pub fn minimum(mut self, min: f64) -> Self {
-        self.minimum = min;
-        self
-    }
-
-    pub fn maximum(mut self, max: f64) -> Self {
-        self.maximum = max;
-        self
-    }
-
-    pub fn indeterminate(mut self, enabled: bool) -> Self {
-        self.indeterminate = enabled;
-        self
     }
 
     pub fn orientation(mut self, orientation: ProgressBarOrientation) -> Self {
@@ -114,22 +77,9 @@ impl PleasantProgressBar {
     pub fn vertical(self) -> Self {
         self.orientation(ProgressBarOrientation::Vertical)
     }
-
-    pub fn background(mut self, color: Rgba) -> Self {
-        self.background = Some(color);
-        self
-    }
-
-    pub fn foreground(mut self, color: Rgba) -> Self {
-        self.foreground = Some(color);
-        self
-    }
-
-    fn normalized_value(&self) -> f32 {
-        normalize_progress(self.value, self.minimum, self.maximum)
-    }
 }
 
+impl_progress_props!(PleasantProgressBar);
 impl_disableable!(PleasantProgressBar);
 impl_styled!(PleasantProgressBar);
 impl_corner_radius!(PleasantProgressBar);
@@ -139,10 +89,10 @@ impl RenderOnce for PleasantProgressBar {
         let is_horizontal = self.orientation == ProgressBarOrientation::Horizontal;
         let visuals = use_progress_visuals(
             &self.id,
-            self.background,
-            self.foreground,
+            self.props.background,
+            self.props.foreground,
             self.disabled,
-            self.indeterminate,
+            self.props.indeterminate,
             window,
             cx,
         );
@@ -152,7 +102,7 @@ impl RenderOnce for PleasantProgressBar {
 
         let animated_ratio = use_transition(
             self.id.with_suffix("value"),
-            self.normalized_value(),
+            self.props.normalized_value(),
             (VALUE_TRANSITION_DURATION, PleasantEasing::EaseOutCubic),
             window,
             cx,

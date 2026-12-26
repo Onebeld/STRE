@@ -15,15 +15,16 @@ use pleasant_gpui::controls::list_box::PleasantListBox;
 use pleasant_gpui::controls::menu::PleasantMenuItem;
 use pleasant_gpui::controls::numeric_up_down::PleasantNumericUpDown;
 use pleasant_gpui::controls::popup::{use_anchor_bounds, PleasantPopup, PopupAlign, PopupPlacement};
-use pleasant_gpui::controls::text_box::PleasantTextBox;
 use pleasant_gpui::controls::toggle_button::PleasantToggleButton;
 use pleasant_gpui::icons::PleasantIcon;
 use pleasant_gpui::system_accent::SystemAccent;
 use pleasant_gpui::theme::AppTheme;
-use pleasant_gpui::utils::interactive::InteractiveExt;
+use pleasant_gpui::utils::input::{input_state, InputEntityExt};
+use pleasant_gpui::utils::layout::overlay_fill;
 use pleasant_gpui::utils::rem_scale::{spx, window_rem_scale};
 use rust_i18n::t;
 use crate::common::xml_actions::{export_tuning_xml, open_tuning_xml};
+use crate::helpers::ui::search_text_box;
 use crate::vectors::AppIcons;
 
 const MIN_ZOOM: f32 = 0.15;
@@ -351,11 +352,9 @@ impl EventEmitter<DependencyGraphEvent> for DependencyGraph {}
 
 impl DependencyGraph {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(t!("graph.search.placeholder").to_string())
-        });
+        let search_input = input_state(t!("graph.search.placeholder").to_string(), "", window, cx);
         let _search_sub = cx.observe(&search_input, |this, input, cx| {
-            let next = input.read(cx).value().trim().to_string();
+            let next = input.trimmed(cx);
             if next != this.search_query {
                 this.search_query = next;
                 this.focus_on_search_matches();
@@ -363,12 +362,14 @@ impl DependencyGraph {
             }
         });
 
-        let hidden_filter_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t!("graph.hidden-nodes.placeholder").to_string())
-        });
+        let hidden_filter_input = input_state(
+            t!("graph.hidden-nodes.placeholder").to_string(),
+            "",
+            window,
+            cx,
+        );
         let _hidden_filter_sub = cx.observe(&hidden_filter_input, |this, input, cx| {
-            let next = input.read(cx).value().trim().to_string();
+            let next = input.trimmed(cx);
             if next != this.hidden_filter_query {
                 this.hidden_filter_query = next;
                 this.rebuild_filtered_hidden_items();
@@ -639,8 +640,7 @@ impl DependencyGraph {
         self.hidden_popup_open = true;
         self.hidden_filter_query.clear();
         self.rebuild_filtered_hidden_items();
-        self.hidden_filter_input
-            .update(cx, |state, cx| state.set_value("", window, cx));
+        self.hidden_filter_input.clear(window, cx);
         cx.notify();
     }
 
@@ -737,11 +737,7 @@ impl DependencyGraph {
                 d.center.instance_type.clone(),
                 d.center.instance.to_string(),
             ),
-            None => (
-                SharedString::from("").to_string(),
-                SharedString::from("").to_string(),
-                String::new(),
-            ),
+            None => (String::new(), String::new(), String::new()),
         };
 
         let on_search_toggle = cx.listener(|this, _: &(), window, cx| {
@@ -874,8 +870,6 @@ impl DependencyGraph {
         search_anchor: Option<Bounds<Pixels>>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
-        let text_secondary = theme.colors.text_color_2();
         let view_dismiss = cx.entity().downgrade();
 
         PleasantPopup::new("graph-search-popup")
@@ -919,18 +913,7 @@ impl DependencyGraph {
                                     })),
                             ),
                     )
-                    .child(
-                        PleasantTextBox::new("graph-search-input", &self.search_input)
-                            .clearable(true)
-                            .w_full()
-                            .inner_left(
-                                PleasantIcon::SEARCH
-                                    .view()
-                                    .size(spx(14.0))
-                                    .ml(spx(8.0))
-                                    .text_color(text_secondary),
-                            ),
-                    ),
+                    .child(search_text_box("graph-search-input", &self.search_input, cx).w_full()),
             )
     }
 
@@ -974,18 +957,7 @@ impl DependencyGraph {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(t!("graph.hidden-nodes.title")),
                     )
-                    .child(
-                        PleasantTextBox::new("hidden-nodes-search", &self.hidden_filter_input)
-                            .clearable(true)
-                            .w_full()
-                            .inner_left(
-                                PleasantIcon::SEARCH
-                                    .view()
-                                    .size(spx(14.0))
-                                    .ml(spx(8.0))
-                                    .text_color(text_secondary),
-                            ),
-                    )
+                    .child(search_text_box("hidden-nodes-search", &self.hidden_filter_input, cx).w_full())
                     .child(
                         PleasantListBox::new(("hidden-nodes-list", self.hidden_list_generation))
                             .w_full()
@@ -1233,41 +1205,36 @@ impl Render for DependencyGraph {
                 };
 
                 visible_nodes.push(
-                    div()
-                        .id("graph-node-center")
-                        .absolute()
-                        .left(px(sx - sw * 0.5))
-                        .top(px(sy - sh * 0.5))
-                        .w(px(sw))
-                        .h(px(sh))
-                        .px(px((12.0 * scale).max(4.0)))
-                        .rounded(px((8.0 * scale).clamp(2.0, 12.0)))
-                        .bg(node_bg)
-                        .border_2()
-                        .border_color(border_col)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.open_node_context_menu(center_info.clone(), ev.position, cx);
-                            }),
-                        )
-                        .when(!hide_text, |this| {
-                            this.child(
-                                div()
-                                    .w_full()
-                                    .text_center()
-                                    .text_size(px((13.0 * scale).clamp(6.0, 22.0)))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(text_primary)
-                                    .truncate()
-                                    .child(data.center.name.clone()),
-                            )
-                        })
-                        .into_any_element(),
+                    graph_node_frame(
+                        "graph-node-center",
+                        sx,
+                        sy,
+                        sw,
+                        sh,
+                        GraphNodeCardStyle {
+                            scale,
+                            pad_x: (12.0 * scale).max(4.0),
+                            bg: node_bg,
+                            border_col,
+                            thick_border: true,
+                        },
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.open_node_context_menu(center_info.clone(), ev.position, cx);
+                        }),
+                    )
+                    .when(!hide_text, |this| {
+                        this.child(graph_node_label(
+                            data.center.name.clone(),
+                            (13.0 * scale).clamp(6.0, 22.0),
+                            FontWeight::SEMIBOLD,
+                            text_primary,
+                        ))
+                    })
+                    .into_any_element(),
                 );
             }
 
@@ -1364,56 +1331,54 @@ impl Render for DependencyGraph {
                     };
 
                     visible_nodes.push(
-                        div()
-                            .id((
+                        graph_node_frame(
+                            (
                                 if dir == DependencyDirection::Incoming {
                                     "graph-cat-in"
                                 } else {
                                     "graph-cat-out"
                                 },
                                 cat_idx,
-                            ))
-                            .absolute()
-                            .left(px(sx - sw * 0.5))
-                            .top(px(sy - sh * 0.5))
-                            .w(px(sw))
-                            .h(px(sh))
-                            .px(px((10.0 * scale).max(4.0)))
-                            .rounded(px((8.0 * scale).clamp(2.0, 12.0)))
-                            .bg(bg)
-                            .when(border_w > 1.5, |d| d.border_2())
-                            .when(border_w <= 1.5, |d| d.border_1())
-                            .border_color(border_col)
-                            .cursor_pointer()
-                            .when(!is_expanded, |d| d.hover(|s| s.bg(node_hover_bg)))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .gap(px((6.0 * scale).max(2.0)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if this.consume_drag_suppression() {
-                                    return;
-                                }
-                                this.toggle_category(dir, type_name.clone(), cx);
-                            }))
-                            .when(!hide_text, |this| {
-                                this.child(
-                                    div()
-                                        .text_size(px((12.0 * scale).clamp(6.0, 20.0)))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(fg)
-                                        .truncate()
-                                        .child(label),
-                                )
-                                .child(
-                                    PleasantIcon::CHEVRON_DOWN
-                                        .view()
-                                        .size(px((12.0 * scale).clamp(6.0, 18.0)))
-                                        .rotate_deg(chevron_rot)
-                                        .text_color(fg),
-                                )
-                            })
-                            .into_any_element(),
+                            ),
+                            sx,
+                            sy,
+                            sw,
+                            sh,
+                            GraphNodeCardStyle {
+                                scale,
+                                pad_x: (10.0 * scale).max(4.0),
+                                bg,
+                                border_col,
+                                thick_border: border_w > 1.5,
+                            },
+                        )
+                        .cursor_pointer()
+                        .when(!is_expanded, |d| d.hover(|s| s.bg(node_hover_bg)))
+                        .gap(px((6.0 * scale).max(2.0)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.consume_drag_suppression() {
+                                return;
+                            }
+                            this.toggle_category(dir, type_name.clone(), cx);
+                        }))
+                        .when(!hide_text, |this| {
+                            this.child(
+                                div()
+                                    .text_size(px((12.0 * scale).clamp(6.0, 20.0)))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(fg)
+                                    .truncate()
+                                    .child(label),
+                            )
+                            .child(
+                                PleasantIcon::CHEVRON_DOWN
+                                    .view()
+                                    .size(px((12.0 * scale).clamp(6.0, 18.0)))
+                                    .rotate_deg(chevron_rot)
+                                    .text_color(fg),
+                            )
+                        })
+                        .into_any_element(),
                     );
                 }
 
@@ -1478,54 +1443,48 @@ impl Render for DependencyGraph {
                             };
 
                             visible_nodes.push(
-                                div()
-                                    .id(("graph-child-node", slot))
-                                    .absolute()
-                                    .left(px(sx - sw * 0.5))
-                                    .top(px(sy - sh * 0.5))
-                                    .w(px(sw))
-                                    .h(px(sh))
-                                    .px(px((10.0 * scale).max(4.0)))
-                                    .rounded(px((8.0 * scale).clamp(2.0, 12.0)))
-                                    .bg(node_bg)
-                                    .when(child_matches, |d| d.border_2())
-                                    .when(!child_matches, |d| d.border_1())
-                                    .border_color(border_col)
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(node_hover_bg))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if this.consume_drag_suppression() {
-                                            return;
-                                        }
-                                        cx.emit(DependencyGraphEvent::NavigateToResource(instance));
-                                    }))
-                                    .on_mouse_down(
-                                        MouseButton::Right,
-                                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                                            cx.stop_propagation();
-                                            this.open_node_context_menu(
-                                                item_for_ctx.clone(),
-                                                ev.position,
-                                                cx,
-                                            );
-                                        }),
-                                    )
-                                    .when(!hide_text, |this| {
-                                        this.child(
-                                            div()
-                                                .w_full()
-                                                .text_center()
-                                                .text_size(px((12.0 * scale).clamp(6.0, 19.0)))
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(text_primary)
-                                                .truncate()
-                                                .child(item.name.clone()),
-                                        )
-                                    })
-                                    .into_any_element(),
+                                graph_node_frame(
+                                    ("graph-child-node", slot),
+                                    sx,
+                                    sy,
+                                    sw,
+                                    sh,
+                                    GraphNodeCardStyle {
+                                        scale,
+                                        pad_x: (10.0 * scale).max(4.0),
+                                        bg: node_bg,
+                                        border_col,
+                                        thick_border: child_matches,
+                                    },
+                                )
+                                .cursor_pointer()
+                                .hover(|s| s.bg(node_hover_bg))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if this.consume_drag_suppression() {
+                                        return;
+                                    }
+                                    cx.emit(DependencyGraphEvent::NavigateToResource(instance));
+                                }))
+                                .on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                                        cx.stop_propagation();
+                                        this.open_node_context_menu(
+                                            item_for_ctx.clone(),
+                                            ev.position,
+                                            cx,
+                                        );
+                                    }),
+                                )
+                                .when(!hide_text, |this| {
+                                    this.child(graph_node_label(
+                                        item.name.clone(),
+                                        (12.0 * scale).clamp(6.0, 19.0),
+                                        FontWeight::MEDIUM,
+                                        text_primary,
+                                    ))
+                                })
+                                .into_any_element(),
                             );
                         }
                     }
@@ -1579,48 +1538,42 @@ impl Render for DependencyGraph {
                             );
 
                             visible_nodes.push(
-                                div()
-                                    .id("graph-overflow-node")
-                                    .absolute()
-                                    .left(px(sx - sw * 0.5))
-                                    .top(px(sy - sh * 0.5))
-                                    .w(px(sw))
-                                    .h(px(sh))
-                                    .px(px((10.0 * scale).max(4.0)))
-                                    .rounded(px((8.0 * scale).clamp(2.0, 12.0)))
-                                    .bg(node_bg)
-                                    .when(overflow_matches, |d| d.border_2())
-                                    .when(!overflow_matches, |d| d.border_1())
-                                    .border_color(border_col)
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(node_hover_bg))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        if this.consume_drag_suppression() {
-                                            return;
-                                        }
-                                        this.open_hidden_nodes(
-                                            remaining_items.clone(),
-                                            anchor_bounds,
-                                            window,
-                                            cx,
-                                        );
-                                    }))
-                                    .when(!hide_text, |this| {
-                                        this.child(
-                                            div()
-                                                .w_full()
-                                                .text_center()
-                                                .text_size(px((12.0 * scale).clamp(6.0, 19.0)))
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(text_primary)
-                                                .truncate()
-                                                .child(t!("graph.more-items", count = remaining_count)),
-                                        )
-                                    })
-                                    .into_any_element(),
+                                graph_node_frame(
+                                    "graph-overflow-node",
+                                    sx,
+                                    sy,
+                                    sw,
+                                    sh,
+                                    GraphNodeCardStyle {
+                                        scale,
+                                        pad_x: (10.0 * scale).max(4.0),
+                                        bg: node_bg,
+                                        border_col,
+                                        thick_border: overflow_matches,
+                                    },
+                                )
+                                .cursor_pointer()
+                                .hover(|s| s.bg(node_hover_bg))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    if this.consume_drag_suppression() {
+                                        return;
+                                    }
+                                    this.open_hidden_nodes(
+                                        remaining_items.clone(),
+                                        anchor_bounds,
+                                        window,
+                                        cx,
+                                    );
+                                }))
+                                .when(!hide_text, |this| {
+                                    this.child(graph_node_label(
+                                        t!("graph.more-items", count = remaining_count),
+                                        (12.0 * scale).clamp(6.0, 19.0),
+                                        FontWeight::MEDIUM,
+                                        text_primary,
+                                    ))
+                                })
+                                .into_any_element(),
                             );
                         }
                     }
@@ -1862,11 +1815,8 @@ impl Render for DependencyGraph {
                     )
                     .when(any_popup_open, |this| {
                         this.child(
-                            div()
+                            overlay_fill()
                                 .id("graph-popup-shield")
-                                .absolute()
-                                .inset_0()
-                                .size_full()
                                 .occlude()
                                 .on_scroll(|_, _, cx| cx.stop_propagation())
                                 .on_mouse_down(
@@ -1899,4 +1849,54 @@ impl Render for DependencyGraph {
             .child(self.render_hidden_nodes_popup(cx))
             .child(self.render_node_context_menu(cx))
     }
+}
+
+struct GraphNodeCardStyle {
+    scale: f32,
+    pad_x: f32,
+    bg: Rgba,
+    border_col: Rgba,
+    thick_border: bool,
+}
+
+fn graph_node_frame(
+    id: impl Into<ElementId>,
+    sx: f32,
+    sy: f32,
+    sw: f32,
+    sh: f32,
+    style: GraphNodeCardStyle,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .absolute()
+        .left(px(sx - sw * 0.5))
+        .top(px(sy - sh * 0.5))
+        .w(px(sw))
+        .h(px(sh))
+        .px(px(style.pad_x))
+        .rounded(px((8.0 * style.scale).clamp(2.0, 12.0)))
+        .bg(style.bg)
+        .when(style.thick_border, |d| d.border_2())
+        .when(!style.thick_border, |d| d.border_1())
+        .border_color(style.border_col)
+        .flex()
+        .items_center()
+        .justify_center()
+}
+
+fn graph_node_label(
+    text: impl IntoElement,
+    font_size: f32,
+    weight: FontWeight,
+    color: Rgba,
+) -> Div {
+    div()
+        .w_full()
+        .text_center()
+        .text_size(px(font_size))
+        .font_weight(weight)
+        .text_color(color)
+        .truncate()
+        .child(text)
 }

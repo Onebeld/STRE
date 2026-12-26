@@ -1,14 +1,14 @@
 use gpui::*;
-use gpui_base::StyledExt;
+use gpui_base::{v_flex, StyledExt};
 use rust_i18n::t;
 use pleasant_gpui::constants::CONTROL_CORNER_RADIUS;
-use pleasant_gpui::controls::button::PleasantButton;
 use pleasant_gpui::controls::options_display_item::OptionsDisplayItem;
 use pleasant_gpui::controls::scroll_viewer::PleasantScrollViewer;
 use pleasant_gpui::controls::selectable_text::PleasantSelectableText;
-use pleasant_gpui::controls::tool_tip::TooltipExt;
 use pleasant_gpui::theme::AppTheme;
+use pleasant_gpui::utils::rem_scale::spx;
 use crate::helpers::into_view::IntoView;
+use crate::helpers::ui::page_header;
 use crate::models::about::dependency::Dependency;
 use crate::vectors::AppIcons;
 
@@ -63,33 +63,16 @@ impl Render for AboutPage {
 
         let theme = cx.global::<AppTheme>();
 
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .gap_1()
             .h_full()
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(PleasantButton::new("go-back")
-                        .icon(AppIcons::ARROW_LEFT)
-                        .size(px(32.0))
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            cx.emit(AboutEvent::GoBack);
-                        }))
-                        .with_tooltip("go_back_tooltip", t!("pleasant_gpui.common.back"), false)
-                    )
-                    .child(AppIcons::INFORMATION
-                        .view()
-                        .size(px(24.0)))
-                    .child(t!("about.title"))
-                    .font_semibold()
-                    .text_2xl()
-                    .mb_2()
-            )
+            .child(page_header(
+                AppIcons::INFORMATION.view().size(spx(24.0)),
+                t!("about.title"),
+                cx.listener(|_, _, _, cx| {
+                    cx.emit(AboutEvent::GoBack);
+                }),
+            ))
             .child(
                 div()
                     .bg(theme.colors.background_color_2())

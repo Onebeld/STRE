@@ -503,7 +503,8 @@ impl RenderOnce for PleasantComboBox {
         let list_state = state.clone();
         let close_state = state;
         let close_search = search_input.clone();
-        let on_change = self.on_change.map(Rc::new);
+        let on_change: Option<crate::utils::callbacks::SharedValueHandler<usize>> =
+            self.on_change.map(Rc::from);
 
         let filtered_indices = if self.searchable {
             filter_combo_indices(&self.items, &query, self.filter_by.as_ref())

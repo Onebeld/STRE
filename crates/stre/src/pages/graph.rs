@@ -1,20 +1,16 @@
-use engine::database::ResourceDatabase;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use gpui_base::{h_flex, v_flex, StyledExt};
+use gpui_base::{h_flex, v_flex};
 use pleasant_gpui::constants::{CONTROL_CORNER_RADIUS, ROUNDED_CONTROL_CORNER_RADIUS};
-use pleasant_gpui::controls::button::PleasantButton;
-use pleasant_gpui::controls::overlay::message_box::{MessageBox, MessageBoxButton};
 use pleasant_gpui::controls::progress_ring::PleasantProgressRing;
-use pleasant_gpui::controls::tool_tip::TooltipExt;
 use pleasant_gpui::theme::AppTheme;
 use pleasant_gpui::utils::rem_scale::spx;
 use rust_i18n::t;
-use crate::common::database::DatabaseStatus;
-use crate::common::define_path::get_database_path;
+use crate::common::database::{open_database, DatabaseStatus};
 use crate::components::dependency_graph::{
     DependencyGraph, DependencyGraphEvent, GraphData,
 };
+use crate::helpers::ui::{page_header, show_alert};
 use crate::vectors::AppIcons;
 
 pub enum GraphEvent {
@@ -76,10 +72,7 @@ impl GraphPage {
             let loaded = cx
                 .background_executor()
                 .spawn(async move {
-                    let Some(db_path) = get_database_path() else {
-                        return Err("Database path could not be resolved".to_string());
-                    };
-                    let db = ResourceDatabase::open(&db_path).map_err(|e| e.to_string())?;
+                    let db = open_database()?;
                     let bundle = db
                         .get_all_dependencies_by_id(instance, true)
                         .map_err(|e| e.to_string())?;
@@ -91,7 +84,7 @@ impl GraphPage {
                         None
                     };
                     let data = GraphData::from_bundle(bundle, &unknown_label);
-                    Ok((data, total_deps))
+                    Ok::<_, String>((data, total_deps))
                 })
                 .await;
 
@@ -110,10 +103,7 @@ impl GraphPage {
                     Err(err) => {
                         log::error!("Failed to load dependency graph for {}: {}", instance, err);
                         let _ = window_handle.update(cx, |_, window, cx| {
-                            MessageBox::new(t!("graph.error-title"), err)
-                                .danger()
-                                .button(MessageBoxButton::ok().text(t!("system.ok")))
-                                .open(window, cx, |_, _, _| {});
+                            show_alert(t!("graph.error-title"), err, true, window, cx);
                         });
                     }
                 }
@@ -134,28 +124,13 @@ impl GraphPage {
             .items_center()
             .justify_between()
             .mb_2()
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .font_semibold()
-                    .text_2xl()
-                    .child(
-                        PleasantButton::new("go-back")
-                            .icon(AppIcons::ARROW_LEFT)
-                            .size(spx(32.0))
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                cx.emit(GraphEvent::GoBack);
-                            }))
-                            .with_tooltip(
-                                "go_back_tooltip",
-                                t!("pleasant_gpui.common.back"),
-                                false,
-                            ),
-                    )
-                    .child(AppIcons::GRAPH_HUB.view().size(spx(24.0)))
-                    .child(t!("graph.title")),
-            )
+            .child(page_header(
+                AppIcons::GRAPH_HUB.view().size(spx(24.0)),
+                t!("graph.title"),
+                cx.listener(|_, _, _, cx| {
+                    cx.emit(GraphEvent::GoBack);
+                }),
+            ).mb_0())
             .when_some(self.total_dependencies_count, |row, count| {
                 row.child(
                     h_flex()

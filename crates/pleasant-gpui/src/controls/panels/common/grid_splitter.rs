@@ -19,6 +19,8 @@ use gpui::*;
 use crate::controls::panels::grid::{GridResizeCallback, GridSizes, GridState, TrackDragSnapshot};
 use crate::{impl_disableable, impl_styled};
 use crate::utils::elements::ElementIdExt;
+use crate::utils::interactive::register_window_drag;
+use crate::utils::layout::overlay_fill;
 
 /// Track axis resized by [`GridSplitter`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,84 +228,73 @@ impl RenderOnce for GridSplitter {
                     return;
                 }
 
+                let check_state = drag_state_overlay.clone();
                 let move_state = drag_state_overlay.clone();
                 let move_grid = grid_state_drag.clone();
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                    if phase != DispatchPhase::Bubble {
-                        return;
-                    }
-                    if event.pressed_button != Some(MouseButton::Left) {
-                        move_state.update(cx, |s, cx| {
+                let end_state = drag_state_overlay;
+                let end_grid = grid_state_drag;
+                register_window_drag(
+                    move |cx| check_state.read(cx).is_dragging,
+                    move |event, window, cx| {
+                        let (start_pos, snapshot) = {
+                            let s = move_state.read(cx);
+                            (s.drag_start_pos, s.snapshot)
+                        };
+                        let Some(snap) = snapshot else {
+                            return;
+                        };
+
+                        let cursor = match axis {
+                            SplitterAxis::Columns => event.position.x,
+                            SplitterAxis::Rows => event.position.y,
+                        };
+                        let total_delta_px = f32::from(cursor - start_pos);
+                        let rem_size = window.rem_size();
+
+                        let (owner_view, sizes) = move_grid.update(cx, |grid, cx| {
+                            match axis {
+                                SplitterAxis::Columns => {
+                                    grid.apply_column_drag(snap, total_delta_px, rem_size)
+                                }
+                                SplitterAxis::Rows => {
+                                    grid.apply_row_drag(snap, total_delta_px, rem_size)
+                                }
+                            }
+                            cx.notify();
+                            (grid.owner_view, grid.current_sizes())
+                        });
+
+                        if let Some(view_id) = owner_view {
+                            cx.notify(view_id);
+                        }
+                        if let Some(ref cb) = on_resize {
+                            cb(&sizes, window, cx);
+                        }
+                    },
+                    move |up_ev, window, cx| {
+                        let was_dragging = end_state.update(cx, |s, cx| {
                             if s.is_dragging {
                                 s.is_dragging = false;
                                 s.snapshot = None;
                                 cx.notify();
+                                true
+                            } else {
+                                false
                             }
                         });
-                        return;
-                    }
-
-                    let (dragging, start_pos, snapshot) = {
-                        let s = move_state.read(cx);
-                        (s.is_dragging, s.drag_start_pos, s.snapshot)
-                    };
-                    let (true, Some(snap)) = (dragging, snapshot) else {
-                        return;
-                    };
-
-                    let cursor = match axis {
-                        SplitterAxis::Columns => event.position.x,
-                        SplitterAxis::Rows => event.position.y,
-                    };
-                    let total_delta_px = f32::from(cursor - start_pos);
-                    let rem_size = window.rem_size();
-
-                    let (owner_view, sizes) = move_grid.update(cx, |grid, cx| {
-                        match axis {
-                            SplitterAxis::Columns => grid.apply_column_drag(snap, total_delta_px, rem_size),
-                            SplitterAxis::Rows => grid.apply_row_drag(snap, total_delta_px, rem_size),
+                        if up_ev.is_some()
+                            && was_dragging
+                            && let Some(ref cb) = on_resize_end
+                        {
+                            let sizes = end_grid.read(cx).current_sizes();
+                            cb(&sizes, window, cx);
                         }
-                        cx.notify();
-                        (grid.owner_view, grid.current_sizes())
-                    });
-
-                    if let Some(view_id) = owner_view {
-                        cx.notify(view_id);
-                    }
-                    if let Some(ref cb) = on_resize {
-                        cb(&sizes, window, cx);
-                    }
-                });
-
-                let up_state = drag_state_overlay.clone();
-                let up_grid = grid_state_drag.clone();
-                window.on_mouse_event(move |_event: &MouseUpEvent, phase, window, cx| {
-                    if phase != DispatchPhase::Bubble {
-                        return;
-                    }
-
-                    let was_dragging = up_state.update(cx, |s, cx| {
-                        if s.is_dragging {
-                            s.is_dragging = false;
-                            s.snapshot = None;
-                            cx.notify();
-                            true
-                        } else {
-                            false
-                        }
-                    });
-                    if was_dragging
-                        && let Some(ref cb) = on_resize_end
-                    {
-                        let sizes = up_grid.read(cx).current_sizes();
-                        cb(&sizes, window, cx);
-                    }
-                });
+                    },
+                    window,
+                );
             },
-        )
-            .absolute()
-            .inset_0()
-            .size_full();
+        );
+        let drag_overlay = overlay_fill().child(drag_overlay);
 
         let indicator = match self.axis {
             SplitterAxis::Columns => div()

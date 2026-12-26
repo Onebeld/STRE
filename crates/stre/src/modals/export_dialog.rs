@@ -1,11 +1,12 @@
-use std::path::{Path, PathBuf};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 use engine::scanning::discover_target_game_packages;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::input::InputState;
 use gpui_base::{h_flex, v_flex, Disableable};
-use pleasant_gpui::constants::CONTROL_CORNER_RADIUS;
 use pleasant_gpui::controls::button::PleasantButton;
 use pleasant_gpui::controls::check_box::PleasantCheckBox;
 use pleasant_gpui::controls::combo_box::PleasantComboBox;
@@ -14,10 +15,11 @@ use pleasant_gpui::controls::overlay::content_dialog::{
 };
 use pleasant_gpui::controls::text_box::PleasantTextBox;
 use pleasant_gpui::theme::AppTheme;
+use pleasant_gpui::utils::input::{input_state, InputEntityExt};
 use pleasant_gpui::utils::rem_scale::spx;
-use pleasant_gpui::utils::style::{CornerRadiusExt, ResolvedCorners};
 use rust_i18n::t;
 use crate::common::define_path::locate_sims4;
+use crate::helpers::ui::dialog_confirm_footer;
 use crate::settings::AppSettings;
 
 #[derive(Debug, Clone)]
@@ -47,10 +49,10 @@ impl ExportView {
         handle: DialogHandle<ExportData>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let initial_path = path_input.read(cx).value().trim().to_string();
+        let initial_path = path_input.trimmed(cx);
 
         let _path_sub = cx.observe(&path_input, |this, input, cx| {
-            let current = input.read(cx).value().trim().to_string();
+            let current = input.trimmed(cx);
             if this.last_scanned_path.as_deref() == Some(current.as_str()) {
                 return;
             }
@@ -184,9 +186,7 @@ impl ExportView {
                 let _ = window_handle.update(cx, |_, window, cx| {
                     let _ = this.update(cx, |view, cx| {
                         view.path_error = None;
-                        view.path_input.update(cx, |state, cx| {
-                            state.set_value(path_str.clone(), window, cx);
-                        });
+                        view.path_input.set_text(path_str.clone(), window, cx);
                         view.schedule_language_scan(path_str, false, cx);
                     });
                 });
@@ -196,10 +196,10 @@ impl ExportView {
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let raw_path = self.path_input.read(cx).value().trim().to_string();
+        let raw_path = self.path_input.trimmed(cx);
         let path = PathBuf::from(&raw_path);
 
-        if raw_path.is_empty() || !Path::new(&path).is_dir() {
+        if raw_path.is_empty() || !path.is_dir() {
             self.path_error = Some(SharedString::from(t!("home.export-dialog.invalid-path")));
             cx.notify();
             return;
@@ -249,12 +249,9 @@ fn pick_default_language_index(
 }
 
 impl Render for ExportView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<AppTheme>().clone();
         let text_secondary = theme.colors.text_color_2();
-        let footer_corners = ResolvedCorners::uniform(CONTROL_CORNER_RADIUS)
-            .inset(px(1.0), window.rem_size())
-            .bottom_only();
 
         let lang_placeholder = if self.scanning_languages {
             SharedString::from(t!("home.export-dialog.scanning-languages"))
@@ -269,109 +266,73 @@ impl Render for ExportView {
 
         div()
             .size_full()
+            .p(spx(20.0))
             .flex()
             .flex_col()
+            .gap(spx(14.0))
             .child(
                 div()
-                    .flex_1()
-                    .p(spx(20.0))
-                    .flex()
-                    .flex_col()
-                    .gap(spx(14.0))
-                    .child(
-                        div()
-                            .text_size(spx(18.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(t!("home.extract-tunings")),
-                    )
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_end()
-                            .gap(spx(8.0))
-                            .child(
-                                PleasantTextBox::new("dlg-project-path", &self.path_input)
-                                    .label(t!("home.export-dialog.input"))
-                                    .clearable(true)
-                                    .flex_1()
-                                    .when_some(self.path_error.clone(), |tb, err| tb.error(err)),
-                            )
-                            .child(
-                                PleasantButton::new("dlg-browse")
-                                    .label(t!("system.browse"))
-                                    .h(spx(32.0))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.open_folder_dialog(window, cx);
-                                    })),
-                            ),
-                    )
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .gap(spx(4.0))
-                            .child(
-                                div()
-                                    .pl(spx(2.0))
-                                    .text_size(spx(12.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(text_secondary)
-                                    .child(t!("home.export-dialog.language")),
-                            )
-                            .child(
-                                PleasantComboBox::new("dlg-language-selector")
-                                    .w_full()
-                                    .max_drop_down_height(spx(240.0))
-                                    .disabled(
-                                        self.available_languages.is_empty()
-                                            || self.scanning_languages,
-                                    )
-                                    .placeholder(lang_placeholder)
-                                    .selected_index(self.selected_language_index)
-                                    .items(self.language_labels.iter().cloned())
-                                    .on_change(move |index, window, cx| {
-                                        on_language_change(&index, window, cx);
-                                    }),
-                            ),
-                    )
-                    .child(
-                        PleasantCheckBox::new("dlg-include-jazz")
-                            .checked(Some(self.include_jazz))
-                            .label(t!("home.export-dialog.include-jazz"))
-                            .on_change(cx.listener(|this, next: &Option<bool>, _window, cx| {
-                                this.include_jazz = next.unwrap_or(false);
-                                cx.notify();
-                            })),
-                    ),
+                    .text_size(spx(18.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(t!("home.extract-tunings")),
             )
             .child(
                 h_flex()
                     .w_full()
-                    .h(spx(72.0))
-                    .px(spx(20.0))
-                    .bg(theme.colors.background_color_2())
-                    .adapt_corners(footer_corners)
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap(spx(10.0))
+                    .items_end()
+                    .gap(spx(8.0))
                     .child(
-                        PleasantButton::new("dlg-cancel")
-                            .label(t!("system.cancel"))
+                        PleasantTextBox::new("dlg-project-path", &self.path_input)
+                            .label(t!("home.export-dialog.input"))
+                            .clearable(true)
                             .flex_1()
-                            .w_auto()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.handle.dismiss(window, cx);
-                            })),
+                            .when_some(self.path_error.clone(), |tb, err| tb.error(err)),
                     )
                     .child(
-                        PleasantButton::new("dlg-create")
-                            .accent()
-                            .flex_1()
-                            .w_auto()
-                            .label(t!("home.export-dialog.extract"))
+                        PleasantButton::new("dlg-browse")
+                            .label(t!("system.browse"))
+                            .h(spx(32.0))
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.submit(window, cx);
+                                this.open_folder_dialog(window, cx);
                             })),
                     ),
+            )
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap(spx(4.0))
+                    .child(
+                        div()
+                            .pl(spx(2.0))
+                            .text_size(spx(12.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(text_secondary)
+                            .child(t!("home.export-dialog.language")),
+                    )
+                    .child(
+                        PleasantComboBox::new("dlg-language-selector")
+                            .w_full()
+                            .max_drop_down_height(spx(240.0))
+                            .disabled(
+                                self.available_languages.is_empty()
+                                    || self.scanning_languages,
+                            )
+                            .placeholder(lang_placeholder)
+                            .selected_index(self.selected_language_index)
+                            .items(self.language_labels.iter().cloned())
+                            .on_change(move |index, window, cx| {
+                                on_language_change(&index, window, cx);
+                            }),
+                    ),
+            )
+            .child(
+                PleasantCheckBox::new("dlg-include-jazz")
+                    .checked(Some(self.include_jazz))
+                    .label(t!("home.export-dialog.include-jazz"))
+                    .on_change(cx.listener(|this, next: &Option<bool>, _window, cx| {
+                        this.include_jazz = next.unwrap_or(false);
+                        cx.notify();
+                    })),
             )
     }
 }
@@ -382,22 +343,39 @@ pub fn show_export_dialog(
     cx: &mut App,
 ) -> DialogResultFuture<ExportData> {
     let placeholder = t!("home.export-dialog.placeholder").to_string();
-    let path_input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+    let initial = initial_path
+        .or_else(locate_sims4)
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let path_input = input_state(placeholder, initial, window, cx);
     let initial_focus = path_input.focus_handle(cx);
 
-    if let Some(path) = initial_path.or_else(locate_sims4) {
-        let path_str = path.to_string_lossy().to_string();
-
-        path_input.update(cx, |state, cx| {
-            state.set_value(path_str, window, cx);
-        });
-    }
+    let view_slot: Rc<RefCell<Option<WeakEntity<ExportView>>>> = Rc::new(RefCell::new(None));
+    let slot_content = Rc::clone(&view_slot);
 
     ContentDialog::<ExportData>::new()
         .min_width(spx(460.0))
         .initial_focus(initial_focus)
         .content_view(move |handle, _window, cx| {
-            cx.new(|cx| ExportView::new(path_input, handle, cx))
+            let entity = cx.new(|cx| ExportView::new(path_input, handle, cx));
+            *slot_content.borrow_mut() = Some(entity.downgrade());
+            entity
+        })
+        .bottom_panel_height(spx(72.0))
+        .bottom_panel(move |handle, _window, _cx| {
+            let cancel_handle = handle.clone();
+            let slot = Rc::clone(&view_slot);
+            dialog_confirm_footer(
+                "dlg-cancel",
+                "dlg-create",
+                t!("home.export-dialog.extract"),
+                move |_, window, cx| cancel_handle.dismiss(window, cx),
+                move |_, window, cx| {
+                    if let Some(view) = slot.borrow().as_ref().and_then(WeakEntity::upgrade) {
+                        view.update(cx, |v, cx| v.submit(window, cx));
+                    }
+                },
+            )
         })
         .show(window, cx)
 }

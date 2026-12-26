@@ -19,14 +19,12 @@ use std::collections::HashMap;
 use std::panic::Location;
 use std::sync::{Arc, LazyLock, Mutex};
 use gpui::*;
-use image::{Frame, RgbaImage};
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{Options, Tree};
-use smallvec::smallvec;
 use crate::impl_styled;
 use crate::utils::bounds::content_bounds;
 use crate::utils::media::{
-    drop_render_images, measure_aspect_box, render_image_from_raw, style_max_size_px,
+    drop_render_images, lock_cache, measure_aspect_box, render_image_from_raw, style_max_size_px,
     unpremultiply_channel,
 };
 use crate::utils::rotation::{
@@ -166,8 +164,7 @@ static RASTER_CACHE: LazyLock<Mutex<HashMap<RasterCacheKey, Arc<RenderImage>>>> 
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 static EMPTY_IMAGE: LazyLock<Arc<RenderImage>> = LazyLock::new(|| {
-    let rgba = RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 0]));
-    Arc::new(RenderImage::new(smallvec![Frame::new(rgba)]))
+    render_image_from_raw(1, 1, vec![0; 4]).expect("1x1 transparent image is valid")
 });
 
 /// Evicts only tinted monochrome icon textures from the raster cache (e.g. after a theme switch).
@@ -184,7 +181,7 @@ fn evict_icon_cache(cx: &mut App, mut should_evict: impl FnMut(&RasterCacheKey) 
     let mut evicted: Vec<Arc<RenderImage>> = Vec::new();
 
     {
-        let mut cache = RASTER_CACHE.lock().expect("icon raster cache poisoned");
+        let mut cache = lock_cache(&RASTER_CACHE, "icon raster cache");
         cache.retain(|key, image| {
             if should_evict(key) {
                 evicted.push(Arc::clone(image));
@@ -490,7 +487,7 @@ struct RasterParams {
 
 fn svg_meta(bytes: &'static [u8]) -> SvgMeta {
     let key = (bytes.as_ptr() as usize, bytes.len());
-    if let Some(&meta) = SVG_META_CACHE.lock().expect("svg meta cache poisoned").get(&key) {
+    if let Some(&meta) = lock_cache(&SVG_META_CACHE, "svg meta cache").get(&key) {
         return meta;
     }
 
@@ -508,10 +505,7 @@ fn svg_meta(bytes: &'static [u8]) -> SvgMeta {
         has_current_color,
     };
 
-    SVG_META_CACHE
-        .lock()
-        .expect("svg meta cache poisoned")
-        .insert(key, meta);
+    lock_cache(&SVG_META_CACHE, "svg meta cache").insert(key, meta);
     meta
 }
 
@@ -536,7 +530,7 @@ fn rasterize_cached(
     };
 
     {
-        let cache = RASTER_CACHE.lock().expect("icon raster cache poisoned");
+        let cache = lock_cache(&RASTER_CACHE, "icon raster cache");
         if let Some(cached) = cache.get(&key) {
             return Arc::clone(cached);
         }
@@ -546,7 +540,7 @@ fn rasterize_cached(
 
     let mut evicted = Vec::new();
     let result = {
-        let mut cache = RASTER_CACHE.lock().expect("icon raster cache poisoned");
+        let mut cache = lock_cache(&RASTER_CACHE, "icon raster cache");
         if cache.len() >= MAX_RASTER_CACHE_ENTRIES && !cache.contains_key(&key) {
             let remove_count = cache.len() / 2;
             let keys_to_remove: Vec<RasterCacheKey> =

@@ -28,6 +28,7 @@ use crate::controls::text_box::PleasantTextBox;
 use crate::icons::PleasantIcon;
 use crate::theme::AppTheme;
 use crate::utils::callbacks::ElementRenderer;
+use crate::utils::dialogs::dialog_action_row;
 use crate::utils::rem_scale::spx;
 use crate::utils::style::{CornerRadiusExt, ResolvedCorners};
 
@@ -408,23 +409,20 @@ impl MessageBox {
             .bottom_panel(move |handle, _window, _cx| {
                 let single_button = buttons_for_panel.len() == 1;
 
-                div()
-                    .w_full()
-                    .px(spx(15.0))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .when(single_button, |this| this.child(div().flex_1().m(spx(5.0))))
-                    .children(buttons_for_panel.iter().enumerate().map(|(idx, btn)| {
-                        let handle = handle.clone();
-                        let result_key = btn.result.clone();
-                        let map_result = map_for_panel.clone();
-                        let kind = btn.resolve_kind(style);
+                dialog_action_row(
+                    single_button
+                        .then(|| div().flex_1().m(spx(5.0)).into_any_element())
+                        .into_iter()
+                        .chain(buttons_for_panel.iter().enumerate().map(|(idx, btn)| {
+                            let handle = handle.clone();
+                            let result_key = btn.result.clone();
+                            let map_result = map_for_panel.clone();
+                            let kind = btn.resolve_kind(style);
 
-                        PleasantButton::new((
-                            "message-box-btn",
-                            instance_id.wrapping_mul(64).wrapping_add(idx as u64),
-                        ))
+                            PleasantButton::new((
+                                "message-box-btn",
+                                instance_id.wrapping_mul(64).wrapping_add(idx as u64),
+                            ))
                             .kind(kind)
                             .label(btn.text.clone())
                             .flex_1()
@@ -433,7 +431,10 @@ impl MessageBox {
                                 let payload = map_result(result_key.clone(), cx);
                                 handle.close(payload, window, cx);
                             })
-                    }))
+                            .into_any_element()
+                        })),
+                )
+                .gap_0()
             });
 
         if let Some(max_w) = self.max_width {

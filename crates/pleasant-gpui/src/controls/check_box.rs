@@ -21,7 +21,7 @@ use gpui::*;
 use gpui::prelude::FluentBuilder;
 use crate::constants::{CONTROL_CORNER_RADIUS, NORMAL_TRANSITION};
 use crate::icons::PleasantIcon;
-use crate::{impl_corner_radius, impl_disableable, impl_styled};
+use crate::{impl_corner_radius, impl_disableable, impl_lerp, impl_styled};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
@@ -29,7 +29,7 @@ use crate::utils::interactive::{use_pointer_state, PointerState, StatefulInterac
 use crate::utils::layout::{center, h_stack};
 use crate::utils::rem_scale::spx;
 use crate::utils::style::PleasantStyledExt;
-use crate::utils::transition::{use_transition, Lerp};
+use crate::utils::transition::use_transition;
 
 const CHECK_GLYPH_SIZE: f32 = 16.0;
 const INDET_GLYPH_W: f32 = 10.0;
@@ -45,18 +45,14 @@ struct CheckBoxVisual {
     glyph_opacity: f32
 }
 
-impl Lerp for CheckBoxVisual {
-    fn lerp(self, target: Self, t: f32) -> Self {
-        Self {
-            bg: self.bg.lerp(target.bg, t),
-            border: self.border.lerp(target.border, t),
-            box_opacity: self.box_opacity.lerp(target.box_opacity, t),
-            check_progress: self.check_progress.lerp(target.check_progress, t),
-            indet_progress: self.indet_progress.lerp(target.indet_progress, t),
-            glyph_opacity: self.glyph_opacity.lerp(target.glyph_opacity, t),
-        }
-    }
-}
+impl_lerp!(CheckBoxVisual {
+    bg,
+    border,
+    box_opacity,
+    check_progress,
+    indet_progress,
+    glyph_opacity,
+});
 
 impl CheckBoxVisual {
     fn target(

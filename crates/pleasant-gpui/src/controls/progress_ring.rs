@@ -21,8 +21,8 @@ use crate::{impl_disableable, impl_styled};
 use crate::utils::color::ColorExt;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::progress::{
-    normalize_progress, progress_gradient_brush, use_indeterminate_elapsed, use_progress_visuals,
-    VALUE_TRANSITION_DURATION,
+    impl_progress_props, progress_gradient_brush, use_indeterminate_elapsed, use_progress_visuals,
+    ProgressProps, VALUE_TRANSITION_DURATION,
 };
 use crate::utils::rem_scale::{spx, window_rem_scale};
 use crate::utils::transition::{use_transition, PleasantEasing};
@@ -52,17 +52,12 @@ const INDETERMINATE_KEYFRAMES: [(f32, f32, f32); 9] = [
 #[derive(IntoElement)]
 pub struct PleasantProgressRing {
     id: ElementId,
-    value: f64,
-    minimum: f64,
-    maximum: f64,
-    indeterminate: bool,
+    props: ProgressProps,
     preserve_aspect: bool,
     start_angle: f64,
     end_angle: f64,
     thickness: f32,
     disabled: bool,
-    background: Option<Rgba>,
-    foreground: Option<Rgba>,
     style: StyleRefinement,
 }
 
@@ -71,46 +66,14 @@ impl PleasantProgressRing {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
-            value: 0.0,
-            minimum: 0.0,
-            maximum: 100.0,
-            indeterminate: false,
+            props: ProgressProps::default(),
             preserve_aspect: true,
             start_angle: 0.0,
             end_angle: 360.0,
             thickness: DEFAULT_THICKNESS,
             disabled: false,
-            background: None,
-            foreground: None,
             style: StyleRefinement::default(),
         }
-    }
-
-    pub fn value(mut self, value: f64) -> Self {
-        self.value = value;
-        self
-    }
-
-    pub fn progress(mut self, progress: f32) -> Self {
-        self.minimum = 0.0;
-        self.maximum = 1.0;
-        self.value = progress as f64;
-        self
-    }
-
-    pub fn minimum(mut self, min: f64) -> Self {
-        self.minimum = min;
-        self
-    }
-
-    pub fn maximum(mut self, max: f64) -> Self {
-        self.maximum = max;
-        self
-    }
-
-    pub fn indeterminate(mut self, enabled: bool) -> Self {
-        self.indeterminate = enabled;
-        self
     }
 
     pub fn preserve_aspect(mut self, preserve: bool) -> Self {
@@ -133,22 +96,13 @@ impl PleasantProgressRing {
         self
     }
 
-    pub fn background(mut self, color: Rgba) -> Self {
-        self.background = Some(color);
-        self
-    }
-
-    pub fn foreground(mut self, color: Rgba) -> Self {
-        self.foreground = Some(color);
-        self
-    }
-
     fn target_sweep_angle(&self) -> f32 {
-        let ratio = normalize_progress(self.value, self.minimum, self.maximum);
+        let ratio = self.props.normalized_value();
         ratio * (self.end_angle - self.start_angle) as f32
     }
 }
 
+impl_progress_props!(PleasantProgressRing);
 impl_disableable!(PleasantProgressRing);
 impl_styled!(PleasantProgressRing);
 
@@ -156,10 +110,10 @@ impl RenderOnce for PleasantProgressRing {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let visuals = use_progress_visuals(
             &self.id,
-            self.background,
-            self.foreground,
+            self.props.background,
+            self.props.foreground,
             self.disabled,
-            self.indeterminate,
+            self.props.indeterminate,
             window,
             cx,
         );

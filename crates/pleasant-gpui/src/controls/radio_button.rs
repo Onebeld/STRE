@@ -25,10 +25,13 @@ use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::Disableable;
 use crate::constants::{NORMAL_TRANSITION, ROUNDED_CONTROL_CORNER_RADIUS};
-use crate::controls::button::{sized_button_icon, PleasantButtonKind, PleasantButtonSize};
+use crate::controls::button::{
+    checked_accent_fill, render_button_chrome, ButtonChromeConfig, PleasantButtonKind,
+    PleasantButtonSize,
+};
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIconView;
-use crate::{impl_disableable, impl_styled};
+use crate::{impl_button_size, impl_disableable, impl_lerp, impl_styled};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::callbacks::{ActionHandler, SharedValueHandler};
@@ -38,7 +41,7 @@ use crate::utils::interactive::{use_pointer_state, PointerState, StatefulInterac
 use crate::utils::layout::{center, h_stack, v_stack};
 use crate::utils::rem_scale::spx;
 use crate::utils::style::PleasantStyledExt;
-use crate::utils::transition::{use_bool_transition, use_transition, Lerp, PleasantEasing};
+use crate::utils::transition::{use_bool_transition, use_transition, PleasantEasing};
 
 const BUTTON_HOVER_DURATION: Duration = Duration::from_millis(150);
 
@@ -59,17 +62,13 @@ struct RadioVisual {
     group_opacity: f32,
 }
 
-impl Lerp for RadioVisual {
-    fn lerp(self, target: Self, t: f32) -> Self {
-        Self {
-            bg: self.bg.lerp(target.bg, t),
-            border: self.border.lerp(target.border, t),
-            glyph_scale: self.glyph_scale.lerp(target.glyph_scale, t),
-            glyph_opacity: self.glyph_opacity.lerp(target.glyph_opacity, t),
-            group_opacity: self.group_opacity.lerp(target.group_opacity, t),
-        }
-    }
-}
+impl_lerp!(RadioVisual {
+    bg,
+    border,
+    glyph_scale,
+    glyph_opacity,
+    group_opacity,
+});
 
 impl RadioVisual {
     fn target(checked: bool, pointer: PointerState, theme: &AppTheme, accent: &SystemAccent) -> Self {
@@ -137,11 +136,6 @@ impl PleasantRadioButton {
         self.kind(RadioButtonKind::Button)
     }
 
-    pub fn with_size(mut self, size: PleasantButtonSize) -> Self {
-        self.size = size;
-        self
-    }
-
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
         self
@@ -167,6 +161,7 @@ impl PleasantRadioButton {
     }
 }
 
+impl_button_size!(PleasantRadioButton);
 impl_disableable!(PleasantRadioButton);
 impl_styled!(PleasantRadioButton);
 
@@ -269,19 +264,8 @@ impl PleasantRadioButton {
         let (height, pad_x, text_size) = self.size.metrics();
 
         let (bg, fg_color, ripple_color, font_weight) = if self.checked {
-            let start = lerp_color(accent.color.into(), accent.light_1.into(), progress);
-            let end = lerp_color(accent.light_2.into(), accent.light_1.into(), progress);
-            let bg = if progress >= 0.999 {
-                Background::from(end)
-            } else {
-                linear_gradient(
-                    90.0,
-                    linear_color_stop(start, 0.0),
-                    linear_color_stop(end, 1.0),
-                )
-            };
             (
-                bg,
+                checked_accent_fill(&accent, progress),
                 Hsla::from(accent.light_2_foreground),
                 hsla(0.0, 0.0, 0.0, 0.2),
                 FontWeight::SEMIBOLD,
@@ -298,20 +282,21 @@ impl PleasantRadioButton {
         let checked = self.checked;
         let on_select = self.on_select;
 
-        let mut root = center()
-            .id(self.id.clone())
-            .gap_2()
-            .h(height)
-            .px(pad_x)
-            .rounded(ROUNDED_CONTROL_CORNER_RADIUS)
-            .bg(bg)
-            .text_color(fg_color)
-            .text_size(text_size)
-            .font_weight(font_weight)
-            .disabled_style(self.disabled)
-            .when_some(self.icon, |this, icon| this.child(sized_button_icon(icon)))
-            .when_some(self.content, |this, content| this.child(content))
-            .when(!self.disabled, |this| {
+        let mut root = render_button_chrome(ButtonChromeConfig {
+            id: self.id.clone(),
+            height,
+            pad_x,
+            text_size,
+            corner_radius: ROUNDED_CONTROL_CORNER_RADIUS,
+            bg,
+            fg_color,
+            font_weight,
+            disabled: self.disabled,
+            icon: self.icon,
+            label: None,
+            child: self.content,
+        })
+        .when(!self.disabled, |this| {
                 this.cursor_pointer()
                     .track_pointer(&pointer_state)
                     .on_click(move |_, window, cx| {
@@ -409,18 +394,8 @@ impl<T: PartialEq + Clone + 'static> PleasantRadioGroup<T> {
     }
 }
 
-impl<T: PartialEq + Clone + 'static> gpui_base::Disableable for PleasantRadioGroup<T> {
-    fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-}
-
-impl<T: PartialEq + Clone + 'static> Styled for PleasantRadioGroup<T> {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
+impl_disableable!(PleasantRadioGroup<T: PartialEq + Clone + 'static>);
+impl_styled!(PleasantRadioGroup<T: PartialEq + Clone + 'static>);
 
 impl<T: PartialEq + Clone + 'static> RenderOnce for PleasantRadioGroup<T> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {

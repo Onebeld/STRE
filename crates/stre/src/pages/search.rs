@@ -1,13 +1,14 @@
 use std::collections::HashSet;
+use std::hash::Hash;
 use std::time::Duration;
 use engine::database::{
-    addon_display_name, extract_addon_code, AddonEntry, InstanceTypeEntry, ResourceDatabase,
-    TuningSearchFilter, XmlNameEntry,
+    addon_display_name, extract_addon_code, AddonEntry, InstanceTypeEntry, TuningSearchFilter,
+    XmlNameEntry,
 };
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::input::InputState;
-use gpui_base::{Disableable, StyledExt, h_flex, v_flex};
+use gpui_base::{Disableable, h_flex, v_flex};
 use pleasant_gpui::constants::CONTROL_CORNER_RADIUS;
 use pleasant_gpui::controls::button::PleasantButton;
 use pleasant_gpui::controls::check_box::PleasantCheckBox;
@@ -15,16 +16,18 @@ use pleasant_gpui::controls::list_box::PleasantListBox;
 use pleasant_gpui::controls::popup::{PleasantPopup, PopupAlign, PopupPlacement, use_anchor_bounds};
 use pleasant_gpui::controls::progress_ring::PleasantProgressRing;
 use pleasant_gpui::controls::scroll_viewer::PleasantScrollViewer;
-use pleasant_gpui::controls::text_box::PleasantTextBox;
 use pleasant_gpui::controls::toggle_button::PleasantToggleButton;
 use pleasant_gpui::controls::tool_tip::TooltipExt;
 use pleasant_gpui::icons::PleasantIcon;
 use pleasant_gpui::theme::AppTheme;
+use pleasant_gpui::utils::input::{input_state, InputEntityExt};
+use pleasant_gpui::utils::layout::overlay_fill;
 use pleasant_gpui::utils::rem_scale::spx;
 use pleasant_gpui::utils::style::{CornerRadiusExt, ResolvedCorners};
 use rust_i18n::t;
-use crate::common::define_path::get_database_path;
+use crate::common::database::open_database;
 use crate::common::xml_actions::{export_tuning_xml, open_tuning_xml};
+use crate::helpers::ui::{page_header, search_text_box};
 use crate::vectors::AppIcons;
 
 const SEARCH_DEBOUNCE_MS: u64 = 500;
@@ -75,12 +78,14 @@ impl EventEmitter<SearchEvent> for SearchPage {}
 
 impl SearchPage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t!("tuning-search.search-placeholder").to_string())
-        });
+        let search_input = input_state(
+            t!("tuning-search.search-placeholder").to_string(),
+            "",
+            window,
+            cx,
+        );
         let _search_input_sub = cx.observe(&search_input, |this, input, cx| {
-            let current = input.read(cx).value().to_string();
+            let current = input.text(cx).to_string();
             if current == this.last_query {
                 return;
             }
@@ -90,20 +95,18 @@ impl SearchPage {
 
         let filter_placeholder = t!("tuning-search.filter.search-placeholder").to_string();
 
-        let groups_filter_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder(filter_placeholder.clone()));
+        let groups_filter_input = input_state(filter_placeholder.clone(), "", window, cx);
         let _groups_filter_sub = cx.observe(&groups_filter_input, |this, input, cx| {
-            let current = input.read(cx).value().to_string();
+            let current = input.text(cx).to_string();
             if current != this.groups_filter_query {
                 this.groups_filter_query = current;
                 cx.notify();
             }
         });
 
-        let addons_filter_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder(filter_placeholder));
+        let addons_filter_input = input_state(filter_placeholder, "", window, cx);
         let _addons_filter_sub = cx.observe(&addons_filter_input, |this, input, cx| {
-            let current = input.read(cx).value().to_string();
+            let current = input.text(cx).to_string();
             if current != this.addons_filter_query {
                 this.addons_filter_query = current;
                 cx.notify();
@@ -167,10 +170,7 @@ impl SearchPage {
             let initial = cx
                 .background_executor()
                 .spawn(async move {
-                    let Some(db_path) = get_database_path() else {
-                        return Err("Database path could not be resolved".to_string());
-                    };
-                    let db = ResourceDatabase::open(&db_path).map_err(|e| e.to_string())?;
+                    let db = open_database()?;
                     let types = db.get_instance_types().map_err(|e| e.to_string())?;
                     let addons = db.get_addons().map_err(|e| e.to_string())?;
                     let hits = db
@@ -182,7 +182,7 @@ impl SearchPage {
                         })
                         .map_err(|e| e.to_string())?;
                     let items = Self::map_search_results(hits, &module_label);
-                    Ok((types, addons, items))
+                    Ok::<_, String>((types, addons, items))
                 })
                 .await;
 
@@ -263,14 +263,11 @@ impl SearchPage {
             let search_result = cx
                 .background_executor()
                 .spawn(async move {
-                    let Some(db_path) = get_database_path() else {
-                        return Err("Database path could not be resolved".to_string());
-                    };
-                    let db = ResourceDatabase::open(&db_path).map_err(|e| e.to_string())?;
+                    let db = open_database()?;
                     let hits = db
                         .search_tuning_resources(&filter)
                         .map_err(|e| e.to_string())?;
-                    Ok(Self::map_search_results(hits, &module_label))
+                    Ok::<_, String>(Self::map_search_results(hits, &module_label))
                 })
                 .await;
 
@@ -310,10 +307,14 @@ impl SearchPage {
             .map(|item| item.entry.clone())
     }
 
-    fn toggle_type(&mut self, type_id: u8, cx: &mut Context<Self>) {
-        if !self.selected_type_ids.remove(&type_id) {
-            self.selected_type_ids.insert(type_id);
+    fn toggle_filter_id<T: Eq + Hash>(set: &mut HashSet<T>, id: T) {
+        if !set.remove(&id) {
+            set.insert(id);
         }
+    }
+
+    fn toggle_type(&mut self, type_id: u8, cx: &mut Context<Self>) {
+        Self::toggle_filter_id(&mut self.selected_type_ids, type_id);
         cx.notify();
         self.schedule_search(cx);
     }
@@ -338,9 +339,7 @@ impl SearchPage {
     }
 
     fn toggle_addon(&mut self, addon_id: u32, cx: &mut Context<Self>) {
-        if !self.selected_addon_ids.remove(&addon_id) {
-            self.selected_addon_ids.insert(addon_id);
-        }
+        Self::toggle_filter_id(&mut self.selected_addon_ids, addon_id);
         cx.notify();
         self.schedule_search(cx);
     }
@@ -365,25 +364,48 @@ impl SearchPage {
     }
 
     fn render_header(&self, cx: &Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_row()
+        page_header(
+            PleasantIcon::SEARCH.view().size(spx(24.0)),
+            t!("tuning-search.title"),
+            cx.listener(|_, _, _, cx| {
+                cx.emit(SearchEvent::GoBack);
+            }),
+        )
+    }
+
+    fn render_filter_trigger(
+        toggle_id: &'static str,
+        clear_id: &'static str,
+        clear_tip_id: &'static str,
+        label: impl Into<SharedString>,
+        active: bool,
+        tracker: AnyElement,
+        on_toggle: impl Fn(bool, &mut Window, &mut App) + 'static,
+        on_clear: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> impl IntoElement {
+        h_flex()
             .items_center()
-            .gap_2()
-            .font_semibold()
-            .text_2xl()
-            .mb_2()
+            .gap_1()
             .child(
-                PleasantButton::new("go-back")
-                    .icon(AppIcons::ARROW_LEFT)
-                    .size(spx(32.0))
-                    .on_click(cx.listener(|_, _, _, cx| {
-                        cx.emit(SearchEvent::GoBack);
-                    }))
-                    .with_tooltip("go_back_tooltip", t!("pleasant_gpui.common.back"), false),
+                div()
+                    .relative()
+                    .child(tracker)
+                    .child(
+                        PleasantToggleButton::new(toggle_id)
+                            .checked(active)
+                            .label(label)
+                            .on_change(on_toggle),
+                    ),
             )
-            .child(PleasantIcon::SEARCH.view().size(spx(24.0)))
-            .child(t!("tuning-search.title"))
+            .when(active, |this| {
+                this.child(
+                    PleasantButton::new(clear_id)
+                        .xsmall()
+                        .icon(PleasantIcon::CLOSE)
+                        .on_click(on_clear)
+                        .with_tooltip(clear_tip_id, t!("tuning-search.filter.clear"), false),
+                )
+            })
     }
 
     fn render_groups_popup(
@@ -393,7 +415,6 @@ impl SearchPage {
     ) -> impl IntoElement {
         let theme = cx.global::<AppTheme>().clone();
         let border_color = theme.colors.control_border_color();
-        let text_secondary = theme.colors.text_color_2();
 
         let query = self.groups_filter_query.trim().to_lowercase();
         let types: Vec<InstanceTypeEntry> = self
@@ -425,18 +446,7 @@ impl SearchPage {
                     .w(spx(280.0))
                     .p(spx(8.0))
                     .gap(spx(8.0))
-                    .child(
-                        PleasantTextBox::new("groups-filter-search", &self.groups_filter_input)
-                            .clearable(true)
-                            .w_full()
-                            .inner_left(
-                                PleasantIcon::SEARCH
-                                    .view()
-                                    .size(spx(14.0))
-                                    .ml(spx(8.0))
-                                    .text_color(text_secondary),
-                            ),
-                    )
+                    .child(search_text_box("groups-filter-search", &self.groups_filter_input, cx).w_full())
                     .child(
                         h_flex()
                             .w_full()
@@ -535,18 +545,7 @@ impl SearchPage {
                     .w(spx(390.0))
                     .p(spx(8.0))
                     .gap(spx(8.0))
-                    .child(
-                        PleasantTextBox::new("addons-filter-search", &self.addons_filter_input)
-                            .clearable(true)
-                            .w_full()
-                            .inner_left(
-                                PleasantIcon::SEARCH
-                                    .view()
-                                    .size(spx(14.0))
-                                    .ml(spx(8.0))
-                                    .text_color(text_secondary),
-                            ),
-                    )
+                    .child(search_text_box("addons-filter-search", &self.addons_filter_input, cx).w_full())
                     .child(
                         h_flex()
                             .w_full()
@@ -723,84 +722,27 @@ impl Render for SearchPage {
                             .px(spx(10.0))
                             .items_center()
                             .gap_2()
-                            .child(
-                                PleasantTextBox::new("tuning-search-input", &self.search_input)
-                                    .clearable(true)
-                                    .flex_1()
-                                    .inner_left(
-                                        PleasantIcon::SEARCH
-                                            .view()
-                                            .size(spx(14.0))
-                                            .ml(spx(8.0))
-                                            .text_color(text_secondary),
-                                    ),
-                            )
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(
-                                        div()
-                                            .relative()
-                                            .child(groups_tracker)
-                                            .child(
-                                                PleasantToggleButton::new("btn-filter-groups")
-                                                    .checked(groups_active)
-                                                    .label(t!("tuning-search.filter.groups"))
-                                                    .on_change(move |_, window, cx| {
-                                                        on_toggle_groups(&(), window, cx);
-                                                    }),
-                                            ),
-                                    )
-                                    .when(groups_active, |this| {
-                                        this.child(
-                                            PleasantButton::new("btn-clear-groups")
-                                                .xsmall()
-                                                .icon(PleasantIcon::CLOSE)
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.clear_types(cx);
-                                                }))
-                                                .with_tooltip(
-                                                    "clear-groups-tip",
-                                                    t!("tuning-search.filter.clear"),
-                                                    false,
-                                                ),
-                                        )
-                                    }),
-                            )
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(
-                                        div()
-                                            .relative()
-                                            .child(addons_tracker)
-                                            .child(
-                                                PleasantToggleButton::new("btn-filter-addons")
-                                                    .checked(addons_active)
-                                                    .label(t!("tuning-search.filter.addons"))
-                                                    .on_change(move |_, window, cx| {
-                                                        on_toggle_addons(&(), window, cx);
-                                                    }),
-                                            ),
-                                    )
-                                    .when(addons_active, |this| {
-                                        this.child(
-                                            PleasantButton::new("btn-clear-addons")
-                                                .xsmall()
-                                                .icon(PleasantIcon::CLOSE)
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.clear_addons(cx);
-                                                }))
-                                                .with_tooltip(
-                                                    "clear-addons-tip",
-                                                    t!("tuning-search.filter.clear"),
-                                                    false,
-                                                ),
-                                        )
-                                    }),
-                            ),
+                            .child(search_text_box("tuning-search-input", &self.search_input, cx).flex_1())
+                            .child(Self::render_filter_trigger(
+                                "btn-filter-groups",
+                                "btn-clear-groups",
+                                "clear-groups-tip",
+                                t!("tuning-search.filter.groups"),
+                                groups_active,
+                                groups_tracker,
+                                move |_, window, cx| on_toggle_groups(&(), window, cx),
+                                cx.listener(|this, _, _, cx| this.clear_types(cx)),
+                            ))
+                            .child(Self::render_filter_trigger(
+                                "btn-filter-addons",
+                                "btn-clear-addons",
+                                "clear-addons-tip",
+                                t!("tuning-search.filter.addons"),
+                                addons_active,
+                                addons_tracker,
+                                move |_, window, cx| on_toggle_addons(&(), window, cx),
+                                cx.listener(|this, _, _, cx| this.clear_addons(cx)),
+                            )),
                     )
                     .child(
                         v_flex()
@@ -966,11 +908,8 @@ impl Render for SearchPage {
                             .when(any_popup_open, |this| {
                                 // Block hover/click interception on underlying list items and action buttons while a filter popup is open.
                                 this.child(
-                                    div()
+                                    overlay_fill()
                                         .id("search-popup-shield")
-                                        .absolute()
-                                        .inset_0()
-                                        .size_full()
                                         .occlude(),
                                 )
                             }),

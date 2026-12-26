@@ -1,8 +1,15 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use gpui::*;
 use image::{Frame, RgbaImage};
 use smallvec::smallvec;
 use crate::utils::rotation::snap_px;
+
+pub(crate) fn lock_cache<'a, T>(mutex: &'a Mutex<T>, label: &str) -> MutexGuard<'a, T> {
+    mutex.lock().unwrap_or_else(|poisoned| {
+        log::warn!("{label} mutex poisoned; recovering cached state");
+        poisoned.into_inner()
+    })
+}
 
 pub(crate) fn style_max_size_px(style: &Style, rem_size: Pixels) -> (Option<f32>, Option<f32>) {
     let extract = |len: Length| match len {

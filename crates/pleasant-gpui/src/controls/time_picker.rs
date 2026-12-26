@@ -22,7 +22,7 @@ use std::rc::Rc;
 use gpui::*;
 use crate::constants::CONTROL_CORNER_RADIUS;
 use crate::controls::picker_shared::{
-    picker_popup_shell, picker_trigger_button, PickerColumnSpec, PickerTriggerSpec,
+    picker_popup_shell, picker_trigger_button, use_picker_state, PickerColumnSpec, PickerTriggerSpec,
 };
 use crate::controls::popup::{use_anchor_bounds, PleasantPopup, PopupAlign, PopupPlacement};
 use crate::effects::shadow::ShadowPreset;
@@ -41,13 +41,6 @@ pub enum ClockIdentifier {
     #[default]
     Hour12,
     Hour24,
-}
-
-#[derive(Clone, Copy)]
-struct TimePickerState {
-    open: bool,
-    selected: Option<PleasantTime>,
-    draft: PleasantTime,
 }
 
 /// Segmented trigger button opening a scrollable hour/minute/second/AM-PM selector popup.
@@ -123,19 +116,15 @@ impl_styled!(PleasantTimePicker);
 impl RenderOnce for PleasantTimePicker {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let initial_selected = self.selected_time.unwrap_or(self.default_selected_time);
-        let state = window.use_keyed_state(self.id.with_suffix("state"), cx, |_, _| {
-            TimePickerState {
-                open: false,
-                selected: initial_selected,
-                draft: initial_selected.unwrap_or_default(),
-            }
-        });
-
-        if self.disabled && state.read(cx).open {
-            state.update(cx, |s, _| s.open = false);
-        }
+        let (state, snapshot) = use_picker_state(
+            &self.id,
+            self.disabled,
+            initial_selected,
+            PleasantTime::default,
+            window,
+            cx,
+        );
         let controlled = self.selected_time.is_some();
-        let snapshot = *state.read(cx);
         let active_time = self.selected_time.unwrap_or(snapshot.selected);
         let is_open = !self.disabled && snapshot.open;
 
