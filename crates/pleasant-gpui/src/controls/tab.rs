@@ -17,12 +17,13 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use crate::constants::{CONTROL_CORNER_RADIUS, DISABLED_OPACITY, FONT_SIZE};
+use crate::constants::{CONTROL_CORNER_RADIUS, DISABLED_OPACITY};
 use crate::controls::panels::dock_panel::{Dock, DockPanel};
 use crate::icons::PleasantIconView;
 use crate::{impl_disableable, impl_styled};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
+use crate::typography::{TextRole, TypographyExt};
 use crate::utils::callbacks::{SharedValueHandler, ValueHandler};
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, PointerState, StatefulInteractiveExt};
@@ -224,15 +225,17 @@ impl RenderOnce for PleasantTabStrip {
         let controlled = self.selected_index.is_some();
 
         let mut strip = render_tab_strip_bar(
-            &self.id,
-            self.placement,
-            TabPipeKind::FixedStrip,
-            headers,
-            active_index,
-            self.disabled,
-            controlled,
-            selected_state,
-            self.on_change.map(std::rc::Rc::from),
+            TabStripConfig {
+                id: &self.id,
+                placement: self.placement,
+                pipe_kind: TabPipeKind::FixedStrip,
+                headers,
+                active_index,
+                strip_disabled: self.disabled,
+                controlled,
+                selected_state,
+                on_change: self.on_change.map(std::rc::Rc::from),
+            },
             window,
             cx,
         );
@@ -266,15 +269,17 @@ impl RenderOnce for PleasantTabControl {
         let controlled = self.selected_index.is_some();
 
         let strip = render_tab_strip_bar(
-            &self.id,
-            self.placement,
-            TabPipeKind::Stretch,
-            headers,
-            active_index,
-            self.disabled,
-            controlled,
-            selected_state,
-            self.on_change.map(std::rc::Rc::from),
+            TabStripConfig {
+                id: &self.id,
+                placement: self.placement,
+                pipe_kind: TabPipeKind::Stretch,
+                headers,
+                active_index,
+                strip_disabled: self.disabled,
+                controlled,
+                selected_state,
+                on_change: self.on_change.map(std::rc::Rc::from),
+            },
             window,
             cx,
         )
@@ -315,9 +320,8 @@ fn resolve_tab_selection(
     (state, active)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_tab_strip_bar(
-    id: &ElementId,
+struct TabStripConfig<'a> {
+    id: &'a ElementId,
     placement: TabStripPlacement,
     pipe_kind: TabPipeKind,
     headers: Vec<TabItemHeader>,
@@ -326,30 +330,40 @@ fn render_tab_strip_bar(
     controlled: bool,
     selected_state: Entity<usize>,
     on_change: Option<SharedValueHandler<usize>>,
-    window: &mut Window,
-    cx: &mut App,
-) -> Div {
-    let container = if placement.is_vertical() {
+}
+
+struct TabItemConfig {
+    item_id: ElementId,
+    item: TabItemHeader,
+    selected: bool,
+    disabled: bool,
+    pipe_kind: TabPipeKind,
+}
+
+fn render_tab_strip_bar(config: TabStripConfig<'_>, window: &mut Window, cx: &mut App) -> Div {
+    let container = if config.placement.is_vertical() {
         v_stack()
     } else {
         wrap_row()
     };
 
-    container.children(headers.into_iter().enumerate().map(|(index, item)| {
-        let is_selected = index == active_index;
-        let disabled = strip_disabled || item.disabled;
-        let item_id = id.with_index(index);
-        let state_click = selected_state.clone();
-        let on_change_click = on_change.clone();
+    container.children(config.headers.into_iter().enumerate().map(|(index, item)| {
+        let is_selected = index == config.active_index;
+        let disabled = config.strip_disabled || item.disabled;
+        let item_id = config.id.with_index(index);
+        let state_click = config.selected_state.clone();
+        let on_change_click = config.on_change.clone();
 
         render_tab_item(
-            item_id,
-            item,
-            is_selected,
-            disabled,
-            pipe_kind,
+            TabItemConfig {
+                item_id,
+                item,
+                selected: is_selected,
+                disabled,
+                pipe_kind: config.pipe_kind,
+            },
             move |window, cx| {
-                if !controlled {
+                if !config.controlled {
                     state_click.update(cx, |s, cx| {
                         *s = index;
                         cx.notify();
@@ -365,17 +379,19 @@ fn render_tab_strip_bar(
     }))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn render_tab_item(
-    item_id: ElementId,
-    item: TabItemHeader,
-    selected: bool,
-    disabled: bool,
-    pipe_kind: TabPipeKind,
+    config: TabItemConfig,
     on_select: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
+    let TabItemConfig {
+        item_id,
+        item,
+        selected,
+        disabled,
+        pipe_kind,
+    } = config;
     let (pointer_state, pointer) =
         use_pointer_state(item_id.with_suffix("ptr"), disabled, window, cx);
 
@@ -438,7 +454,7 @@ fn render_tab_item(
         .gap(spx(8.0))
         .items_center()
         .justify_center()
-        .text_size(FONT_SIZE)
+        .text_role(TextRole::Body)
         .text_color(fg_color)
         .when_some(item.icon, |el, icon| el.child(icon.size(spx(16.0)).color(fg_color)))
         .when_some(item.header, |el, header| el.child(header))

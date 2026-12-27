@@ -1,5 +1,6 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::hash::Hash;
+use std::rc::Rc;
 use std::time::Duration;
 use engine::database::{
     addon_display_name, extract_addon_code, AddonEntry, InstanceTypeEntry, TuningSearchFilter,
@@ -31,7 +32,6 @@ use crate::helpers::ui::{page_header, search_text_box};
 use crate::vectors::AppIcons;
 
 const SEARCH_DEBOUNCE_MS: u64 = 500;
-const DEFAULT_SEARCH_LIMIT: usize = 2000;
 
 pub enum SearchEvent {
     GoBack,
@@ -43,6 +43,126 @@ struct SearchResultItem {
     entry: XmlNameEntry,
     expansion_name: String,
     group_name: String,
+}
+
+enum SearchRowKind {
+    Header {
+        group_name: SharedString,
+        count: usize,
+    },
+    Item(usize),
+}
+
+struct PreparedSearchData {
+    items: Vec<SearchResultItem>,
+    rows: Vec<SearchRowKind>,
+    row_to_item: Vec<Option<usize>>,
+    group_starts: Vec<usize>,
+}
+
+#[derive(Clone, Default)]
+struct SearchListModel {
+    items: Rc<Vec<SearchResultItem>>,
+    rows: Rc<Vec<SearchRowKind>>,
+    row_to_item: Rc<Vec<Option<usize>>>,
+    group_starts: Rc<Vec<usize>>,
+}
+
+impl PreparedSearchData {
+    fn from_hits(hits: Vec<XmlNameEntry>, module_label: &str) -> Self {
+        let items: Vec<SearchResultItem> = hits
+            .into_iter()
+            .map(|entry| {
+                let expansion_name =
+                    addon_display_name(&extract_addon_code(&entry.relative_package_path));
+                let group_name = if entry.instance_type.is_empty() {
+                    module_label.to_string()
+                } else {
+                    entry.instance_type.clone()
+                };
+                SearchResultItem {
+                    entry,
+                    expansion_name,
+                    group_name,
+                }
+            })
+            .collect();
+
+        let mut buckets: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for (idx, item) in items.iter().enumerate() {
+            buckets
+                .entry(item.group_name.clone())
+                .or_default()
+                .push(idx);
+        }
+
+        let total_rows = items.len() + buckets.len();
+        let mut rows = Vec::with_capacity(total_rows);
+        let mut row_to_item = Vec::with_capacity(total_rows);
+        let mut group_starts = Vec::with_capacity(buckets.len());
+
+        for (group_name, indices) in buckets {
+            group_starts.push(rows.len());
+            row_to_item.push(None);
+            rows.push(SearchRowKind::Header {
+                group_name: SharedString::from(group_name),
+                count: indices.len(),
+            });
+            for idx in indices {
+                row_to_item.push(Some(idx));
+                rows.push(SearchRowKind::Item(idx));
+            }
+        }
+
+        Self {
+            items,
+            rows,
+            row_to_item,
+            group_starts,
+        }
+    }
+
+    fn into_model(self) -> SearchListModel {
+        SearchListModel {
+            items: Rc::new(self.items),
+            rows: Rc::new(self.rows),
+            row_to_item: Rc::new(self.row_to_item),
+            group_starts: Rc::new(self.group_starts),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct SearchListError {
+    title: SharedString,
+    details: SharedString,
+}
+
+fn is_database_locked_error(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    [
+        "used by another process",
+        "cannot access the file",
+        "conflicting lock",
+        "could not set lock",
+        "database is locked",
+        "sharing violation",
+        "permission denied",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+fn classify_database_error(err: String) -> SearchListError {
+    let title = if is_database_locked_error(&err) {
+        t!("tuning-search.db-inaccessible").into()
+    } else {
+        t!("tuning-search.db-error").into()
+    };
+    SearchListError {
+        title,
+        details: SharedString::from(err),
+    }
 }
 
 pub struct SearchPage {
@@ -66,7 +186,8 @@ pub struct SearchPage {
     selected_addon_ids: HashSet<u32>,
     addons_popup_open: bool,
 
-    results: Vec<SearchResultItem>,
+    list_model: SearchListModel,
+    load_error: Option<SearchListError>,
     selected_index: Option<usize>,
     is_loading: bool,
     search_generation: u64,
@@ -129,7 +250,8 @@ impl SearchPage {
             available_addons: Vec::new(),
             selected_addon_ids: HashSet::new(),
             addons_popup_open: false,
-            results: Vec::new(),
+            list_model: SearchListModel::default(),
+            load_error: None,
             selected_index: None,
             is_loading: true,
             search_generation: 0,
@@ -141,30 +263,13 @@ impl SearchPage {
         page
     }
 
-    fn map_search_results(hits: Vec<XmlNameEntry>, module_label: &str) -> Vec<SearchResultItem> {
-        hits.into_iter()
-            .map(|entry| {
-                let expansion_name =
-                    addon_display_name(&extract_addon_code(&entry.relative_package_path));
-                let group_name = if entry.instance_type.is_empty() {
-                    module_label.to_string()
-                } else {
-                    entry.instance_type.clone()
-                };
-                SearchResultItem {
-                    entry,
-                    expansion_name,
-                    group_name,
-                }
-            })
-            .collect()
-    }
-
     fn load_initial_data(&mut self, cx: &mut Context<Self>) {
         self.is_loading = true;
+        self.load_error = None;
         self.search_generation += 1;
         let generation = self.search_generation;
         let module_label = t!("tuning-search.module-group").to_string();
+        cx.notify();
 
         let task = cx.spawn(async move |this, cx| {
             let initial = cx
@@ -178,31 +283,36 @@ impl SearchPage {
                             query: String::new(),
                             instance_type_ids: None,
                             addon_ids: None,
-                            limit: DEFAULT_SEARCH_LIMIT,
+                            limit: 0,
                         })
                         .map_err(|e| e.to_string())?;
-                    let items = Self::map_search_results(hits, &module_label);
-                    Ok::<_, String>((types, addons, items))
+                    let prepared = PreparedSearchData::from_hits(hits, &module_label);
+                    Ok::<_, String>((types, addons, prepared))
                 })
                 .await;
 
             let _ = this.update(cx, |view, cx| {
                 match initial {
-                    Ok((types, addons, items)) => {
+                    Ok((types, addons, prepared)) => {
                         view.available_types = types;
                         view.available_addons = addons;
                         if view.search_generation == generation {
                             view.is_loading = false;
-                            view.results = items;
+                            view.load_error = None;
+                            view.list_model = prepared.into_model();
                             view.results_generation += 1;
                             view.selected_index = None;
                         }
                     }
                     Err(err) => {
+                        log::error!("Failed to load initial tuning search data: {}", err);
                         if view.search_generation == generation {
                             view.is_loading = false;
+                            view.list_model = SearchListModel::default();
+                            view.results_generation += 1;
+                            view.selected_index = None;
+                            view.load_error = Some(classify_database_error(err));
                         }
-                        log::error!("Failed to load initial tuning search data: {}", err);
                     }
                 }
                 cx.notify();
@@ -229,19 +339,33 @@ impl SearchPage {
             query: self.last_query.clone(),
             instance_type_ids,
             addon_ids,
-            limit: DEFAULT_SEARCH_LIMIT,
+            limit: 0,
         }
     }
 
     fn schedule_search(&mut self, cx: &mut Context<Self>) {
+        self.run_search(SEARCH_DEBOUNCE_MS, cx);
+    }
+
+    fn retry_load(&mut self, cx: &mut Context<Self>) {
+        if self.available_types.is_empty() && self.available_addons.is_empty() {
+            self.load_initial_data(cx);
+        } else {
+            self.run_search(0, cx);
+        }
+    }
+
+    fn run_search(&mut self, debounce_ms: u64, cx: &mut Context<Self>) {
         self.search_generation += 1;
         let generation = self.search_generation;
         let module_label = t!("tuning-search.module-group").to_string();
 
         let task = cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(SEARCH_DEBOUNCE_MS))
-                .await;
+            if debounce_ms > 0 {
+                cx.background_executor()
+                    .timer(Duration::from_millis(debounce_ms))
+                    .await;
+            }
 
             let filter = this
                 .update(cx, |view, cx| {
@@ -249,6 +373,7 @@ impl SearchPage {
                         return None;
                     }
                     view.is_loading = true;
+                    view.load_error = None;
                     view.selected_index = None;
                     cx.notify();
                     Some(view.build_filter())
@@ -267,7 +392,7 @@ impl SearchPage {
                     let hits = db
                         .search_tuning_resources(&filter)
                         .map_err(|e| e.to_string())?;
-                    Ok::<_, String>(Self::map_search_results(hits, &module_label))
+                    Ok::<_, String>(PreparedSearchData::from_hits(hits, &module_label))
                 })
                 .await;
 
@@ -277,13 +402,18 @@ impl SearchPage {
                 }
                 view.is_loading = false;
                 match search_result {
-                    Ok(items) => {
-                        view.results = items;
+                    Ok(prepared) => {
+                        view.load_error = None;
+                        view.list_model = prepared.into_model();
                         view.results_generation += 1;
                         view.selected_index = None;
                     }
                     Err(err) => {
                         log::error!("Tuning search failed: {}", err);
+                        view.list_model = SearchListModel::default();
+                        view.results_generation += 1;
+                        view.selected_index = None;
+                        view.load_error = Some(classify_database_error(err));
                     }
                 }
                 cx.notify();
@@ -303,7 +433,7 @@ impl SearchPage {
 
     fn selected_entry(&self) -> Option<XmlNameEntry> {
         self.selected_index
-            .and_then(|idx| self.results.get(idx))
+            .and_then(|idx| self.list_model.items.get(idx))
             .map(|item| item.entry.clone())
     }
 
@@ -313,10 +443,14 @@ impl SearchPage {
         }
     }
 
-    fn toggle_type(&mut self, type_id: u8, cx: &mut Context<Self>) {
-        Self::toggle_filter_id(&mut self.selected_type_ids, type_id);
+    fn commit_filter_change(&mut self, cx: &mut Context<Self>) {
         cx.notify();
         self.schedule_search(cx);
+    }
+
+    fn toggle_type(&mut self, type_id: u8, cx: &mut Context<Self>) {
+        Self::toggle_filter_id(&mut self.selected_type_ids, type_id);
+        self.commit_filter_change(cx);
     }
 
     fn select_all_types(&mut self, cx: &mut Context<Self>) {
@@ -325,8 +459,7 @@ impl SearchPage {
             .iter()
             .map(|t| t.instance_type_id)
             .collect();
-        cx.notify();
-        self.schedule_search(cx);
+        self.commit_filter_change(cx);
     }
 
     fn clear_types(&mut self, cx: &mut Context<Self>) {
@@ -334,14 +467,12 @@ impl SearchPage {
             return;
         }
         self.selected_type_ids.clear();
-        cx.notify();
-        self.schedule_search(cx);
+        self.commit_filter_change(cx);
     }
 
     fn toggle_addon(&mut self, addon_id: u32, cx: &mut Context<Self>) {
         Self::toggle_filter_id(&mut self.selected_addon_ids, addon_id);
-        cx.notify();
-        self.schedule_search(cx);
+        self.commit_filter_change(cx);
     }
 
     fn select_all_addons(&mut self, cx: &mut Context<Self>) {
@@ -350,8 +481,7 @@ impl SearchPage {
             .iter()
             .map(|a| a.addon_id)
             .collect();
-        cx.notify();
-        self.schedule_search(cx);
+        self.commit_filter_change(cx);
     }
 
     fn clear_addons(&mut self, cx: &mut Context<Self>) {
@@ -359,8 +489,7 @@ impl SearchPage {
             return;
         }
         self.selected_addon_ids.clear();
-        cx.notify();
-        self.schedule_search(cx);
+        self.commit_filter_change(cx);
     }
 
     fn render_header(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -408,94 +537,116 @@ impl SearchPage {
             })
     }
 
+    fn render_filter_popup_shell(
+        spec: FilterPopupShellSpec<'_>,
+        content: AnyElement,
+        cx: &App,
+    ) -> PleasantPopup {
+        PleasantPopup::new(spec.popup_id)
+            .open(spec.open)
+            .anchor_bounds(spec.anchor_bounds)
+            .placement(PopupPlacement::Bottom)
+            .align(PopupAlign::End)
+            .match_anchor_width(false)
+            .min_w(spx(spec.min_w))
+            .max_width(spx(spec.max_w))
+            .on_dismiss(spec.on_dismiss)
+            .child(
+                v_flex()
+                    .w(spx(spec.body_w))
+                    .p(spx(8.0))
+                    .gap(spx(8.0))
+                    .child(search_text_box(spec.search_id, spec.search_input, cx).w_full())
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap(spx(6.0))
+                            .when(spec.bottom_border, |row| {
+                                row.pb(spx(6.0))
+                                    .border_b_1()
+                                    .border_color(spec.border_color)
+                            })
+                            .child(
+                                PleasantButton::new(spec.select_all_id)
+                                    .xsmall()
+                                    .flex_1()
+                                    .label(t!("tuning-search.filter.select-all"))
+                                    .on_click(spec.on_select_all),
+                            )
+                            .when(spec.has_selected, |row| {
+                                row.child(
+                                    PleasantButton::new(spec.clear_id)
+                                        .xsmall()
+                                        .flex_1()
+                                        .label(t!("tuning-search.filter.clear"))
+                                        .on_click(spec.on_clear),
+                                )
+                            }),
+                    )
+                    .child(content),
+            )
+    }
+
     fn render_groups_popup(
         &self,
         anchor_bounds: Option<Bounds<Pixels>>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
-        let border_color = theme.colors.control_border_color();
-
+        let border_color = cx.global::<AppTheme>().colors.control_border_color();
         let query = self.groups_filter_query.trim().to_lowercase();
-        let types: Vec<InstanceTypeEntry> = self
-            .available_types
-            .iter()
-            .filter(|t| query.is_empty() || t.name.to_lowercase().contains(&query))
-            .cloned()
-            .collect();
-        let selected_ids = self.selected_type_ids.clone();
-        let has_selected = !selected_ids.is_empty();
+        let has_selected = self.is_groups_filter_active();
         let view = cx.entity().downgrade();
 
-        PleasantPopup::new("popup-filter-groups")
-            .open(self.groups_popup_open)
-            .anchor_bounds(anchor_bounds)
-            .placement(PopupPlacement::Bottom)
-            .align(PopupAlign::End)
-            .match_anchor_width(false)
-            .min_w(spx(280.0))
-            .max_width(spx(360.0))
-            .on_dismiss(move |_, cx| {
-                let _ = view.update(cx, |this, cx| {
-                    this.groups_popup_open = false;
-                    cx.notify();
-                });
-            })
+        let body = PleasantScrollViewer::new("scroll-filter-groups")
+            .w_full()
+            .h(spx(260.0))
             .child(
-                v_flex()
-                    .w(spx(280.0))
-                    .p(spx(8.0))
-                    .gap(spx(8.0))
-                    .child(search_text_box("groups-filter-search", &self.groups_filter_input, cx).w_full())
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .gap(spx(6.0))
-                            .pb(spx(6.0))
-                            .border_b_1()
-                            .border_color(border_color)
-                            .child(
-                                PleasantButton::new("groups-select-all")
-                                    .xsmall()
-                                    .flex_1()
-                                    .label(t!("tuning-search.filter.select-all"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.select_all_types(cx);
-                                    })),
-                            )
-                            .when(has_selected, |row| {
-                                row.child(
-                                    PleasantButton::new("groups-clear")
-                                        .xsmall()
-                                        .flex_1()
-                                        .label(t!("tuning-search.filter.clear"))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.clear_types(cx);
-                                        })),
-                                )
-                            }),
-                    )
-                    .child(
-                        PleasantScrollViewer::new("scroll-filter-groups")
-                            .w_full()
-                            .h(spx(260.0))
-                            .child(
-                                v_flex().w_full().gap(spx(2.0)).children(
-                                    types.into_iter().map(|entry| {
-                                        let id = entry.instance_type_id;
-                                        let checked = selected_ids.contains(&id);
-                                        PleasantCheckBox::new(("group-chk", id as usize))
-                                            .w_full()
-                                            .checked(Some(checked))
-                                            .label(entry.name)
-                                            .on_change(cx.listener(move |this, _, _, cx| {
-                                                this.toggle_type(id, cx);
-                                            }))
-                                    }),
-                                ),
-                            ),
-                    ),
+                v_flex().w_full().gap(spx(2.0)).children(
+                    self.available_types
+                        .iter()
+                        .filter(|t| query.is_empty() || t.name.to_lowercase().contains(&query))
+                        .map(|entry| {
+                            let id = entry.instance_type_id;
+                            let checked = self.selected_type_ids.contains(&id);
+                            PleasantCheckBox::new(("group-chk", id as usize))
+                                .w_full()
+                                .checked(Some(checked))
+                                .label(entry.name.clone())
+                                .on_change(cx.listener(move |this, _, _, cx| {
+                                    this.toggle_type(id, cx);
+                                }))
+                        }),
+                ),
             )
+            .into_any_element();
+
+        Self::render_filter_popup_shell(
+            FilterPopupShellSpec {
+                popup_id: "popup-filter-groups",
+                open: self.groups_popup_open,
+                anchor_bounds,
+                min_w: 280.0,
+                max_w: 360.0,
+                body_w: 280.0,
+                search_id: "groups-filter-search",
+                search_input: &self.groups_filter_input,
+                select_all_id: "groups-select-all",
+                clear_id: "groups-clear",
+                has_selected,
+                bottom_border: true,
+                border_color,
+                on_dismiss: Box::new(move |_, cx| {
+                    let _ = view.update(cx, |this, cx| {
+                        this.groups_popup_open = false;
+                        cx.notify();
+                    });
+                }),
+                on_select_all: Box::new(cx.listener(|this, _, _, cx| this.select_all_types(cx))),
+                on_clear: Box::new(cx.listener(|this, _, _, cx| this.clear_types(cx))),
+            },
+            body,
+            cx,
+        )
     }
 
     fn render_addons_popup(
@@ -504,14 +655,18 @@ impl SearchPage {
         rem_size: Pixels,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
-        let border_color = theme.colors.control_border_color();
-        let header_bg = theme.colors.background_color_2();
-        let text_secondary = theme.colors.text_color_2();
+        let (border_color, header_bg, text_secondary) = {
+            let colors = &cx.global::<AppTheme>().colors;
+            (
+                colors.control_border_color(),
+                colors.background_color_2(),
+                colors.text_color_2(),
+            )
+        };
         let table_corners = ResolvedCorners::uniform(CONTROL_CORNER_RADIUS).inset(px(1.0), rem_size);
 
         let query = self.addons_filter_query.trim().to_lowercase();
-        let addons: Vec<AddonEntry> = self
+        let filtered: Vec<&AddonEntry> = self
             .available_addons
             .iter()
             .filter(|a| {
@@ -519,191 +674,440 @@ impl SearchPage {
                     || a.name.to_lowercase().contains(&query)
                     || a.code.to_lowercase().contains(&query)
             })
-            .cloned()
             .collect();
-        let selected_ids = self.selected_addon_ids.clone();
-        let has_selected = !selected_ids.is_empty();
-        let addons_len = addons.len();
+        let has_selected = self.is_addons_filter_active();
+        let addons_len = filtered.len();
         let view = cx.entity().downgrade();
 
-        PleasantPopup::new("popup-filter-addons")
-            .open(self.addons_popup_open)
-            .anchor_bounds(anchor_bounds)
-            .placement(PopupPlacement::Bottom)
-            .align(PopupAlign::End)
-            .match_anchor_width(false)
-            .min_w(spx(380.0))
-            .max_width(spx(460.0))
-            .on_dismiss(move |_, cx| {
-                let _ = view.update(cx, |this, cx| {
-                    this.addons_popup_open = false;
-                    cx.notify();
-                });
-            })
+        let body = v_flex()
+            .w_full()
+            .rounded(CONTROL_CORNER_RADIUS)
+            .border_1()
+            .border_color(border_color)
+            .overflow_hidden()
             .child(
-                v_flex()
-                    .w(spx(390.0))
-                    .p(spx(8.0))
+                h_flex()
+                    .w_full()
+                    .h(spx(28.0))
+                    .px(spx(8.0))
                     .gap(spx(8.0))
-                    .child(search_text_box("addons-filter-search", &self.addons_filter_input, cx).w_full())
+                    .bg(header_bg)
+                    .adapt_corners(table_corners.top_only())
+                    .border_b_1()
+                    .border_color(border_color)
+                    .text_size(spx(11.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(text_secondary)
+                    .child(div().w(spx(24.0)))
                     .child(
-                        h_flex()
-                            .w_full()
-                            .gap(spx(6.0))
-                            .child(
-                                PleasantButton::new("addons-select-all")
-                                    .xsmall()
-                                    .flex_1()
-                                    .label(t!("tuning-search.filter.select-all"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.select_all_addons(cx);
-                                    })),
-                            )
-                            .when(has_selected, |row| {
-                                row.child(
-                                    PleasantButton::new("addons-clear")
-                                        .xsmall()
-                                        .flex_1()
-                                        .label(t!("tuning-search.filter.clear"))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.clear_addons(cx);
-                                        })),
-                                )
-                            }),
+                        div()
+                            .w(spx(48.0))
+                            .child(t!("tuning-search.filter.code-table-header")),
                     )
                     .child(
-                        v_flex()
-                            .w_full()
-                            .rounded(CONTROL_CORNER_RADIUS)
-                            .border_1()
-                            .border_color(border_color)
-                            .overflow_hidden()
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .h(spx(28.0))
-                                    .px(spx(8.0))
-                                    .gap(spx(8.0))
-                                    .bg(header_bg)
-                                    .adapt_corners(table_corners.top_only())
-                                    .border_b_1()
-                                    .border_color(border_color)
-                                    .text_size(spx(11.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(text_secondary)
-                                    .child(div().w(spx(24.0)))
-                                    .child(
-                                        div()
-                                            .w(spx(48.0))
-                                            .child(t!("tuning-search.filter.code-table-header")),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .child(t!("tuning-search.filter.addons-table-header")),
-                                    ),
-                            )
-                            .child(
-                                PleasantScrollViewer::new("scroll-filter-addons")
-                                    .w_full()
-                                    .h(spx(260.0))
-                                    .adapt_corners(table_corners.bottom_only())
-                                    .child(
-                                        v_flex().w_full().children(
-                                            addons.into_iter().enumerate().map(|(idx, addon)| {
-                                                let id = addon.addon_id;
-                                                let checked = selected_ids.contains(&id);
-                                                let is_last = idx + 1 == addons_len;
-
-                                                div()
-                                                    .w_full()
-                                                    .px(spx(8.0))
-                                                    .py(spx(2.0))
-                                                    .when(!is_last, |row| {
-                                                        row.border_b_1().border_color(border_color)
-                                                    })
-                                                    .child(
-                                                        PleasantCheckBox::new((
-                                                            "addon-chk",
-                                                            id as usize,
-                                                        ))
-                                                        .w_full()
-                                                        .checked(Some(checked))
-                                                        .content(
-                                                            h_flex()
-                                                                .w_full()
-                                                                .items_center()
-                                                                .gap(spx(8.0))
-                                                                .child(
-                                                                    div()
-                                                                        .w(spx(48.0))
-                                                                        .text_size(spx(12.0))
-                                                                        .text_color(text_secondary)
-                                                                        .truncate()
-                                                                        .child(addon.code),
-                                                                )
-                                                                .child(
-                                                                    div()
-                                                                        .flex_1()
-                                                                        .min_w_0()
-                                                                        .text_size(spx(13.0))
-                                                                        .truncate()
-                                                                        .child(addon.name),
-                                                                ),
-                                                        )
-                                                        .on_change(cx.listener(
-                                                            move |this, _, _, cx| {
-                                                                this.toggle_addon(id, cx);
-                                                            },
-                                                        )),
-                                                    )
-                                            }),
-                                        ),
-                                    ),
-                            ),
+                        div()
+                            .flex_1()
+                            .child(t!("tuning-search.filter.addons-table-header")),
                     ),
+            )
+            .child(
+                PleasantScrollViewer::new("scroll-filter-addons")
+                    .w_full()
+                    .h(spx(260.0))
+                    .adapt_corners(table_corners.bottom_only())
+                    .child(
+                        v_flex().w_full().children(filtered.into_iter().enumerate().map(
+                            |(idx, addon)| {
+                                let id = addon.addon_id;
+                                let checked = self.selected_addon_ids.contains(&id);
+                                let is_last = idx + 1 == addons_len;
+
+                                div()
+                                    .w_full()
+                                    .px(spx(8.0))
+                                    .py(spx(2.0))
+                                    .when(!is_last, |row| {
+                                        row.border_b_1().border_color(border_color)
+                                    })
+                                    .child(
+                                        PleasantCheckBox::new(("addon-chk", id as usize))
+                                            .w_full()
+                                            .checked(Some(checked))
+                                            .content(
+                                                h_flex()
+                                                    .w_full()
+                                                    .items_center()
+                                                    .gap(spx(8.0))
+                                                    .child(
+                                                        div()
+                                                            .w(spx(48.0))
+                                                            .text_size(spx(12.0))
+                                                            .text_color(text_secondary)
+                                                            .truncate()
+                                                            .child(addon.code.clone()),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .flex_1()
+                                                            .min_w_0()
+                                                            .text_size(spx(13.0))
+                                                            .truncate()
+                                                            .child(addon.name.clone()),
+                                                    ),
+                                            )
+                                            .on_change(cx.listener(move |this, _, _, cx| {
+                                                this.toggle_addon(id, cx);
+                                            })),
+                                    )
+                            },
+                        )),
+                    ),
+            )
+            .into_any_element();
+
+        Self::render_filter_popup_shell(
+            FilterPopupShellSpec {
+                popup_id: "popup-filter-addons",
+                open: self.addons_popup_open,
+                anchor_bounds,
+                min_w: 380.0,
+                max_w: 460.0,
+                body_w: 390.0,
+                search_id: "addons-filter-search",
+                search_input: &self.addons_filter_input,
+                select_all_id: "addons-select-all",
+                clear_id: "addons-clear",
+                has_selected,
+                bottom_border: false,
+                border_color,
+                on_dismiss: Box::new(move |_, cx| {
+                    let _ = view.update(cx, |this, cx| {
+                        this.addons_popup_open = false;
+                        cx.notify();
+                    });
+                }),
+                on_select_all: Box::new(cx.listener(|this, _, _, cx| this.select_all_addons(cx))),
+                on_clear: Box::new(cx.listener(|this, _, _, cx| this.clear_addons(cx))),
+            },
+            body,
+            cx,
+        )
+    }
+
+    fn render_filter_bar(
+        &self,
+        bg_card: Rgba,
+        groups_tracker: AnyElement,
+        addons_tracker: AnyElement,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let groups_active = self.is_groups_filter_active();
+        let addons_active = self.is_addons_filter_active();
+        let view_groups = cx.entity().downgrade();
+        let view_addons = cx.entity().downgrade();
+
+        h_flex()
+            .bg(bg_card)
+            .rounded(CONTROL_CORNER_RADIUS)
+            .h(spx(50.0))
+            .px(spx(10.0))
+            .items_center()
+            .gap_2()
+            .child(search_text_box("tuning-search-input", &self.search_input, cx).flex_1())
+            .child(Self::render_filter_trigger(
+                "btn-filter-groups",
+                "btn-clear-groups",
+                "clear-groups-tip",
+                t!("tuning-search.filter.groups"),
+                groups_active,
+                groups_tracker,
+                move |_, _, cx| {
+                    let _ = view_groups.update(cx, |this, cx| {
+                        this.groups_popup_open = !this.groups_popup_open;
+                        if this.groups_popup_open {
+                            this.addons_popup_open = false;
+                        }
+                        cx.notify();
+                    });
+                },
+                cx.listener(|this, _, _, cx| this.clear_types(cx)),
+            ))
+            .child(Self::render_filter_trigger(
+                "btn-filter-addons",
+                "btn-clear-addons",
+                "clear-addons-tip",
+                t!("tuning-search.filter.addons"),
+                addons_active,
+                addons_tracker,
+                move |_, _, cx| {
+                    let _ = view_addons.update(cx, |this, cx| {
+                        this.addons_popup_open = !this.addons_popup_open;
+                        if this.addons_popup_open {
+                            this.groups_popup_open = false;
+                        }
+                        cx.notify();
+                    });
+                },
+                cx.listener(|this, _, _, cx| this.clear_addons(cx)),
+            ))
+    }
+
+    fn render_results_panel(
+        &self,
+        bg_card: Rgba,
+        text_secondary: Rgba,
+        text_muted: Rgba,
+        cx: &Context<Self>,
+    ) -> Div {
+        let view = cx.entity().downgrade();
+        let danger_color = cx.global::<AppTheme>().colors.danger_color();
+
+        div()
+            .bg(bg_card)
+            .rounded(CONTROL_CORNER_RADIUS)
+            .p(spx(4.0))
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_hidden()
+            .child(if self.is_loading {
+                v_flex()
+                    .size_full()
+                    .items_center()
+                    .justify_center()
+                    .gap(spx(10.0))
+                    .child(
+                        PleasantProgressRing::new("search-progress-ring")
+                            .indeterminate(true)
+                            .size(spx(36.0)),
+                    )
+                    .child(
+                        div()
+                            .text_size(spx(13.0))
+                            .text_color(text_secondary)
+                            .child(t!("tuning-search.processing")),
+                    )
+                    .into_any_element()
+            } else if let Some(ref err) = self.load_error {
+                v_flex()
+                    .id("search-results-error")
+                    .size_full()
+                    .items_center()
+                    .justify_center()
+                    .px(spx(24.0))
+                    .gap(spx(8.0))
+                    .child(
+                        PleasantIcon::ALERT_CIRCLE
+                            .view()
+                            .size(spx(20.0))
+                            .text_color(danger_color),
+                    )
+                    .child(
+                        div()
+                            .text_size(spx(13.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(danger_color)
+                            .text_center()
+                            .child(err.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .max_w(spx(540.0))
+                            .text_size(spx(11.0))
+                            .text_color(text_secondary)
+                            .text_center()
+                            .child(err.details.clone()),
+                    )
+                    .child(
+                        PleasantButton::new("btn-retry-search")
+                            .small()
+                            .label(t!("tuning-search.retry"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.retry_load(cx);
+                            })),
+                    )
+                    .into_any_element()
+            } else {
+                let items = self.list_model.items.clone();
+                let rows = self.list_model.rows.clone();
+                let row_to_item = self.list_model.row_to_item.clone();
+                let group_starts = self.list_model.group_starts.clone();
+
+                PleasantListBox::new(("search-results-list", self.results_generation))
+                    .size_full()
+                    .rounded(CONTROL_CORNER_RADIUS)
+                    .item_height(spx(48.0))
+                    .entrance_animation(false)
+                    .reposition_animation(false)
+                    .sticky_headers(true)
+                    .sticky_header_bg(bg_card)
+                    .empty_text(t!("tuning-search.empty"))
+                    .selected_index(self.selected_index)
+                    .items_grouped_fn(row_to_item, group_starts, move |row_index, _window, _cx| {
+                        match rows.get(row_index) {
+                            Some(SearchRowKind::Header { group_name, count }) => h_flex()
+                                .w_full()
+                                .justify_between()
+                                .items_center()
+                                .child(div().child(group_name.clone()))
+                                .child(div().text_size(spx(11.0)).child(format!("{count}")))
+                                .into_any_element(),
+                            Some(SearchRowKind::Item(item_idx)) => items
+                                .get(*item_idx)
+                                .map(|item| {
+                                    render_result_row(item, text_secondary, text_muted)
+                                        .into_any_element()
+                                })
+                                .unwrap_or_else(|| div().into_any_element()),
+                            None => div().into_any_element(),
+                        }
+                    })
+                    .on_change(move |index, _window, cx| {
+                        let _ = view.update(cx, |this, cx| {
+                            this.selected_index = Some(index);
+                            cx.notify();
+                        });
+                    })
+                    .into_any_element()
+            })
+    }
+
+    fn render_action_bar(&self, bg_card: Rgba, cx: &Context<Self>) -> impl IntoElement {
+        let has_selection = self.selected_entry().is_some();
+
+        h_flex()
+            .bg(bg_card)
+            .rounded(CONTROL_CORNER_RADIUS)
+            .h(spx(50.0))
+            .px(spx(10.0))
+            .items_center()
+            .justify_between()
+            .child(
+                h_flex()
+                    .gap_1()
+                    .child(
+                        PleasantButton::new("btn-open-xml")
+                            .label(t!("tuning-search.actions.open-xml"))
+                            .disabled(!has_selection)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if let Some(entry) = this.selected_entry() {
+                                    open_tuning_xml(entry, window, cx);
+                                }
+                            })),
+                    )
+                    .child(
+                        PleasantButton::new("btn-export-xml")
+                            .label(t!("tuning-search.actions.export-xml"))
+                            .disabled(!has_selection)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if let Some(entry) = this.selected_entry() {
+                                    export_tuning_xml(entry, window, cx);
+                                }
+                            })),
+                    ),
+            )
+            .child(
+                PleasantButton::new("btn-graph")
+                    .accent()
+                    .label(t!("tuning-search.actions.open-graph"))
+                    .icon(AppIcons::GRAPH_HUB)
+                    .disabled(!has_selection)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(entry) = this.selected_entry() {
+                            cx.emit(SearchEvent::OpenGraph(entry.instance));
+                        }
+                    })),
             )
     }
 }
 
+struct FilterPopupShellSpec<'a> {
+    popup_id: &'static str,
+    open: bool,
+    anchor_bounds: Option<Bounds<Pixels>>,
+    min_w: f32,
+    max_w: f32,
+    body_w: f32,
+    search_id: &'static str,
+    search_input: &'a Entity<InputState>,
+    select_all_id: &'static str,
+    clear_id: &'static str,
+    has_selected: bool,
+    bottom_border: bool,
+    border_color: Rgba,
+    on_dismiss: Box<dyn Fn(&mut Window, &mut App) + 'static>,
+    on_select_all: Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
+    on_clear: Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
+}
+
+fn render_result_row(
+    item: &SearchResultItem,
+    text_secondary: Rgba,
+    text_muted: Rgba,
+) -> Div {
+    let subtitle = if item.entry.class_name.is_empty() {
+        item.expansion_name.clone()
+    } else {
+        format!("{}  •  {}", item.expansion_name, item.entry.class_name)
+    };
+    let instance_dec = item.entry.instance.to_string();
+
+    v_flex()
+        .w_full()
+        .min_w_0()
+        .gap(spx(2.0))
+        .child(
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .justify_between()
+                .gap(spx(8.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(spx(13.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .truncate()
+                        .child(item.entry.name.clone()),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(spx(11.0))
+                        .text_color(text_muted)
+                        .child(instance_dec),
+                ),
+        )
+        .child(
+            div()
+                .w_full()
+                .min_w_0()
+                .text_size(spx(11.0))
+                .text_color(text_secondary)
+                .truncate()
+                .child(subtitle),
+        )
+}
+
 impl Render for SearchPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
-        let bg_card = theme.colors.background_color_2();
-        let text_secondary = theme.colors.text_color_2();
-        let text_muted = theme.colors.text_color_3();
+        let (bg_card, text_secondary, text_muted) = {
+            let colors = &cx.global::<AppTheme>().colors;
+            (
+                colors.background_color_2(),
+                colors.text_color_2(),
+                colors.text_color_3(),
+            )
+        };
 
         let (groups_anchor, groups_tracker) =
             use_anchor_bounds("anchor-filter-groups", window, cx);
         let (addons_anchor, addons_tracker) =
             use_anchor_bounds("anchor-filter-addons", window, cx);
 
-        let groups_active = self.is_groups_filter_active();
-        let addons_active = self.is_addons_filter_active();
         let rem_size = window.rem_size();
         let any_popup_open = self.groups_popup_open || self.addons_popup_open;
-        let has_selection = self.selected_entry().is_some();
-
-        let on_result_change = cx.listener(|this, index: &usize, _window, cx| {
-            this.selected_index = Some(*index);
-            cx.notify();
-        });
-
-        let on_toggle_groups = cx.listener(|this, _: &(), _window, cx| {
-            this.groups_popup_open = !this.groups_popup_open;
-            if this.groups_popup_open {
-                this.addons_popup_open = false;
-            }
-            cx.notify();
-        });
-
-        let on_toggle_addons = cx.listener(|this, _: &(), _window, cx| {
-            this.addons_popup_open = !this.addons_popup_open;
-            if this.addons_popup_open {
-                this.groups_popup_open = false;
-            }
-            cx.notify();
-        });
 
         v_flex()
             .gap_1()
@@ -714,197 +1118,15 @@ impl Render for SearchPage {
                     .flex_1()
                     .min_h_0()
                     .gap_2()
-                    .child(
-                        h_flex()
-                            .bg(bg_card)
-                            .rounded(CONTROL_CORNER_RADIUS)
-                            .h(spx(50.0))
-                            .px(spx(10.0))
-                            .items_center()
-                            .gap_2()
-                            .child(search_text_box("tuning-search-input", &self.search_input, cx).flex_1())
-                            .child(Self::render_filter_trigger(
-                                "btn-filter-groups",
-                                "btn-clear-groups",
-                                "clear-groups-tip",
-                                t!("tuning-search.filter.groups"),
-                                groups_active,
-                                groups_tracker,
-                                move |_, window, cx| on_toggle_groups(&(), window, cx),
-                                cx.listener(|this, _, _, cx| this.clear_types(cx)),
-                            ))
-                            .child(Self::render_filter_trigger(
-                                "btn-filter-addons",
-                                "btn-clear-addons",
-                                "clear-addons-tip",
-                                t!("tuning-search.filter.addons"),
-                                addons_active,
-                                addons_tracker,
-                                move |_, window, cx| on_toggle_addons(&(), window, cx),
-                                cx.listener(|this, _, _, cx| this.clear_addons(cx)),
-                            )),
-                    )
+                    .child(self.render_filter_bar(bg_card, groups_tracker, addons_tracker, cx))
                     .child(
                         v_flex()
                             .relative()
                             .flex_1()
                             .min_h_0()
                             .gap_2()
-                            .child(
-                                div()
-                                    .bg(bg_card)
-                                    .rounded(CONTROL_CORNER_RADIUS)
-                                    .p(spx(4.0))
-                                    .flex_1()
-                                    .min_h_0()
-                                    .w_full()
-                                    .overflow_hidden()
-                                    .child(if self.is_loading {
-                                        v_flex()
-                                            .size_full()
-                                            .items_center()
-                                            .justify_center()
-                                            .gap(spx(10.0))
-                                            .child(
-                                                PleasantProgressRing::new("search-progress-ring")
-                                                    .indeterminate(true)
-                                                    .size(spx(36.0)),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(spx(13.0))
-                                                    .text_color(text_secondary)
-                                                    .child(t!("tuning-search.processing")),
-                                            )
-                                            .into_any_element()
-                                    } else {
-                                        PleasantListBox::new((
-                                            "search-results-list",
-                                            self.results_generation,
-                                        ))
-                                        .size_full()
-                                        .rounded(CONTROL_CORNER_RADIUS)
-                                        .item_height(spx(48.0))
-                                        .sticky_headers(true)
-                                        .sticky_header_bg(bg_card)
-                                        .empty_text(t!("tuning-search.empty"))
-                                        .selected_index(self.selected_index)
-                                        .items_grouped_sorted(
-                                            self.results.clone(),
-                                            |item| item.entry.instance,
-                                            |item| item.group_name.clone(),
-                                            |group, count, _window, _cx| {
-                                                h_flex()
-                                                    .w_full()
-                                                    .justify_between()
-                                                    .items_center()
-                                                    .child(div().child(group.clone()))
-                                                    .child(
-                                                        div()
-                                                            .text_size(spx(11.0))
-                                                            .child(format!("{count}")),
-                                                    )
-                                            },
-                                            move |item, _window, _cx| {
-                                                let subtitle = if item.entry.class_name.is_empty() {
-                                                    item.expansion_name.clone()
-                                                } else {
-                                                    format!(
-                                                        "{}  •  {}",
-                                                        item.expansion_name, item.entry.class_name
-                                                    )
-                                                };
-                                                let instance_dec = item.entry.instance.to_string();
-
-                                                v_flex()
-                                                    .w_full()
-                                                    .min_w_0()
-                                                    .gap(spx(2.0))
-                                                    .child(
-                                                        h_flex()
-                                                            .w_full()
-                                                            .min_w_0()
-                                                            .justify_between()
-                                                            .gap(spx(8.0))
-                                                            .child(
-                                                                div()
-                                                                    .flex_1()
-                                                                    .min_w_0()
-                                                                    .text_size(spx(13.0))
-                                                                    .font_weight(FontWeight::MEDIUM)
-                                                                    .truncate()
-                                                                    .child(item.entry.name.clone()),
-                                                            )
-                                                            .child(
-                                                                div()
-                                                                    .flex_shrink_0()
-                                                                    .text_size(spx(11.0))
-                                                                    .text_color(text_muted)
-                                                                    .child(instance_dec),
-                                                            ),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .w_full()
-                                                            .min_w_0()
-                                                            .text_size(spx(11.0))
-                                                            .text_color(text_secondary)
-                                                            .truncate()
-                                                            .child(subtitle),
-                                                    )
-                                            },
-                                        )
-                                        .on_change(move |index, window, cx| {
-                                            on_result_change(&index, window, cx);
-                                        })
-                                        .into_any_element()
-                                    }),
-                            )
-                            .child(
-                                h_flex()
-                                    .bg(bg_card)
-                                    .rounded(CONTROL_CORNER_RADIUS)
-                                    .h(spx(50.0))
-                                    .px(spx(10.0))
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        h_flex()
-                                            .gap_1()
-                                            .child(
-                                                PleasantButton::new("btn-open-xml")
-                                                    .label(t!("tuning-search.actions.open-xml"))
-                                                    .disabled(true)
-                                                    .on_click(cx.listener(|this, _, window, cx| {
-                                                        if let Some(entry) = this.selected_entry() {
-                                                            open_tuning_xml(entry, window, cx);
-                                                        }
-                                                    })),
-                                            )
-                                            .child(
-                                                PleasantButton::new("btn-export-xml")
-                                                    .label(t!("tuning-search.actions.export-xml"))
-                                                    .disabled(!has_selection)
-                                                    .on_click(cx.listener(|this, _, window, cx| {
-                                                        if let Some(entry) = this.selected_entry() {
-                                                            export_tuning_xml(entry, window, cx);
-                                                        }
-                                                    })),
-                                            ),
-                                    )
-                                    .child(
-                                        PleasantButton::new("btn-graph")
-                                            .accent()
-                                            .label(t!("tuning-search.actions.open-graph"))
-                                            .icon(AppIcons::GRAPH_HUB)
-                                            .disabled(!has_selection)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                if let Some(entry) = this.selected_entry() {
-                                                    cx.emit(SearchEvent::OpenGraph(entry.instance));
-                                                }
-                                            })),
-                                    ),
-                            )
+                            .child(self.render_results_panel(bg_card, text_secondary, text_muted, cx))
+                            .child(self.render_action_bar(bg_card, cx))
                             .when(any_popup_open, |this| {
                                 // Block hover/click interception on underlying list items and action buttons while a filter popup is open.
                                 this.child(
@@ -917,5 +1139,64 @@ impl Render for SearchPage {
             )
             .child(self.render_groups_popup(groups_anchor, cx))
             .child(self.render_addons_popup(addons_anchor, rem_size, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use engine::database::XmlNameEntry;
+    use super::{is_database_locked_error, PreparedSearchData, SearchRowKind};
+
+    fn entry(instance: u64, name: &str, instance_type: &str) -> XmlNameEntry {
+        XmlNameEntry {
+            instance,
+            name: name.to_string(),
+            class_name: String::new(),
+            instance_type: instance_type.to_string(),
+            relative_package_path: "Data/Simulation/SimulationFullBuild0.package".to_string(),
+        }
+    }
+
+    #[test]
+    fn prepared_search_data_counts_all_items_per_group() {
+        let mut hits = Vec::new();
+        for i in 0..3500 {
+            hits.push(entry(i, "interaction_test", "interaction"));
+        }
+        hits.push(entry(9000, "buff_test", "buff"));
+        hits.push(entry(9001, "module_test", ""));
+
+        let prepared = PreparedSearchData::from_hits(hits, "Module");
+        assert_eq!(prepared.items.len(), 3502);
+        assert_eq!(prepared.group_starts.len(), 3);
+
+        let interaction_count = prepared.rows.iter().find_map(|row| match row {
+            SearchRowKind::Header { group_name, count } if group_name.as_ref() == "interaction" => {
+                Some(*count)
+            }
+            _ => None,
+        });
+        assert_eq!(interaction_count, Some(3500));
+
+        let module_count = prepared.rows.iter().find_map(|row| match row {
+            SearchRowKind::Header { group_name, count } if group_name.as_ref() == "Module" => {
+                Some(*count)
+            }
+            _ => None,
+        });
+        assert_eq!(module_count, Some(1));
+    }
+
+    #[test]
+    fn detects_database_in_use_lock_errors() {
+        assert!(is_database_locked_error(
+            "DuckDB Database error: IO Error: Cannot open file \"db.duckdb\": The process cannot access the file because it is being used by another process."
+        ));
+        assert!(is_database_locked_error(
+            "DuckDB Database error: IO Error: Conflicting lock is held in C:\\db.duckdb"
+        ));
+        assert!(!is_database_locked_error(
+            "DuckDB Database error: Table with name xml_names does not exist!"
+        ));
     }
 }

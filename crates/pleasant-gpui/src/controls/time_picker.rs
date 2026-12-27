@@ -236,7 +236,7 @@ impl RenderOnce for PleasantTimePicker {
 
                 match clock {
                     ClockIdentifier::Hour12 => {
-                        let (h12, is_pm) = draft.hour_12();
+                        let (h12, _) = draft.hour_12();
                         let hours: Vec<SharedString> =
                             (1..=12).map(|h| h.to_string().into()).collect();
                         let h_state = state.clone();
@@ -258,7 +258,6 @@ impl RenderOnce for PleasantTimePicker {
                                 });
                             }),
                         });
-                        let _ = is_pm;
                     }
                     ClockIdentifier::Hour24 => {
                         let hours: Vec<SharedString> =

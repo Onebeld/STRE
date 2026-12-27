@@ -52,7 +52,6 @@ impl RenderOnce for PleasantCaptionButtons {
         }
 
         let is_active = window.is_window_active();
-        let is_maximized = window.is_maximized();
         let inactive_fg = cx.global::<AppTheme>().colors.text_color_2();
 
         let make_button = |suffix: &'static str,
@@ -81,7 +80,6 @@ impl RenderOnce for PleasantCaptionButtons {
         };
 
         // TODO: replace with a dedicated restore icon once available; avoid reusing CLOSE.
-        let _ = is_maximized;
         let maximize_icon = PleasantIcon::SQUARE;
 
         div()

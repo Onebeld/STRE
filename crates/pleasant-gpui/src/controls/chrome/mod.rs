@@ -16,24 +16,26 @@
 //! ```
 
 mod caption_buttons;
+mod floating_window;
+mod shell;
 /// Title bar layout styles ([`title_bar::TitleBarType`]).
 pub mod title_bar;
 
 use std::rc::Rc;
-use std::time::Duration;
 
-use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::Root;
+
+use crate::controls::chrome::shell::{
+    current_window_settings, open_chrome_window, ChromeWindowLaunch, PleasantWindowShell,
+};
 use crate::controls::chrome::title_bar::{PleasantTitleBar, TitleBarType};
 use crate::controls::overlay::PleasantOverlayHost;
-use crate::settings::{PleasantSettingsManager, WindowSettings};
-use crate::theme::{AppTheme, ThemeId};
 use crate::utils::callbacks::ElementRenderer;
-use crate::utils::rem_scale::spx;
-use crate::utils::transition::PleasantTransition;
 
-const BACKGROUND_OPACITY_DURATION: Duration = Duration::from_millis(200);
+pub use floating_window::{
+    open_pleasant_floating_window, PleasantFloatingWindow, PleasantFloatingWindowOptions,
+};
 
 /// Configuration options passed to [`open_pleasant_window`].
 pub struct PleasantWindowOptions {
@@ -163,7 +165,7 @@ impl PleasantWindowOptions {
 }
 
 pub struct PleasantWindow {
-    content: AnyView,
+    shell: PleasantWindowShell,
     title: Option<SharedString>,
     title_builder: Option<ElementRenderer>,
     subtitle: Option<SharedString>,
@@ -175,13 +177,6 @@ pub struct PleasantWindow {
     show_minimize: bool,
     show_maximize: bool,
     show_close: bool,
-    overlay_host: Entity<PleasantOverlayHost>,
-    splash_layer: Option<AnyView>,
-    overlays: Vec<AnyView>,
-    bg_opacity: PleasantTransition<f32>,
-    last_blur_enabled: Option<bool>,
-    last_is_dark: Option<bool>,
-    _subscriptions: Vec<Subscription>,
 }
 
 impl PleasantWindow {
@@ -191,43 +186,8 @@ impl PleasantWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let win_settings = current_window_settings(cx);
-        let initial_opacity = compute_bg_opacity(&win_settings, window.is_window_active());
-        let overlay_host = cx.new(|cx| PleasantOverlayHost::new(window, cx));
-
-        apply_window_blur(window, win_settings.enable_blur);
-
-        let is_system_theme = cx
-            .try_global::<PleasantSettingsManager>()
-            .map(|m| m.current().active_theme_id == ThemeId::System)
-            .unwrap_or_else(|| cx.global::<AppTheme>().id == ThemeId::System);
-        if is_system_theme {
-            let resolved = AppTheme::from_system_appearance(window.appearance());
-            if cx.global::<AppTheme>().is_dark != resolved.is_dark {
-                AppTheme::apply(resolved, cx);
-            }
-        }
-
-        let mut subscriptions = Vec::new();
-
-        subscriptions.push(cx.observe_window_activation(window, |_this, _window, cx| {
-            cx.notify();
-        }));
-
-        subscriptions.push(cx.observe_window_appearance(window, |_this, window, cx| {
-            let is_system = cx
-                .try_global::<PleasantSettingsManager>()
-                .map(|m| m.current().active_theme_id == ThemeId::System)
-                .unwrap_or_else(|| cx.global::<AppTheme>().id == ThemeId::System);
-
-            if is_system {
-                let next = AppTheme::from_system_appearance(window.appearance());
-                AppTheme::apply(next, cx);
-            }
-        }));
-
         Self {
-            content,
+            shell: PleasantWindowShell::new(content, window, cx),
             title: options.title,
             title_builder: options.title_builder,
             subtitle: options.subtitle,
@@ -239,18 +199,11 @@ impl PleasantWindow {
             show_minimize: options.show_minimize,
             show_maximize: options.show_maximize,
             show_close: options.show_close,
-            overlay_host,
-            splash_layer: None,
-            overlays: Vec::new(),
-            bg_opacity: PleasantTransition::new(initial_opacity, BACKGROUND_OPACITY_DURATION),
-            last_blur_enabled: Some(win_settings.enable_blur),
-            last_is_dark: None,
-            _subscriptions: subscriptions,
         }
     }
 
     pub fn overlay_host(&self) -> &Entity<PleasantOverlayHost> {
-        &self.overlay_host
+        self.shell.overlay_host()
     }
 
     pub fn set_icon<E: IntoElement>(
@@ -281,65 +234,25 @@ impl PleasantWindow {
     }
 
     pub fn set_splash(&mut self, splash: Option<AnyView>, cx: &mut Context<Self>) {
-        self.splash_layer = splash;
-        cx.notify();
+        self.shell.set_splash(splash, cx);
     }
 
     pub fn push_overlay(&mut self, overlay: AnyView, cx: &mut Context<Self>) {
-        self.overlays.push(overlay);
-        cx.notify();
+        self.shell.push_overlay(overlay, cx);
     }
 
     pub fn pop_overlay(&mut self, cx: &mut Context<Self>) -> Option<AnyView> {
-        let removed = self.overlays.pop();
-        if removed.is_some() {
-            cx.notify();
-        }
-        removed
+        self.shell.pop_overlay(cx)
     }
 
     pub fn clear_overlays(&mut self, cx: &mut Context<Self>) {
-        if !self.overlays.is_empty() {
-            self.overlays.clear();
-            cx.notify();
-        }
+        self.shell.clear_overlays(cx);
     }
 }
 
 impl Render for PleasantWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
         let win_settings = current_window_settings(cx);
-
-        let font_family = cx
-            .try_global::<PleasantSettingsManager>()
-            .and_then(|m| m.current().font_family.clone());
-
-        #[cfg(target_os = "windows")]
-        if self.last_is_dark != Some(theme.is_dark) {
-            self.last_is_dark = Some(theme.is_dark);
-            crate::native::windows::apply_dark_mode(window, theme.is_dark);
-        }
-
-        if self.last_blur_enabled != Some(win_settings.enable_blur) {
-            self.last_blur_enabled = Some(win_settings.enable_blur);
-            apply_window_blur(window, win_settings.enable_blur);
-
-        let is_system_theme = cx
-            .try_global::<PleasantSettingsManager>()
-            .map(|m| m.current().active_theme_id == ThemeId::System)
-            .unwrap_or_else(|| cx.global::<AppTheme>().id == ThemeId::System);
-        if is_system_theme {
-            let resolved = AppTheme::from_system_appearance(window.appearance());
-            if cx.global::<AppTheme>().is_dark != resolved.is_dark {
-                AppTheme::apply(resolved, cx);
-            }
-        }
-        }
-
-        let target_opacity = compute_bg_opacity(&win_settings, window.is_window_active());
-        let bg_opacity = self.bg_opacity.evaluate(target_opacity, window);
-
         let show_title_bar = win_settings.enable_custom_title_bar && !window.is_fullscreen();
 
         let title_bar = show_title_bar.then(|| {
@@ -372,62 +285,16 @@ impl Render for PleasantWindow {
                 bar = bar.center_content(center(window, cx));
             }
 
-            bar
+            bar.into_any_element()
         });
 
-        let has_splash_or_overlays = self.splash_layer.is_some() || !self.overlays.is_empty();
-
-        div()
-            .id("pleasant-window-root")
-            .relative()
-            .size_full()
-            .text_size(spx(14.0))
-            .text_color(theme.colors.text_color_1())
-            .when_some(font_family, |this, family| this.font_family(family))
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .bg(theme.colors.background_color_1())
-                    .opacity(bg_opacity),
-            )
-            .child(if self.extends_content_into_title_bar {
-                div()
-                    .relative()
-                    .size_full()
-                    .child(div().size_full().child(self.content.clone()))
-                    .when_some(title_bar, |this, bar| {
-                        this.child(div().absolute().top_0().left_0().right_0().child(bar))
-                    })
-            } else {
-                div()
-                    .relative()
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .when_some(title_bar, |this, bar| this.child(bar))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .child(self.content.clone()),
-                    )
-            })
-            .child(self.overlay_host.clone())
-            .when(has_splash_or_overlays, |this| {
-                this.child(
-                    div()
-                        .id("pleasant-splash-layer")
-                        .absolute()
-                        .inset_0()
-                        .size_full()
-                        .children(self.overlays.iter().cloned())
-                        .when_some(self.splash_layer.clone(), |layer, splash| {
-                            layer.child(splash)
-                        }),
-                )
-            })
+        self.shell.render_frame(
+            "pleasant-window-root",
+            self.extends_content_into_title_bar,
+            title_bar,
+            window,
+            cx,
+        )
     }
 }
 
@@ -437,79 +304,18 @@ pub fn open_pleasant_window<V: Render + 'static>(
     cx: &mut App,
     build_content: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
 ) -> Task<gpui::Result<WindowHandle<Root>>> {
-    let win_settings = current_window_settings(cx);
-    let bar_height = options.title_bar_type.height();
-
-    let titlebar = if win_settings.enable_custom_title_bar {
-        Some(TitlebarOptions {
-            title: options.title.clone(),
-            appears_transparent: true,
-            traffic_light_position: cfg!(target_os = "macos").then(|| {
-                let y = ((f32::from(bar_height) - 12.0) * 0.5).max(6.0);
-                point(px(12.0), px(y))
-            }),
-        })
-    } else {
-        Some(TitlebarOptions {
-            title: options.title.clone(),
-            appears_transparent: false,
-            traffic_light_position: None,
-        })
-    };
-
-    let gpui_options = WindowOptions {
-        window_bounds: options.bounds,
-        titlebar,
-        window_background: background_appearance(win_settings.enable_blur),
+    let launch = ChromeWindowLaunch {
+        bounds: options.bounds,
+        title: options.title.clone(),
+        bar_height: options.title_bar_type.height(),
         window_min_size: options.window_min_size,
         is_resizable: options.is_resizable,
-        ..WindowOptions::default()
     };
 
-    cx.open_window(gpui_options, move |window, cx| {
-        let content: AnyView = build_content(window, cx).into();
-        let pleasant_window = cx.new(|cx| PleasantWindow::new(content, options, window, cx));
-        cx.new(|cx| Root::new(pleasant_window, window, cx))
-    })
-}
-
-fn current_window_settings(cx: &App) -> WindowSettings {
-    cx.try_global::<PleasantSettingsManager>()
-        .map(|m| m.current().window.clone())
-        .unwrap_or_default()
-}
-
-fn compute_bg_opacity(settings: &WindowSettings, is_active: bool) -> f32 {
-    if !settings.enable_blur {
-        return 1.0;
-    }
-
-    if cfg!(target_os = "windows") || is_active {
-        if settings.opacity_level.is_finite() {
-            settings.opacity_level.clamp(0.0, 1.0)
-        } else {
-            1.0
-        }
-    } else {
-        1.0
-    }
-}
-
-fn apply_window_blur(window: &mut Window, enable_blur: bool) {
-    window.set_background_appearance(background_appearance(enable_blur));
-
-    #[cfg(target_os = "windows")]
-    crate::native::windows::apply_backdrop(window, enable_blur);
-}
-
-fn background_appearance(enable_blur: bool) -> WindowBackgroundAppearance {
-    if !enable_blur {
-        return WindowBackgroundAppearance::Opaque;
-    }
-
-    if cfg!(target_os = "windows") {
-        WindowBackgroundAppearance::MicaBackdrop
-    } else {
-        WindowBackgroundAppearance::Blurred
-    }
+    open_chrome_window(
+        launch,
+        cx,
+        build_content,
+        move |content, window, cx| PleasantWindow::new(content, options, window, cx),
+    )
 }

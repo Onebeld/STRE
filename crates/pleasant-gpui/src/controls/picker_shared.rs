@@ -3,13 +3,14 @@ use std::time::Duration;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::Disableable;
-use crate::constants::{CONTROL_CORNER_RADIUS, FONT_SIZE};
+use crate::constants::CONTROL_CORNER_RADIUS;
 use crate::controls::button::app_bar_icon_button;
 use crate::controls::repeat_button::PleasantRepeatButton;
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIcon;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
+use crate::typography::{TextRole, TypographyExt};
 use crate::utils::callbacks::SharedValueHandler;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_control_bg, use_pointer_state, StatefulInteractiveExt};
@@ -125,7 +126,7 @@ pub(crate) fn picker_trigger_button<E: IntoElement, F: Fn(&mut Window, &mut App)
             .flex()
             .items_center()
             .px(spx(10.0))
-            .text_size(FONT_SIZE)
+            .text_role(TextRole::Body)
             .text_color(text_color)
             .overflow_hidden()
             .whitespace_nowrap()
@@ -252,9 +253,8 @@ fn render_wheel_column(
     };
 
     let half = (PICKER_VISIBLE_ROWS / 2) as isize;
-    let mut rows = Vec::with_capacity(PICKER_VISIBLE_ROWS);
-
-    for slot in 0..PICKER_VISIBLE_ROWS {
+    let rows: Vec<AnyElement> = (0..PICKER_VISIBLE_ROWS)
+        .map(|slot| {
         let offset = slot as isize - half;
         let resolved_idx = if len == 0 {
             None
@@ -272,7 +272,7 @@ fn render_wheel_column(
         let is_center = offset == 0;
         let row_id = col_id.with_suffix("row").with_index(slot);
 
-        let row = if let Some(item_idx) = resolved_idx {
+        if let Some(item_idx) = resolved_idx {
             let (row_ptr_state, row_ptr) =
                 use_pointer_state(row_id.with_suffix("ptr"), false, window, cx);
             let on_click_cb = col.on_select.clone();
@@ -296,11 +296,10 @@ fn render_wheel_column(
                 .justify_center()
                 .rounded(CONTROL_CORNER_RADIUS)
                 .bg(row_bg)
-                .text_size(FONT_SIZE)
-                .font_weight(if is_center {
-                    FontWeight::SEMIBOLD
+                .text_role(if is_center {
+                    TextRole::BodyStrong
                 } else {
-                    FontWeight::NORMAL
+                    TextRole::Body
                 })
                 .text_color(if is_center { highlight_fg } else { text_primary })
                 .cursor_pointer()
@@ -310,10 +309,9 @@ fn render_wheel_column(
                 .into_any_element()
         } else {
             div().w_full().h(spx(PICKER_ROW_HEIGHT)).into_any_element()
-        };
-
-        rows.push(row);
-    }
+        }
+    })
+    .collect();
 
     let cur_index_state =
         window.use_keyed_state(col_id.with_suffix("cur-idx"), cx, |_, _| col.selected_index);
@@ -360,12 +358,14 @@ fn render_wheel_column(
         let down_disabled = step_picker_index(col.selected_index, 1, len, col.looping).is_none();
 
         let up_btn = render_step_arrow(
-            col_id.with_suffix("up"),
-            180.0,
-            up_disabled,
-            surface_bg,
-            border_color,
-            text_primary,
+            StepArrowConfig {
+                id: col_id.with_suffix("up"),
+                rotate_deg: 180.0,
+                disabled: up_disabled,
+                surface_bg,
+                border_color,
+                fg: text_primary,
+            },
             move |window, cx| {
                 let cur = *up_idx_state.read(cx);
                 if let Some(next) = step_picker_index(cur, -1, len, col.looping) {
@@ -374,12 +374,14 @@ fn render_wheel_column(
             },
         );
         let down_btn = render_step_arrow(
-            col_id.with_suffix("down"),
-            0.0,
-            down_disabled,
-            surface_bg,
-            border_color,
-            text_primary,
+            StepArrowConfig {
+                id: col_id.with_suffix("down"),
+                rotate_deg: 0.0,
+                disabled: down_disabled,
+                surface_bg,
+                border_color,
+                fg: text_primary,
+            },
             move |window, cx| {
                 let cur = *down_idx_state.read(cx);
                 if let Some(next) = step_picker_index(cur, 1, len, col.looping) {
@@ -403,34 +405,37 @@ fn render_wheel_column(
     container
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_step_arrow(
+struct StepArrowConfig {
     id: ElementId,
     rotate_deg: f32,
     disabled: bool,
     surface_bg: Hsla,
     border_color: Hsla,
     fg: Hsla,
+}
+
+fn render_step_arrow(
+    config: StepArrowConfig,
     on_step: impl Fn(&mut Window, &mut App) + 'static,
 ) -> PleasantRepeatButton {
-    PleasantRepeatButton::new(id)
+    PleasantRepeatButton::new(config.id)
         .delay(Duration::from_millis(260))
         .interval(Duration::from_millis(70))
-        .disabled(disabled)
+        .disabled(config.disabled)
         .on_click(move |window, cx| on_step(window, cx))
         .w_full()
         .h(spx(STEP_BTN_HEIGHT))
         .rounded(CONTROL_CORNER_RADIUS)
-        .bg(surface_bg)
+        .bg(config.surface_bg)
         .border_1()
-        .border_color(border_color)
+        .border_color(config.border_color)
         .child(
             center().size_full().child(
                 PleasantIcon::CHEVRON_DOWN
                     .view()
                     .size(spx(10.0))
-                    .color(fg)
-                    .rotate_deg(rotate_deg),
+                    .color(config.fg)
+                    .rotate_deg(config.rotate_deg),
             ),
         )
 }

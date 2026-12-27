@@ -1,6 +1,5 @@
 use gpui::*;
 use pleasant_gpui::controls::navigation::router::PleasantRouter;
-use pleasant_gpui::theme::AppTheme;
 use crate::routing::{create_app_router, Route};
 
 pub struct AppView {
@@ -16,9 +15,7 @@ impl AppView {
 }
 
 impl Render for AppView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>();
-
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
             .p_2()

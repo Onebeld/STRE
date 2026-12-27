@@ -26,10 +26,11 @@ use crate::effects::scroll_physics::{
 };
 use crate::icons::PleasantIcon;
 use crate::theme::AppTheme;
+use crate::typography::{TextRole, TypographyExt};
 use crate::utils::elements::ElementIdExt;
 use crate::utils::input::pleasant_editor_style;
 use crate::utils::transition::use_transition;
-use gpui_base::input::{EditorScrollbarContext, InputAccessibility};
+use gpui_base::input::{EditorScrollbarContext, InputAccessibility, InputEditorStyle};
 use gpui_base::input::{Input, InputState, Textarea, TextareaState};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -327,21 +328,10 @@ impl RenderOnce for PleasantTextBox {
             self.clearable && !is_multiline && !self.read_only && !self.disabled && !is_empty;
         let show_reveal = self.password && !is_multiline && !self.disabled && !is_empty;
 
-        macro_rules! configure_editor {
-            ($s:expr, $cx:expr) => {
-                $s.set_editor_style(editor_style);
-                $s.set_disabled(self.disabled, $cx);
-                $s.set_readonly(self.read_only, $cx);
-                if let Some(label) = self.label.clone() {
-                    $s.set_accessibility(InputAccessibility::new(None).with_label(Some(label)));
-                }
-            };
-        }
-
         let inner_input: AnyElement = match &self.backend {
             TextBoxBackend::SingleLine(state) => {
                 state.update(cx, |s, cx| {
-                    configure_editor!(s, cx);
+                    configure_editor_state(s, editor_style, self.disabled, self.read_only, &self.label, cx);
                 });
                 Input::new(state).into_any_element()
             }
@@ -350,7 +340,7 @@ impl RenderOnce for PleasantTextBox {
                 let needs_sb = configured_textarea_id != Some(textarea_id);
                 let sb_id = self.id.with_suffix("scrollbar");
                 state.update(cx, |s, cx| {
-                    configure_editor!(s, cx);
+                    configure_editor_state(s, editor_style, self.disabled, self.read_only, &self.label, cx);
                     if needs_sb {
                         s.set_scrollbar_renderer(Some(pleasant_textarea_scrollbar(
                             sb_id,
@@ -368,80 +358,37 @@ impl RenderOnce for PleasantTextBox {
         };
 
         let scroll_interceptor = match &self.backend {
-            TextBoxBackend::MultiLine(textarea) if !self.disabled => {
-                let chrome_wheel = chrome.clone();
-                let textarea_wheel = textarea.clone();
-                let ctx_slot = scrollbar_ctx_slot.clone();
-
-                Some(
-                    canvas(
-                        |_, _, _| {},
-                        move |bounds, _, window, _cx| {
-                            let chrome_wheel = chrome_wheel.clone();
-                            let textarea_wheel = textarea_wheel.clone();
-                            let ctx_slot = ctx_slot.clone();
-
-                            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
-                                if phase != DispatchPhase::Capture
-                                    || !bounds.contains(&event.position)
-                                {
-                                    return;
-                                }
-                                let window_id = window.window_handle().window_id();
-                                if crate::controls::overlay::PleasantOverlayHost::for_window(
-                                    window, cx,
-                                )
-                                .is_some_and(|h| h.read(cx).has_modals())
-                                    || crate::controls::popup::ActivePopupRegistry::contains_any(
-                                        window_id,
-                                        event.position,
-                                        cx,
-                                    )
-                                {
-                                    return;
-                                }
-                                let Some(ctx) = ctx_slot.borrow().clone() else {
-                                    return;
-                                };
-                                if !textarea_text_overflows_y(&textarea_wheel, &ctx, cx) {
-                                    return;
-                                }
-
-                                let (changed, animating) = chrome_wheel.update(cx, |c, cx| {
-                                    let changed = c
-                                        .scroll_physics
-                                        .apply_scroll_delta(event.delta, &ctx, physics_cfg);
-                                    if changed {
-                                        cx.notify();
-                                    }
-                                    let animating =
-                                        c.scroll_physics.needs_step(&ctx, physics_cfg);
-                                    (changed, animating)
-                                });
-
-                                if changed {
-                                    textarea_wheel.update(cx, |_, cx| cx.notify());
-                                }
-                                if changed || animating {
-                                    cx.stop_propagation();
-                                }
-                            });
-                        },
-                    )
-                        .absolute()
-                        .inset_0()
-                        .size_full(),
-                )
-            }
+            TextBoxBackend::MultiLine(textarea) if !self.disabled => Some(render_scroll_interceptor(
+                &chrome,
+                textarea,
+                &scrollbar_ctx_slot,
+                physics_cfg,
+            )),
             _ => None,
         };
+
+        let trailing_actions = render_trailing_actions(
+            &self.id,
+            &self.backend,
+            &chrome,
+            show_clear,
+            show_reveal,
+            revealed,
+            text_primary,
+            hover_bg,
+        );
 
         let mut field = h_stack()
             .id(self.id.clone())
             .relative()
             .min_w(spx(64.0))
-            .when(!is_multiline, |this| this.h(spx(32.0)))
-            .when(is_multiline, |this| this.items_start())
+            .map(|this| {
+                if is_multiline {
+                    this.items_start()
+                } else {
+                    this.h(spx(32.0))
+                }
+            })
             .rounded(corner_radius)
             .bg(visual.bg)
             .border_1()
@@ -467,60 +414,7 @@ impl RenderOnce for PleasantTextBox {
                     .py(spx(5.0))
                     .child(inner_input),
             )
-            .when(show_clear, |this| {
-                if let TextBoxBackend::SingleLine(ref state) = self.backend {
-                    let state = state.clone();
-                    this.child(
-                        action_icon_button(
-                            self.id.with_suffix("clear"),
-                            PleasantIcon::CLOSE,
-                            spx(14.0),
-                            spx(6.0),
-                            text_primary,
-                            hover_bg,
-                        )
-                            .stop_click_propagation()
-                            .on_click(move |_, window, cx| {
-                                state.update(cx, |s, cx| s.set_value("", window, cx));
-                                state.focus_handle(cx).focus(window, cx);
-                            }),
-                    )
-                } else {
-                    this
-                }
-            })
-            .when(show_reveal, |this| {
-                if let TextBoxBackend::SingleLine(ref state) = self.backend {
-                    let state = state.clone();
-                    let chrome_toggle = chrome.clone();
-                    let icon = if revealed {
-                        PleasantIcon::PASSWORD_HIDE
-                    } else {
-                        PleasantIcon::PASSWORD_REVEAL
-                    };
-                    this.child(
-                        action_icon_button(
-                            self.id.with_suffix("reveal"),
-                            icon,
-                            spx(14.0),
-                            spx(4.0),
-                            text_primary,
-                            hover_bg,
-                        )
-                            .stop_click_propagation()
-                            .on_click(move |_, window, cx| {
-                                let next_revealed = chrome_toggle.update(cx, |c, cx| {
-                                    c.revealed = !c.revealed;
-                                    cx.notify();
-                                    c.revealed
-                                });
-                                state.update(cx, |s, cx| s.set_masked(!next_revealed, window, cx));
-                            }),
-                    )
-                } else {
-                    this
-                }
-            })
+            .children(trailing_actions)
             .when_some(self.error, |this, err_msg| {
                 this.child(
                     center()
@@ -549,8 +443,7 @@ impl RenderOnce for PleasantTextBox {
             .child(
                 div()
                     .pl(spx(2.0))
-                    .text_size(spx(12.0))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_role(TextRole::CaptionStrong)
                     .text_color(text_secondary)
                     .when(self.disabled, |this| this.opacity(DISABLED_OPACITY))
                     .when(!self.disabled, |this| {
@@ -566,6 +459,196 @@ impl RenderOnce for PleasantTextBox {
         container.style().refine(&self.style);
         container.into_any_element()
     }
+}
+
+trait EditorStateConfigurable: Sized {
+    fn configure_editor(
+        &mut self,
+        style: InputEditorStyle,
+        disabled: bool,
+        read_only: bool,
+        label: &Option<SharedString>,
+        cx: &mut Context<Self>,
+    );
+}
+
+impl EditorStateConfigurable for InputState {
+    fn configure_editor(
+        &mut self,
+        style: InputEditorStyle,
+        disabled: bool,
+        read_only: bool,
+        label: &Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_editor_style(style);
+        self.set_disabled(disabled, cx);
+        self.set_readonly(read_only, cx);
+        if let Some(label) = label.clone() {
+            self.set_accessibility(InputAccessibility::new(None).with_label(Some(label)));
+        }
+    }
+}
+
+impl EditorStateConfigurable for TextareaState {
+    fn configure_editor(
+        &mut self,
+        style: InputEditorStyle,
+        disabled: bool,
+        read_only: bool,
+        label: &Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_editor_style(style);
+        self.set_disabled(disabled, cx);
+        self.set_readonly(read_only, cx);
+        if let Some(label) = label.clone() {
+            self.set_accessibility(InputAccessibility::new(None).with_label(Some(label)));
+        }
+    }
+}
+
+fn configure_editor_state<T: EditorStateConfigurable>(
+    editor: &mut T,
+    style: InputEditorStyle,
+    disabled: bool,
+    read_only: bool,
+    label: &Option<SharedString>,
+    cx: &mut Context<T>,
+) {
+    editor.configure_editor(style, disabled, read_only, label, cx);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_trailing_actions(
+    id: &ElementId,
+    backend: &TextBoxBackend,
+    chrome: &Entity<TextBoxChromeState>,
+    show_clear: bool,
+    show_reveal: bool,
+    revealed: bool,
+    text_primary: Rgba,
+    hover_bg: Hsla,
+) -> Vec<AnyElement> {
+    let TextBoxBackend::SingleLine(state) = backend else {
+        return Vec::new();
+    };
+
+    let mut actions = Vec::new();
+    if show_clear {
+        let clear_state = state.clone();
+        actions.push(
+            action_icon_button(
+                id.with_suffix("clear"),
+                PleasantIcon::CLOSE,
+                spx(14.0),
+                spx(6.0),
+                text_primary,
+                hover_bg,
+            )
+            .stop_click_propagation()
+            .on_click(move |_, window, cx| {
+                clear_state.update(cx, |s, cx| s.set_value("", window, cx));
+                clear_state.focus_handle(cx).focus(window, cx);
+            })
+            .into_any_element(),
+        );
+    }
+
+    if show_reveal {
+        let reveal_state = state.clone();
+        let chrome_toggle = chrome.clone();
+        let icon = if revealed {
+            PleasantIcon::PASSWORD_HIDE
+        } else {
+            PleasantIcon::PASSWORD_REVEAL
+        };
+        actions.push(
+            action_icon_button(
+                id.with_suffix("reveal"),
+                icon,
+                spx(14.0),
+                spx(4.0),
+                text_primary,
+                hover_bg,
+            )
+            .stop_click_propagation()
+            .on_click(move |_, window, cx| {
+                let next_revealed = chrome_toggle.update(cx, |c, cx| {
+                    c.revealed = !c.revealed;
+                    cx.notify();
+                    c.revealed
+                });
+                reveal_state.update(cx, |s, cx| s.set_masked(!next_revealed, window, cx));
+            })
+            .into_any_element(),
+        );
+    }
+
+    actions
+}
+
+fn render_scroll_interceptor(
+    chrome: &Entity<TextBoxChromeState>,
+    textarea: &Entity<TextareaState>,
+    ctx_slot: &Rc<RefCell<Option<EditorScrollbarContext>>>,
+    physics_cfg: PleasantScrollPhysicsConfig,
+) -> AnyElement {
+    let chrome_wheel = chrome.clone();
+    let textarea_wheel = textarea.clone();
+    let ctx_slot = ctx_slot.clone();
+
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _cx| {
+            let chrome_wheel = chrome_wheel.clone();
+            let textarea_wheel = textarea_wheel.clone();
+            let ctx_slot = ctx_slot.clone();
+
+            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture || !bounds.contains(&event.position) {
+                    return;
+                }
+                let window_id = window.window_handle().window_id();
+                if crate::controls::overlay::PleasantOverlayHost::for_window(window, cx)
+                    .is_some_and(|h| h.read(cx).has_modals())
+                    || crate::controls::popup::ActivePopupRegistry::contains_any(
+                        window_id,
+                        event.position,
+                        cx,
+                    )
+                {
+                    return;
+                }
+                let Some(ctx) = ctx_slot.borrow().clone() else {
+                    return;
+                };
+                if !textarea_text_overflows_y(&textarea_wheel, &ctx, cx) {
+                    return;
+                }
+
+                let (changed, animating) = chrome_wheel.update(cx, |c, cx| {
+                    let changed = c.scroll_physics.apply_scroll_delta(event.delta, &ctx, physics_cfg);
+                    if changed {
+                        cx.notify();
+                    }
+                    let animating = c.scroll_physics.needs_step(&ctx, physics_cfg);
+                    (changed, animating)
+                });
+
+                if changed {
+                    textarea_wheel.update(cx, |_, cx| cx.notify());
+                }
+                if changed || animating {
+                    cx.stop_propagation();
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
+    .into_any_element()
 }
 
 fn action_icon_button(

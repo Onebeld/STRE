@@ -24,25 +24,19 @@ pub fn locate_sims4() -> Option<PathBuf> {
 
 fn define_sims4_path() -> Option<PathBuf> {
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-    let paths = [
+    [
         r"SOFTWARE\Maxis\The Sims 4",
         r"SOFTWARE\WOW6432Node\Maxis\The Sims 4",
-    ];
-
-    for reg_path in paths {
-        if let Ok(key) = hklm.open_subkey(reg_path) {
-            for value_name in ["Install Dir", "InstallDir"] {
-                if let Ok(dir) = key.get_value::<String, _>(value_name) {
-                    let path = PathBuf::from(dir.trim());
-                    if path.exists() {
-                        return Some(path);
-                    }
-                }
-            }
-        }
-    }
-
-    None
+    ]
+    .into_iter()
+    .filter_map(|reg_path| hklm.open_subkey(reg_path).ok())
+    .find_map(|key| {
+        ["Install Dir", "InstallDir"]
+            .into_iter()
+            .filter_map(|name| key.get_value::<String, _>(name).ok())
+            .map(|dir| PathBuf::from(dir.trim()))
+            .find(|path| path.exists())
+    })
 }
 
 /// Returns the user's Documents folder (`My Documents`).
@@ -75,18 +69,17 @@ pub fn get_database_path() -> Option<PathBuf> {
 /// Reads the installed game version from `<game_dir>/Game/Bin/TS4_x64.exe` (or fallback executables).
 pub fn get_game_version(game_dir: &Path) -> Option<String> {
     #[cfg(windows)]
-    {
-        for rel in GAME_EXE_CANDIDATES {
-            let exe_path = game_dir.join(rel);
-            if exe_path.is_file()
-                && let Some(ver) = read_pe_file_version(&exe_path)
-            {
-                return Some(ver);
-            }
-        }
-    }
+    return GAME_EXE_CANDIDATES
+        .iter()
+        .map(|rel| game_dir.join(rel))
+        .filter(|exe_path| exe_path.is_file())
+        .find_map(|exe_path| read_pe_file_version(&exe_path));
 
-    None
+    #[cfg(not(windows))]
+    {
+        let _ = game_dir;
+        None
+    }
 }
 
 #[cfg(windows)]

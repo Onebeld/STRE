@@ -3,11 +3,12 @@
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::theme::AppTheme;
+use crate::typography::{TextRole, TypographyExt};
 use crate::controls::chrome::caption_buttons::PleasantCaptionButtons;
 use crate::native::menu::show_windows_system_menu;
 use crate::utils::rem_scale::spx;
 
-const MACOS_TRAFFIC_LIGHTS_INSET: Pixels = px(76.0);
+pub(crate) const MACOS_TRAFFIC_LIGHTS_INSET: Pixels = px(76.0);
 const NAV_VIEW_LEFT_OFFSET: Pixels = px(45.0);
 
 /// Chrome title bar height and padding preset passed to [`PleasantWindowOptions`](crate::controls::chrome::PleasantWindowOptions).
@@ -119,7 +120,12 @@ impl PleasantTitleBar {
 
     pub fn title(self, text: impl Into<SharedString>) -> Self {
         let text = text.into();
-        self.title_element(div().text_size(spx(12.0)).font_weight(FontWeight::MEDIUM).child(text))
+        self.title_element(
+            div()
+                .text_role(TextRole::Caption)
+                .font_weight(FontWeight::MEDIUM)
+                .child(text),
+        )
     }
 
     pub fn subtitle(mut self, text: impl Into<SharedString>) -> Self {
@@ -250,7 +256,7 @@ impl RenderOnce for PleasantTitleBar {
                                     row.child(
                                         div()
                                             .ml(spx(3.0))
-                                            .text_size(spx(12.0))
+                                            .text_role(TextRole::Caption)
                                             .text_color(theme.colors.text_color_3())
                                             .child(subtitle),
                                     )

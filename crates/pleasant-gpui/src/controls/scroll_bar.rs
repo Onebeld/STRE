@@ -244,6 +244,7 @@ pub enum ScrollBarOrientation {
     Horizontal,
 }
 
+#[derive(Clone)]
 struct ScrollBarIds {
     expand: ElementId,
     line_back: ElementId,
@@ -387,38 +388,20 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
             }
         }
 
-        let (
-            is_hovered,
-            is_thumb_hovered,
-            is_dragging,
-            track_bounds,
-            expand_id,
-            line_back_id,
-            line_back_ripple_id,
-            line_forward_id,
-            line_forward_ripple_id,
-            thumb_id,
-            track_id,
-        ) = {
+        let (is_hovered, is_thumb_hovered, is_dragging, track_bounds, ids) = {
             let s = state.read(cx);
             (
                 !self.disabled && s.is_hovered,
                 !self.disabled && s.is_thumb_hovered,
                 !self.disabled && s.is_dragging,
                 s.track_bounds,
-                s.ids.expand.clone(),
-                s.ids.line_back.clone(),
-                s.ids.line_back_ripple.clone(),
-                s.ids.line_forward.clone(),
-                s.ids.line_forward_ripple.clone(),
-                s.ids.thumb.clone(),
-                s.ids.track.clone(),
+                s.ids.clone(),
             )
         };
 
         let is_expanded = !self.allow_auto_hide || is_hovered || is_dragging;
         let expand_progress = use_bool_transition(
-            expand_id,
+            ids.expand,
             is_expanded,
             (NORMAL_TRANSITION, PleasantEasing::EaseInOut),
             window,
@@ -433,28 +416,16 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
             thumb_normal
         };
 
-        let rem_scale = window_rem_scale(window) as f64;
-        let min_thumb = (MIN_THUMB_LENGTH as f64) * rem_scale;
-        let track_len = track_bounds
-            .map(|b| {
-                if is_vertical {
-                    f32::from(b.size.height) as f64
-                } else {
-                    f32::from(b.size.width) as f64
-                }
-            })
-            .unwrap_or((viewport_len - (LINE_BUTTON_SIZE as f64) * rem_scale * 2.0).max(min_thumb));
-
-        let content_len = viewport_len + max_scroll;
-        let thumb_len = ((viewport_len / content_len) * track_len)
-            .clamp(min_thumb.min(track_len), track_len);
-        let movable_track = (track_len - thumb_len).max(1.0);
-        let scroll_ratio = (current_scroll / max_scroll).clamp(0.0, 1.0);
-        let thumb_pos = scroll_ratio * movable_track;
-
-        let thumb_scale =
-            THUMB_COLLAPSED_SCALE + (1.0 - THUMB_COLLAPSED_SCALE) * expand_progress;
-        let thumb_thickness = THUMB_MAX_THICKNESS * thumb_scale;
+        let metrics = compute_scrollbar_metrics(
+            is_vertical,
+            max_scroll,
+            viewport_len,
+            current_scroll,
+            track_bounds,
+            expand_progress,
+            self.line_step,
+            window,
+        );
 
         let scroll_by = {
             let handle = self.handle.clone();
@@ -478,12 +449,10 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
             }
         };
 
-        let line_step = f32::from(self.line_step.to_pixels(window.rem_size())) as f64;
         let step_back = scroll_by.clone();
         let step_forward = scroll_by.clone();
         let back_state = state.clone();
         let forward_state = state.clone();
-
         let (back_angle, forward_angle) = if is_vertical {
             (PI, 0.0)
         } else {
@@ -491,17 +460,19 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
         };
 
         let back_button = render_line_button(
-            line_back_id,
-            line_back_ripple_id,
-            is_vertical,
-            back_angle,
-            expand_progress,
-            self.disabled,
-            thumb_normal,
-            line_btn_hover,
-            line_btn_ripple,
+            LineButtonConfig {
+                id: ids.line_back,
+                ripple_id: ids.line_back_ripple,
+                is_vertical,
+                angle_rad: back_angle,
+                opacity: expand_progress,
+                disabled: self.disabled,
+                icon_color: thumb_normal,
+                hover_bg: line_btn_hover,
+                ripple_color: line_btn_ripple,
+            },
             move |cx| {
-                if step_back(line_step) {
+                if step_back(metrics.line_step) {
                     back_state.update(cx, |_, cx| cx.notify());
                 }
             },
@@ -510,17 +481,19 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
         );
 
         let forward_button = render_line_button(
-            line_forward_id,
-            line_forward_ripple_id,
-            is_vertical,
-            forward_angle,
-            expand_progress,
-            self.disabled,
-            thumb_normal,
-            line_btn_hover,
-            line_btn_ripple,
+            LineButtonConfig {
+                id: ids.line_forward,
+                ripple_id: ids.line_forward_ripple,
+                is_vertical,
+                angle_rad: forward_angle,
+                opacity: expand_progress,
+                disabled: self.disabled,
+                icon_color: thumb_normal,
+                hover_bg: line_btn_hover,
+                ripple_color: line_btn_ripple,
+            },
             move |cx| {
-                if step_forward(-line_step) {
+                if step_forward(-metrics.line_step) {
                     forward_state.update(cx, |_, cx| cx.notify());
                 }
             },
@@ -528,206 +501,59 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
             cx,
         );
 
-        let track_state = state.clone();
-        let drag_state = state.clone();
-        let drag_handle = self.handle.clone();
-        let disabled = self.disabled;
+        let track_overlay = render_track_drag_canvas(
+            state.clone(),
+            self.handle,
+            is_vertical,
+            metrics.movable_track,
+            self.disabled,
+        );
 
-        let track_overlay = canvas(
-            move |bounds, _window, cx| {
-                let changed = track_state
-                    .read(cx)
-                    .track_bounds
-                    .map(|prev| !bounds_approx_eq(prev, bounds, BOUNDS_EPSILON))
-                    .unwrap_or(true);
-                if changed {
-                    track_state.update(cx, |s, cx| {
-                        s.track_bounds = Some(bounds);
-                        cx.notify();
-                    });
-                }
-            },
-            move |_bounds, _, window, cx| {
-                if disabled || !drag_state.read(cx).is_dragging {
-                    return;
-                }
+        let thumb = render_thumb(
+            ids.thumb,
+            state.clone(),
+            is_vertical,
+            self.disabled,
+            thumb_color,
+            &metrics,
+        );
 
-                let move_state = drag_state.clone();
-                let move_handle = drag_handle.clone();
-                let end_state = drag_state.clone();
-                register_window_drag(
-                    move |cx| drag_state.read(cx).is_dragging,
-                    move |event, _window, cx| {
-                        let (start_pos, start_offset) = {
-                            let s = move_state.read(cx);
-                            (s.drag_start_pos, s.drag_start_offset)
-                        };
+        let track = render_track(
+            ids.track,
+            state.clone(),
+            is_vertical,
+            self.disabled,
+            &metrics,
+            scroll_by,
+            track_overlay,
+            thumb,
+        );
 
-                        let cursor = if is_vertical {
-                            event.position.y
-                        } else {
-                            event.position.x
-                        };
-                        let delta_px = f32::from(cursor - start_pos) as f64;
-                        let (max_x, max_y) = move_handle.max_offset_f64();
-                        let cur_max = if is_vertical { max_y } else { max_x };
-                        let next_scroll = (start_offset + (delta_px / movable_track) * cur_max)
-                            .clamp(0.0, cur_max);
-
-                        let (cur_x, cur_y) = move_handle.offset_f64();
-                        let changed = if is_vertical {
-                            let target_y = -next_scroll;
-                            if (target_y - cur_y).abs() >= OFFSET_EPSILON {
-                                move_handle.set_offset_f64(cur_x, target_y);
-                                true
-                            } else {
-                                false
-                            }
-                        } else {
-                            let target_x = -next_scroll;
-                            if (target_x - cur_x).abs() >= OFFSET_EPSILON {
-                                move_handle.set_offset_f64(target_x, cur_y);
-                                true
-                            } else {
-                                false
-                            }
-                        };
-
-                        if changed {
-                            move_state.update(cx, |_, cx| cx.notify());
-                        }
-                    },
-                    move |_, _window, cx| {
-                        end_state.update(cx, |s, cx| {
-                            if s.is_dragging {
-                                s.is_dragging = false;
-                                cx.notify();
-                            }
-                        });
-                    },
-                    window,
-                );
-            },
-        )
-            .absolute()
-            .inset_0()
-            .size_full();
-
-        let thumb_hover_state = state.clone();
-        let thumb_down_state = state.clone();
-        let thumb_up_state = state.clone();
-
-        let mut thumb = div()
-            .id(thumb_id)
-            .absolute()
-            .rounded(spx(4.0))
-            .bg(thumb_color)
-            .when(!self.disabled, |this| {
-                this.cursor_pointer()
-                    .on_hover(move |&hovered, _window, cx| {
-                        thumb_hover_state.update(cx, |s, cx| {
-                            if s.is_thumb_hovered != hovered {
-                                s.is_thumb_hovered = hovered;
-                                cx.notify();
-                            }
-                        });
-                    })
-                    .on_mouse_down(MouseButton::Left, move |event, _window, cx| {
-                        cx.stop_propagation();
-                        let pos = if is_vertical {
-                            event.position.y
-                        } else {
-                            event.position.x
-                        };
-                        thumb_down_state.update(cx, |s, cx| {
-                            s.is_dragging = true;
-                            s.drag_start_pos = pos;
-                            s.drag_start_offset = current_scroll;
-                            cx.notify();
-                        });
-                    })
-                    .on_mouse_up(MouseButton::Left, move |_event, _window, cx| {
-                        thumb_up_state.update(cx, |s, cx| {
-                            if s.is_dragging {
-                                s.is_dragging = false;
-                                cx.notify();
-                            }
-                        });
-                    })
-            });
-
-        if is_vertical {
-            let right_inset = (BAR_THICKNESS - THUMB_MAX_THICKNESS) * 0.5;
-            thumb = thumb
-                .top(px(thumb_pos as f32))
-                .right(spx(right_inset))
-                .w(spx(thumb_thickness))
-                .h(px(thumb_len as f32));
-        } else {
-            let bottom_inset = (BAR_THICKNESS - THUMB_MAX_THICKNESS) * 0.5;
-            thumb = thumb
-                .left(px(thumb_pos as f32))
-                .bottom(spx(bottom_inset))
-                .h(spx(thumb_thickness))
-                .w(px(thumb_len as f32));
-        }
-
-        let page_scroll = scroll_by;
-        let page_state = state.clone();
-
-        let track = div()
-            .id(track_id)
-            .relative()
-            .flex_1()
-            .when(is_vertical, |this| this.w_full())
-            .when(!is_vertical, |this| this.h_full())
-            .when(!self.disabled, |this| {
-                this.on_mouse_down(MouseButton::Left, move |event, _window, cx| {
-                    cx.stop_propagation();
-                    let Some(bounds) = page_state.read(cx).track_bounds else {
-                        return;
-                    };
-                    let click_rel = if is_vertical {
-                        f32::from(event.position.y - bounds.top()) as f64
-                    } else {
-                        f32::from(event.position.x - bounds.left()) as f64
-                    };
-                    let changed = if click_rel < thumb_pos {
-                        page_scroll(viewport_len)
-                    } else if click_rel > thumb_pos + thumb_len {
-                        page_scroll(-viewport_len)
-                    } else {
-                        false
-                    };
-                    if changed {
-                        page_state.update(cx, |_, cx| cx.notify());
-                    }
-                })
-            })
-            .child(track_overlay)
-            .child(thumb);
-
-        let root_hover_state = state.clone();
+        let root_hover_state = state;
         let mut root = div()
             .id(root_id)
             .relative()
             .flex()
-            .when(is_vertical, |this| {
-                this.flex_col().w(spx(BAR_THICKNESS)).h_full()
+            .map(|this| {
+                if is_vertical {
+                    this.flex_col().w(spx(BAR_THICKNESS)).h_full()
+                } else {
+                    this.flex_row().h(spx(BAR_THICKNESS)).w_full()
+                }
             })
-            .when(!is_vertical, |this| {
-                this.flex_row().h(spx(BAR_THICKNESS)).w_full()
-            })
-            .when(self.disabled, |this| this.opacity(DISABLED_OPACITY))
-            .when(!self.disabled, |this| {
-                this.on_hover(move |&hovered, _window, cx| {
-                    root_hover_state.update(cx, |s, cx| {
-                        if s.is_hovered != hovered {
-                            s.is_hovered = hovered;
-                            cx.notify();
-                        }
-                    });
-                })
+            .map(|this| {
+                if self.disabled {
+                    this.opacity(DISABLED_OPACITY)
+                } else {
+                    this.on_hover(move |&hovered, _window, cx| {
+                        root_hover_state.update(cx, |s, cx| {
+                            if s.is_hovered != hovered {
+                                s.is_hovered = hovered;
+                                cx.notify();
+                            }
+                        });
+                    })
+                }
             })
             .when(expand_progress > 0.01, |this| {
                 this.child(
@@ -744,6 +570,261 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
         root.style().refine(&self.style);
         root.into_any_element()
     }
+}
+
+struct ScrollBarMetrics {
+    viewport_len: f64,
+    thumb_len: f64,
+    movable_track: f64,
+    thumb_pos: f64,
+    thumb_thickness: f32,
+    current_scroll: f64,
+    line_step: f64,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_scrollbar_metrics(
+    is_vertical: bool,
+    max_scroll: f64,
+    viewport_len: f64,
+    current_scroll: f64,
+    track_bounds: Option<Bounds<Pixels>>,
+    expand_progress: f32,
+    line_step: AbsoluteLength,
+    window: &Window,
+) -> ScrollBarMetrics {
+    let rem_scale = window_rem_scale(window) as f64;
+    let min_thumb = (MIN_THUMB_LENGTH as f64) * rem_scale;
+    let track_len = track_bounds
+        .map(|b| {
+            if is_vertical {
+                f32::from(b.size.height) as f64
+            } else {
+                f32::from(b.size.width) as f64
+            }
+        })
+        .unwrap_or((viewport_len - (LINE_BUTTON_SIZE as f64) * rem_scale * 2.0).max(min_thumb));
+
+    let content_len = viewport_len + max_scroll;
+    let thumb_len =
+        ((viewport_len / content_len) * track_len).clamp(min_thumb.min(track_len), track_len);
+    let movable_track = (track_len - thumb_len).max(1.0);
+    let scroll_ratio = (current_scroll / max_scroll).clamp(0.0, 1.0);
+    let thumb_pos = scroll_ratio * movable_track;
+    let thumb_scale = THUMB_COLLAPSED_SCALE + (1.0 - THUMB_COLLAPSED_SCALE) * expand_progress;
+
+    ScrollBarMetrics {
+        viewport_len,
+        thumb_len,
+        movable_track,
+        thumb_pos,
+        thumb_thickness: THUMB_MAX_THICKNESS * thumb_scale,
+        current_scroll,
+        line_step: f32::from(line_step.to_pixels(window.rem_size())) as f64,
+    }
+}
+
+fn render_track_drag_canvas<H: ScrollableHandle>(
+    state: Entity<ScrollBarState>,
+    handle: H,
+    is_vertical: bool,
+    movable_track: f64,
+    disabled: bool,
+) -> AnyElement {
+    let track_state = state.clone();
+    let drag_state = state;
+    canvas(
+        move |bounds, _window, cx| {
+            let changed = track_state
+                .read(cx)
+                .track_bounds
+                .map(|prev| !bounds_approx_eq(prev, bounds, BOUNDS_EPSILON))
+                .unwrap_or(true);
+            if changed {
+                track_state.update(cx, |s, cx| {
+                    s.track_bounds = Some(bounds);
+                    cx.notify();
+                });
+            }
+        },
+        move |_bounds, _, window, cx| {
+            if disabled || !drag_state.read(cx).is_dragging {
+                return;
+            }
+
+            let move_state = drag_state.clone();
+            let move_handle = handle.clone();
+            let end_state = drag_state.clone();
+            register_window_drag(
+                move |cx| drag_state.read(cx).is_dragging,
+                move |event, _window, cx| {
+                    let (start_pos, start_offset) = {
+                        let s = move_state.read(cx);
+                        (s.drag_start_pos, s.drag_start_offset)
+                    };
+
+                    let cursor = if is_vertical {
+                        event.position.y
+                    } else {
+                        event.position.x
+                    };
+                    let delta_px = f32::from(cursor - start_pos) as f64;
+                    let (max_x, max_y) = move_handle.max_offset_f64();
+                    let cur_max = if is_vertical { max_y } else { max_x };
+                    let next_scroll = (start_offset + (delta_px / movable_track) * cur_max)
+                        .clamp(0.0, cur_max);
+
+                    let (cur_x, cur_y) = move_handle.offset_f64();
+                    let changed = if is_vertical {
+                        let target_y = -next_scroll;
+                        let diff = (target_y - cur_y).abs() >= OFFSET_EPSILON;
+                        if diff {
+                            move_handle.set_offset_f64(cur_x, target_y);
+                        }
+                        diff
+                    } else {
+                        let target_x = -next_scroll;
+                        let diff = (target_x - cur_x).abs() >= OFFSET_EPSILON;
+                        if diff {
+                            move_handle.set_offset_f64(target_x, cur_y);
+                        }
+                        diff
+                    };
+
+                    if changed {
+                        move_state.update(cx, |_, cx| cx.notify());
+                    }
+                },
+                move |_, _window, cx| {
+                    end_state.update(cx, |s, cx| {
+                        if s.is_dragging {
+                            s.is_dragging = false;
+                            cx.notify();
+                        }
+                    });
+                },
+                window,
+            );
+        },
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
+    .into_any_element()
+}
+
+fn render_thumb(
+    thumb_id: ElementId,
+    state: Entity<ScrollBarState>,
+    is_vertical: bool,
+    disabled: bool,
+    thumb_color: Hsla,
+    metrics: &ScrollBarMetrics,
+) -> Stateful<Div> {
+    let thumb_hover_state = state.clone();
+    let thumb_down_state = state.clone();
+    let thumb_up_state = state;
+    let current_scroll = metrics.current_scroll;
+    let inset = (BAR_THICKNESS - THUMB_MAX_THICKNESS) * 0.5;
+
+    div()
+        .id(thumb_id)
+        .absolute()
+        .rounded(spx(4.0))
+        .bg(thumb_color)
+        .map(|this| {
+            if is_vertical {
+                this.top(px(metrics.thumb_pos as f32))
+                    .right(spx(inset))
+                    .w(spx(metrics.thumb_thickness))
+                    .h(px(metrics.thumb_len as f32))
+            } else {
+                this.left(px(metrics.thumb_pos as f32))
+                    .bottom(spx(inset))
+                    .h(spx(metrics.thumb_thickness))
+                    .w(px(metrics.thumb_len as f32))
+            }
+        })
+        .when(!disabled, |this| {
+            this.cursor_pointer()
+                .on_hover(move |&hovered, _window, cx| {
+                    thumb_hover_state.update(cx, |s, cx| {
+                        if s.is_thumb_hovered != hovered {
+                            s.is_thumb_hovered = hovered;
+                            cx.notify();
+                        }
+                    });
+                })
+                .on_mouse_down(MouseButton::Left, move |event, _window, cx| {
+                    cx.stop_propagation();
+                    let pos = if is_vertical {
+                        event.position.y
+                    } else {
+                        event.position.x
+                    };
+                    thumb_down_state.update(cx, |s, cx| {
+                        s.is_dragging = true;
+                        s.drag_start_pos = pos;
+                        s.drag_start_offset = current_scroll;
+                        cx.notify();
+                    });
+                })
+                .on_mouse_up(MouseButton::Left, move |_event, _window, cx| {
+                    thumb_up_state.update(cx, |s, cx| {
+                        if s.is_dragging {
+                            s.is_dragging = false;
+                            cx.notify();
+                        }
+                    });
+                })
+        })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_track(
+    track_id: ElementId,
+    state: Entity<ScrollBarState>,
+    is_vertical: bool,
+    disabled: bool,
+    metrics: &ScrollBarMetrics,
+    page_scroll: impl Fn(f64) -> bool + 'static,
+    track_overlay: AnyElement,
+    thumb: Stateful<Div>,
+) -> Stateful<Div> {
+    let thumb_pos = metrics.thumb_pos;
+    let thumb_len = metrics.thumb_len;
+    let viewport_len = metrics.viewport_len;
+
+    div()
+        .id(track_id)
+        .relative()
+        .flex_1()
+        .map(|this| if is_vertical { this.w_full() } else { this.h_full() })
+        .when(!disabled, |this| {
+            this.on_mouse_down(MouseButton::Left, move |event, _window, cx| {
+                cx.stop_propagation();
+                let Some(bounds) = state.read(cx).track_bounds else {
+                    return;
+                };
+                let click_rel = if is_vertical {
+                    f32::from(event.position.y - bounds.top()) as f64
+                } else {
+                    f32::from(event.position.x - bounds.left()) as f64
+                };
+                let changed = if click_rel < thumb_pos {
+                    page_scroll(viewport_len)
+                } else if click_rel > thumb_pos + thumb_len {
+                    page_scroll(-viewport_len)
+                } else {
+                    false
+                };
+                if changed {
+                    state.update(cx, |_, cx| cx.notify());
+                }
+            })
+        })
+        .child(track_overlay)
+        .child(thumb)
 }
 
 fn scrollbar_overlay<H: ScrollableHandle>(
@@ -823,6 +904,15 @@ pub fn pleasant_textarea_scrollbar(
     ctx_slot: Rc<RefCell<Option<EditorScrollbarContext>>>,
     allow_auto_hide: bool,
 ) -> EditorScrollbarRenderer {
+    pleasant_multiline_scrollbar(id, textarea, ctx_slot, allow_auto_hide)
+}
+
+pub fn pleasant_multiline_scrollbar<M: gpui_base::input::MultiLineMode>(
+    id: impl Into<ElementId>,
+    state: Entity<gpui_base::input::InputBaseState<M>>,
+    ctx_slot: Rc<RefCell<Option<EditorScrollbarContext>>>,
+    allow_auto_hide: bool,
+) -> EditorScrollbarRenderer {
     let base_id = id.into();
 
     Rc::new(move |ctx: EditorScrollbarContext, _window, cx| {
@@ -833,7 +923,7 @@ pub fn pleasant_textarea_scrollbar(
 
         let show_vertical = matches!(axis, ScrollbarAxis::Vertical | ScrollbarAxis::Both)
             && max_y > SCROLL_EPSILON as f64
-            && textarea_text_overflows_y(&textarea, &ctx, cx);
+            && multiline_text_overflows_y(&state, &ctx, cx);
         let show_horizontal = matches!(axis, ScrollbarAxis::Horizontal | ScrollbarAxis::Both)
             && max_x > SCROLL_EPSILON as f64;
 
@@ -866,8 +956,7 @@ pub fn pleasant_textarea_scrollbar(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_line_button(
+struct LineButtonConfig {
     id: ElementId,
     ripple_id: ElementId,
     is_vertical: bool,
@@ -877,24 +966,40 @@ fn render_line_button(
     icon_color: Hsla,
     hover_bg: Hsla,
     ripple_color: Hsla,
+}
+
+fn render_line_button(
+    config: LineButtonConfig,
     on_press: impl Fn(&mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let LineButtonConfig {
+        id,
+        ripple_id,
+        is_vertical,
+        angle_rad,
+        opacity,
+        disabled,
+        icon_color,
+        hover_bg,
+        ripple_color,
+    } = config;
     let mut btn = center()
         .id(id)
         .rounded(spx(99.0))
-        .when(is_vertical, |this| {
-            this.w(spx(BAR_THICKNESS)).h(spx(LINE_BUTTON_SIZE))
-        })
-        .when(!is_vertical, |this| {
-            this.w(spx(LINE_BUTTON_SIZE)).h(spx(BAR_THICKNESS))
+        .map(|this| {
+            if is_vertical {
+                this.w(spx(BAR_THICKNESS)).h(spx(LINE_BUTTON_SIZE))
+            } else {
+                this.w(spx(LINE_BUTTON_SIZE)).h(spx(BAR_THICKNESS))
+            }
         })
         .when(opacity > 0.01, |this| {
             this.opacity(opacity).child(
                 PleasantIcon::CHEVRON_DOWN
                     .view()
-                    .size(spx(10.0))
+                    .size(spx(12.0))
                     .text_color(icon_color)
                     .rotate(radians(angle_rad)),
             )
@@ -916,6 +1021,14 @@ fn render_line_button(
 
 pub fn textarea_text_overflows_y(
     state: &Entity<TextareaState>,
+    ctx: &EditorScrollbarContext,
+    cx: &App,
+) -> bool {
+    multiline_text_overflows_y(state, ctx, cx)
+}
+
+pub fn multiline_text_overflows_y<M: gpui_base::input::MultiLineMode>(
+    state: &Entity<gpui_base::input::InputBaseState<M>>,
     ctx: &EditorScrollbarContext,
     cx: &App,
 ) -> bool {

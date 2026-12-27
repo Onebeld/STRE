@@ -26,6 +26,7 @@ use crate::effects::shadow::ShadowPreset;
 use crate::icons::PleasantIcon;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
+use crate::typography::{TextRole, TypographyExt};
 use crate::utils::color::ColorExt;
 use crate::utils::layout::center;
 use crate::utils::rem_scale::{spx, window_rem_scale, RemScaleExt};
@@ -831,7 +832,7 @@ impl Render for PleasantSnackbarView {
             .id(("pleasant-snackbar", self.id.0))
             .relative()
             .opacity(pill_opacity)
-            .text_size(spx(14.0))
+            .text_role(TextRole::Body)
             .text_color(theme.colors.text_color_1())
             .bg(theme.colors.background_color_1())
             .rounded(spx(99.0))
@@ -844,11 +845,12 @@ impl Render for PleasantSnackbarView {
             .flex()
             .flex_row()
             .items_center()
-            .when_some(fixed_size, |this, (w, h)| this.w(spx(w)).h(spx(h)))
-            .when(fixed_size.is_none(), |this| {
-                this.min_w(spx(MIN_PILL_SIZE))
+            .map(|this| match fixed_size {
+                Some((w, h)) => this.w(spx(w)).h(spx(h)),
+                None => this
+                    .min_w(spx(MIN_PILL_SIZE))
                     .max_w(spx(self.max_width))
-                    .min_h(spx(MIN_PILL_SIZE))
+                    .min_h(spx(MIN_PILL_SIZE)),
             })
             .when(is_interactive, |this| {
                 this.occlude()

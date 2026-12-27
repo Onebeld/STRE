@@ -74,36 +74,30 @@ impl<R: 'static> ProgressDialog<R> {
 
 impl<R: 'static> Render for ProgressDialog<R> {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
+        let text_secondary = cx.global::<AppTheme>().colors.text_color_2();
 
         div()
             .size_full()
+            .p(spx(20.0))
             .flex()
             .flex_col()
+            .gap(spx(12.0))
             .child(
                 div()
-                    .flex_1()
-                    .p(spx(20.0))
-                    .flex()
-                    .flex_col()
-                    .gap(spx(12.0))
-                    .child(
-                        div()
-                            .text_size(spx(18.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.title.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(spx(13.0))
-                            .text_color(theme.colors.text_color_2())
-                            .child(self.status.clone()),
-                    )
-                    .child(
-                        PleasantProgressBar::new("indexing-progress-bar")
-                            .w_full()
-                            .indeterminate(true),
-                    ),
+                    .text_size(spx(18.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.title.clone()),
+            )
+            .child(
+                div()
+                    .text_size(spx(13.0))
+                    .text_color(text_secondary)
+                    .child(self.status.clone()),
+            )
+            .child(
+                PleasantProgressBar::new("indexing-progress-bar")
+                    .w_full()
+                    .indeterminate(true),
             )
     }
 }

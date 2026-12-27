@@ -15,6 +15,24 @@ pub enum Route {
     Graph(u64),
 }
 
+fn build_route<V, E>(
+    window: &mut Window,
+    cx: &mut Context<PleasantRouter<Route>>,
+    make_view: impl FnOnce(&mut Window, &mut Context<V>) -> V,
+    on_event: impl Fn(&mut PleasantRouter<Route>, &E, &mut Window, &mut Context<PleasantRouter<Route>>)
+        + 'static,
+) -> BuiltRoute
+where
+    V: Render + EventEmitter<E> + 'static,
+    E: 'static,
+{
+    let page = cx.new(|cx| make_view(window, cx));
+    let sub = cx.subscribe_in(&page, window, move |router, _, event, window, cx| {
+        on_event(router, event, window, cx);
+    });
+    BuiltRoute::new(page).with_subscription(sub)
+}
+
 pub fn create_app_router(
     window: &mut Window,
     cx: &mut App,
@@ -23,74 +41,55 @@ pub fn create_app_router(
         PleasantRouter::new(
             Route::Home,
             |route, window, cx| match route {
-                Route::Home => {
-                    let page = cx.new(|cx| HomePage::new(window, cx));
-                    let sub = cx.subscribe_in(&page, window, |router, _, event: &HomeEvent, window, cx| {
-                        match event {
-                            HomeEvent::OpenSettings { .. } => {
-                                router.push(Route::Settings, window, cx);
-                            }
-                            HomeEvent::OpenAbout { .. } => {
-                                router.push(Route::About, window, cx);
-                            }
-                            HomeEvent::OpenSearch { .. } => {
-                                router.push(Route::Search, window, cx);
-                            }
+                Route::Home => build_route(window, cx, HomePage::new, |router, event: &HomeEvent, window, cx| {
+                    let target = match event {
+                        HomeEvent::OpenSettings => Route::Settings,
+                        HomeEvent::OpenAbout => Route::About,
+                        HomeEvent::OpenSearch => Route::Search,
+                    };
+                    router.push(target, window, cx);
+                }),
+                Route::Settings => build_route(window, cx, SettingsPage::new, |router, event: &SettingsEvent, window, cx| {
+                    match event {
+                        SettingsEvent::GoBack => {
+                            router.pop(window, cx);
                         }
-                    });
-                    BuiltRoute::new(page).with_subscription(sub)
-                }
-                Route::Settings => {
-                    let page = cx.new(|cx| SettingsPage::new(window, cx));
-                    let sub = cx.subscribe_in(&page, window, |router, _, event: &SettingsEvent, window, cx| {
-                        match event {
-                            SettingsEvent::GoBack => {
-                                router.pop(window, cx);
-                            }
+                    }
+                }),
+                Route::About => build_route(window, cx, AboutPage::new, |router, event: &AboutEvent, window, cx| {
+                    match event {
+                        AboutEvent::GoBack => {
+                            router.pop(window, cx);
                         }
-                    });
-                    BuiltRoute::new(page).with_subscription(sub)
-                }
-                Route::About => {
-                    let page = cx.new(|cx| AboutPage::new(window, cx));
-                    let sub = cx.subscribe_in(&page, window, |router, _, event: &AboutEvent, window, cx| {
-                        match event {
-                            AboutEvent::GoBack => {
-                                router.pop(window, cx);
-                            }
+                    }
+                }),
+                Route::Search => build_route(window, cx, SearchPage::new, |router, event: &SearchEvent, window, cx| {
+                    match event {
+                        SearchEvent::GoBack => {
+                            router.pop(window, cx);
                         }
-                    });
-                    BuiltRoute::new(page).with_subscription(sub)
-                }
-                Route::Search => {
-                    let page = cx.new(|cx| SearchPage::new(window, cx));
-                    let sub = cx.subscribe_in(&page, window, |router, _, event: &SearchEvent, window, cx| {
-                        match event {
-                            SearchEvent::GoBack => {
-                                router.pop(window, cx);
-                            }
-                            SearchEvent::OpenGraph(instance) => {
-                                router.push(Route::Graph(*instance), window, cx);
-                            }
+                        SearchEvent::OpenGraph(instance) => {
+                            router.push(Route::Graph(*instance), window, cx);
                         }
-                    });
-                    BuiltRoute::new(page).with_subscription(sub)
-                }
+                    }
+                }),
                 Route::Graph(instance) => {
-                    let page = cx.new(|cx| GraphPage::new(*instance, window, cx));
-                    let sub = cx.subscribe_in(&page, window, |router, _, event: &GraphEvent, window, cx| {
-                        match event {
+                    let instance = *instance;
+                    build_route(
+                        window,
+                        cx,
+                        move |window, cx| GraphPage::new(instance, window, cx),
+                        |router, event: &GraphEvent, window, cx| match event {
                             GraphEvent::GoBack => {
                                 router.pop(window, cx);
                             }
-                        }
-                    });
-                    BuiltRoute::new(page).with_subscription(sub)
+                        },
+                    )
                 }
             },
             window,
             cx,
         )
-            .with_transition(PageTransition::Slide)
+        .with_transition(PageTransition::Slide)
     })
 }

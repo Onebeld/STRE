@@ -1,6 +1,4 @@
-use std::cell::RefCell;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::time::Duration;
 use engine::scanning::discover_target_game_packages;
 use gpui::prelude::FluentBuilder;
@@ -10,16 +8,14 @@ use gpui_base::{h_flex, v_flex, Disableable};
 use pleasant_gpui::controls::button::PleasantButton;
 use pleasant_gpui::controls::check_box::PleasantCheckBox;
 use pleasant_gpui::controls::combo_box::PleasantComboBox;
-use pleasant_gpui::controls::overlay::content_dialog::{
-    ContentDialog, DialogHandle, DialogResultFuture,
-};
+use pleasant_gpui::controls::overlay::content_dialog::{DialogHandle, DialogResultFuture};
 use pleasant_gpui::controls::text_box::PleasantTextBox;
 use pleasant_gpui::theme::AppTheme;
 use pleasant_gpui::utils::input::{input_state, InputEntityExt};
 use pleasant_gpui::utils::rem_scale::spx;
 use rust_i18n::t;
 use crate::common::define_path::locate_sims4;
-use crate::helpers::ui::dialog_confirm_footer;
+use crate::helpers::ui::{ConfirmDialogSpec, ConfirmDialogView, show_confirm_dialog};
 use crate::settings::AppSettings;
 
 #[derive(Debug, Clone)]
@@ -81,6 +77,38 @@ impl ExportView {
         view
     }
 
+    fn clear_languages(&mut self) {
+        self.available_languages.clear();
+        self.language_labels.clear();
+        self.selected_language_index = None;
+    }
+
+    fn apply_language_scan(&mut self, available_languages: Vec<String>, app_locale: &str) {
+        let prev_selected = self
+            .selected_language_index
+            .and_then(|idx| self.available_languages.get(idx))
+            .cloned();
+
+        self.available_languages = available_languages;
+        self.language_labels = self
+            .available_languages
+            .iter()
+            .map(|lang| {
+                SharedString::from(
+                    lang.strip_prefix("Strings_")
+                        .unwrap_or(lang.as_str())
+                        .to_string(),
+                )
+            })
+            .collect();
+
+        self.selected_language_index = pick_default_language_index(
+            &self.available_languages,
+            prev_selected.as_deref(),
+            app_locale,
+        );
+    }
+
     fn schedule_language_scan(
         &mut self,
         raw_path: String,
@@ -93,9 +121,7 @@ impl ExportView {
         if raw_path.is_empty() || !path.is_dir() {
             self.scan_task = None;
             self.scanning_languages = false;
-            self.available_languages.clear();
-            self.language_labels.clear();
-            self.selected_language_index = None;
+            self.clear_languages();
             cx.notify();
             return;
         }
@@ -118,7 +144,11 @@ impl ExportView {
             let scan_path = path.clone();
             let discovered = cx
                 .background_executor()
-                .spawn(async move { discover_target_game_packages(&scan_path, None) })
+                .spawn(async move {
+                    discover_target_game_packages(&scan_path, None)
+                        .map(|d| d.available_languages)
+                        .map_err(|e| e.to_string())
+                })
                 .await;
 
             let _ = this.update(cx, |view, cx| {
@@ -128,36 +158,10 @@ impl ExportView {
 
                 view.scanning_languages = false;
                 match discovered {
-                    Ok(filtered) => {
-                        let prev_selected = view
-                            .selected_language_index
-                            .and_then(|idx| view.available_languages.get(idx))
-                            .cloned();
-
-                        view.available_languages = filtered.available_languages;
-                        view.language_labels = view
-                            .available_languages
-                            .iter()
-                            .map(|lang| {
-                                SharedString::from(
-                                    lang.strip_prefix("Strings_")
-                                        .unwrap_or(lang.as_str())
-                                        .to_string(),
-                                )
-                            })
-                            .collect();
-
-                        view.selected_language_index = pick_default_language_index(
-                            &view.available_languages,
-                            prev_selected.as_deref(),
-                            &app_locale,
-                        );
-                    }
+                    Ok(langs) => view.apply_language_scan(langs, &app_locale),
                     Err(err) => {
                         log::warn!("Failed to scan game languages in '{}': {}", path.display(), err);
-                        view.available_languages.clear();
-                        view.language_labels.clear();
-                        view.selected_language_index = None;
+                        view.clear_languages();
                     }
                 }
                 cx.notify();
@@ -248,21 +252,22 @@ fn pick_default_language_index(
         .or(Some(0))
 }
 
+impl ConfirmDialogView for ExportView {
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.submit(window, cx);
+    }
+}
+
 impl Render for ExportView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
-        let text_secondary = theme.colors.text_color_2();
+        let text_secondary = cx.global::<AppTheme>().colors.text_color_2();
+        let view = cx.entity().downgrade();
 
         let lang_placeholder = if self.scanning_languages {
             SharedString::from(t!("home.export-dialog.scanning-languages"))
         } else {
             SharedString::from(t!("home.export-dialog.no-languages"))
         };
-
-        let on_language_change = cx.listener(|this, index: &usize, _window, cx| {
-            this.selected_language_index = Some(*index);
-            cx.notify();
-        });
 
         div()
             .size_full()
@@ -320,8 +325,11 @@ impl Render for ExportView {
                             .placeholder(lang_placeholder)
                             .selected_index(self.selected_language_index)
                             .items(self.language_labels.iter().cloned())
-                            .on_change(move |index, window, cx| {
-                                on_language_change(&index, window, cx);
+                            .on_change(move |index, _window, cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    this.selected_language_index = Some(index);
+                                    cx.notify();
+                                });
                             }),
                     ),
             )
@@ -350,32 +358,17 @@ pub fn show_export_dialog(
     let path_input = input_state(placeholder, initial, window, cx);
     let initial_focus = path_input.focus_handle(cx);
 
-    let view_slot: Rc<RefCell<Option<WeakEntity<ExportView>>>> = Rc::new(RefCell::new(None));
-    let slot_content = Rc::clone(&view_slot);
-
-    ContentDialog::<ExportData>::new()
-        .min_width(spx(460.0))
-        .initial_focus(initial_focus)
-        .content_view(move |handle, _window, cx| {
-            let entity = cx.new(|cx| ExportView::new(path_input, handle, cx));
-            *slot_content.borrow_mut() = Some(entity.downgrade());
-            entity
-        })
-        .bottom_panel_height(spx(72.0))
-        .bottom_panel(move |handle, _window, _cx| {
-            let cancel_handle = handle.clone();
-            let slot = Rc::clone(&view_slot);
-            dialog_confirm_footer(
-                "dlg-cancel",
-                "dlg-create",
-                t!("home.export-dialog.extract"),
-                move |_, window, cx| cancel_handle.dismiss(window, cx),
-                move |_, window, cx| {
-                    if let Some(view) = slot.borrow().as_ref().and_then(WeakEntity::upgrade) {
-                        view.update(cx, |v, cx| v.submit(window, cx));
-                    }
-                },
-            )
-        })
-        .show(window, cx)
+    show_confirm_dialog(
+        ConfirmDialogSpec {
+            min_width: spx(460.0),
+            max_width: None,
+            initial_focus: Some(initial_focus),
+            cancel_id: "dlg-cancel".into(),
+            confirm_id: "dlg-create".into(),
+            confirm_label: t!("home.export-dialog.extract").into(),
+        },
+        window,
+        cx,
+        move |handle, _window, cx| ExportView::new(path_input, handle, cx),
+    )
 }

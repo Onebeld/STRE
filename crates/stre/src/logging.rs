@@ -16,7 +16,7 @@ pub fn get_log_folder() -> PathBuf {
 }
 
 pub fn init_logging(log_dir: &Path) -> gpui::Result<(), fern::InitError> {
-    fs::create_dir_all(&log_dir)?;
+    fs::create_dir_all(log_dir)?;
 
     let file_prefix = log_dir.join(LOG_FILE_PREFIX);
 
@@ -90,16 +90,19 @@ pub fn cleanup_old_logs(log_dir: &Path, max_age_days: u64) {
             continue;
         }
 
-        if let Ok(metadata) = entry.metadata() {
-            if let Ok(modified) = metadata.modified() {
-                if let Ok(age) = now.duration_since(modified) {
-                    if age > max_age {
-                        if let Err(e) = fs::remove_file(&path) {
-                            log::warn!("Couldn't delete old log {:?}: {}", path, e);
-                        }
-                    }
-                }
-            }
+        let Some(age) = entry
+            .metadata()
+            .ok()
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|modified| now.duration_since(modified).ok())
+        else {
+            continue;
+        };
+
+        if age > max_age
+            && let Err(e) = fs::remove_file(&path)
+        {
+            log::warn!("Couldn't delete old log {:?}: {}", path, e);
         }
     }
 }

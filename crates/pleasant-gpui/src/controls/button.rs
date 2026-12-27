@@ -25,6 +25,7 @@ use crate::icons::PleasantIconView;
 use crate::{impl_button_size, impl_disableable, impl_on_click, impl_styled};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
+use crate::typography::TextRole;
 use crate::utils::callbacks::ClickHandler;
 use crate::utils::color::{lerp_color, ColorExt};
 use crate::utils::elements::ElementIdExt;
@@ -50,9 +51,9 @@ pub enum PleasantButtonSize {
 impl PleasantButtonSize {
     pub(crate) fn metrics(self) -> (Rems, Rems, Rems) {
         match self {
-            Self::XSmall => (spx(24.0), spx(10.0), spx(12.0)),
+            Self::XSmall => (spx(24.0), spx(10.0), TextRole::Caption.size()),
             Self::Small => (spx(28.0), spx(12.0), spx(13.0)),
-            Self::Medium => (spx(36.0), spx(16.0), spx(14.0)),
+            Self::Medium => (spx(36.0), spx(16.0), TextRole::Body.size()),
             Self::Large => (spx(44.0), spx(20.0), spx(16.0)),
         }
     }

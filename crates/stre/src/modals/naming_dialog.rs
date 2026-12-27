@@ -1,17 +1,13 @@
-use std::cell::RefCell;
-use std::rc::Rc;
 use engine::dbpf::converter::NamingConvention;
 use gpui::*;
 use gpui_base::v_flex;
 use pleasant_gpui::controls::check_box::PleasantCheckBox;
-use pleasant_gpui::controls::overlay::content_dialog::{
-    ContentDialog, DialogHandle, DialogResultFuture,
-};
+use pleasant_gpui::controls::overlay::content_dialog::{DialogHandle, DialogResultFuture};
 use pleasant_gpui::controls::radio_button::PleasantRadioButton;
 use pleasant_gpui::theme::AppTheme;
 use pleasant_gpui::utils::rem_scale::spx;
 use rust_i18n::t;
-use crate::helpers::ui::dialog_confirm_footer;
+use crate::helpers::ui::{ConfirmDialogSpec, ConfirmDialogView, show_confirm_dialog};
 
 const CONVENTIONS: [NamingConvention; 5] = [
     NamingConvention::TgiOnly,
@@ -59,10 +55,15 @@ impl NamingDialogView {
     }
 }
 
+impl ConfirmDialogView for NamingDialogView {
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.submit(window, cx);
+    }
+}
+
 impl Render for NamingDialogView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
-        let text_secondary = theme.colors.text_color_2();
+        let text_secondary = cx.global::<AppTheme>().colors.text_color_2();
         let view = cx.entity().downgrade();
 
         div()
@@ -138,39 +139,24 @@ pub fn show_naming_dialog(
     window: &mut Window,
     cx: &mut App,
 ) -> DialogResultFuture<NamingChoice> {
-    let view_slot: Rc<RefCell<Option<WeakEntity<NamingDialogView>>>> = Rc::new(RefCell::new(None));
-    let slot_content = Rc::clone(&view_slot);
-
-    ContentDialog::<NamingChoice>::new()
-        .min_width(spx(500.0))
-        .max_width(spx(640.0))
-        .content_view(move |handle, _window, cx| {
-            let entity = cx.new(|_| NamingDialogView {
-                resource_type,
-                instance,
-                resource_name,
-                selected: NamingConvention::TgiName,
-                remember: false,
-                handle,
-            });
-            *slot_content.borrow_mut() = Some(entity.downgrade());
-            entity
-        })
-        .bottom_panel_height(spx(72.0))
-        .bottom_panel(move |handle, _window, _cx| {
-            let cancel_handle = handle.clone();
-            let slot = Rc::clone(&view_slot);
-            dialog_confirm_footer(
-                "dlg-naming-cancel",
-                "dlg-naming-confirm",
-                t!("tuning-search.naming-dialog.confirm"),
-                move |_, window, cx| cancel_handle.dismiss(window, cx),
-                move |_, window, cx| {
-                    if let Some(view) = slot.borrow().as_ref().and_then(WeakEntity::upgrade) {
-                        view.update(cx, |v, cx| v.submit(window, cx));
-                    }
-                },
-            )
-        })
-        .show(window, cx)
+    show_confirm_dialog(
+        ConfirmDialogSpec {
+            min_width: spx(500.0),
+            max_width: Some(spx(640.0)),
+            initial_focus: None,
+            cancel_id: "dlg-naming-cancel".into(),
+            confirm_id: "dlg-naming-confirm".into(),
+            confirm_label: t!("tuning-search.naming-dialog.confirm").into(),
+        },
+        window,
+        cx,
+        move |handle, _window, _cx| NamingDialogView {
+            resource_type,
+            instance,
+            resource_name,
+            selected: NamingConvention::TgiName,
+            remember: false,
+            handle,
+        },
+    )
 }

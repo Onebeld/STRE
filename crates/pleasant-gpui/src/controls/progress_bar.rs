@@ -141,11 +141,12 @@ impl RenderOnce for PleasantProgressBar {
             .overflow_hidden()
             .rounded(self.corner_radius)
             .bg(visuals.track)
-            .when(is_horizontal, |this| {
-                this.min_w(spx(DEFAULT_MIN_LENGTH)).h(spx(DEFAULT_THICKNESS))
-            })
-            .when(!is_horizontal, |this| {
-                this.w(spx(DEFAULT_THICKNESS)).min_h(spx(DEFAULT_MIN_LENGTH))
+            .map(|this| {
+                if is_horizontal {
+                    this.min_w(spx(DEFAULT_MIN_LENGTH)).h(spx(DEFAULT_THICKNESS))
+                } else {
+                    this.w(spx(DEFAULT_THICKNESS)).min_h(spx(DEFAULT_MIN_LENGTH))
+                }
             })
             .when(show_determinate, |this| {
                 this.child(
@@ -154,11 +155,12 @@ impl RenderOnce for PleasantProgressBar {
                         .opacity(visuals.det_opacity)
                         .rounded(self.corner_radius)
                         .bg(indicator_bg)
-                        .when(is_horizontal, |bar| {
-                            bar.top_0().bottom_0().left_0().w(relative(animated_ratio))
-                        })
-                        .when(!is_horizontal, |bar| {
-                            bar.left_0().right_0().bottom_0().h(relative(animated_ratio))
+                        .map(|bar| {
+                            if is_horizontal {
+                                bar.top_0().bottom_0().left_0().w(relative(animated_ratio))
+                            } else {
+                                bar.left_0().right_0().bottom_0().h(relative(animated_ratio))
+                            }
                         }),
                 )
             })

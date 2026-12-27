@@ -35,6 +35,7 @@ use crate::controls::overlay::{OverlayId, PleasantOverlayHost};
 use crate::effects::shadow::ShadowPreset;
 use crate::{impl_corner_radius, impl_styled};
 use crate::theme::AppTheme;
+use crate::typography::{TextRole, TypographyExt};
 use crate::utils::interactive::InteractiveExt;
 use crate::utils::layout::center;
 use crate::utils::rem_scale::{spx, window_rem_scale, RemScale};
@@ -324,10 +325,10 @@ impl<T: 'static> ContentDialog<T> {
     }
 
     pub fn open(mut self, window: &mut Window, cx: &mut App) {
-        let delivery = match self.on_close.take() {
-            Some(cb) => CloseDelivery::Callback(cb),
-            None => CloseDelivery::None,
-        };
+        let delivery = self
+            .on_close
+            .take()
+            .map_or(CloseDelivery::None, CloseDelivery::Callback);
         self.mount(delivery, window, cx);
     }
 
@@ -528,7 +529,15 @@ impl<T: 'static> Render for ContentDialogView<T> {
             }
         }
 
-        let theme = cx.global::<AppTheme>().clone();
+        let (card_bg, card_border, card_text, bottom_bg) = {
+            let colors = &cx.global::<AppTheme>().colors;
+            (
+                colors.background_color_1(),
+                colors.control_border_color(),
+                colors.text_color_1(),
+                colors.background_color_2(),
+            )
+        };
         let is_closing = self.is_closing();
         let backdrop_color = hsla(0.0, 0.0, 0.0, BACKDROP_ALPHA * progress);
 
@@ -547,7 +556,7 @@ impl<T: 'static> Render for ContentDialogView<T> {
             .id(("content-dialog-card", self.id.0))
             .relative()
             .opacity(progress)
-            .text_size(spx(14.0))
+            .text_role(TextRole::Body)
             .min_w(self.min_width)
             .when_some(self.max_width, |this, w| this.max_w(w))
             .when_some(self.min_height, |this, h| this.min_h(h))
@@ -556,10 +565,10 @@ impl<T: 'static> Render for ContentDialogView<T> {
             .flex_col()
             .overflow_hidden()
             .rounded(self.corner_radius)
-            .bg(theme.colors.background_color_1())
+            .bg(card_bg)
             .border_1()
-            .border_color(theme.colors.control_border_color())
-            .text_color(theme.colors.text_color_1())
+            .border_color(card_border)
+            .text_color(card_text)
             .shadow(
                 self.shadow
                     .into_box_shadows_scaled(progress, window_rem_scale(window) * quantized_scale),
@@ -584,7 +593,7 @@ impl<T: 'static> Render for ContentDialogView<T> {
                     div()
                         .w_full()
                         .flex_shrink_0()
-                        .bg(theme.colors.background_color_2())
+                        .bg(bottom_bg)
                         .adapt_corners(bottom_corners)
                         .when_some(self.bottom_panel_height, |panel, h| panel.h(h))
                         .flex()

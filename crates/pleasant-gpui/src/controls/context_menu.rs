@@ -118,10 +118,10 @@ impl_styled!(PleasantContextMenu);
 
 impl RenderOnce for PleasantContextMenu {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let on_dismiss: SharedActionHandler = match self.on_dismiss {
-            Some(cb) => std::rc::Rc::from(cb),
-            None => std::rc::Rc::new(|_: &mut Window, _: &mut App| {}),
-        };
+        let on_dismiss: SharedActionHandler = self.on_dismiss.map_or_else(
+            || std::rc::Rc::new(|_: &mut Window, _: &mut App| {}) as SharedActionHandler,
+            std::rc::Rc::from,
+        );
         let close_for_popup = on_dismiss.clone();
         let close_for_list = on_dismiss;
         let open = self.open;

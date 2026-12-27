@@ -784,13 +784,15 @@ fn rotate_bgra_90(src: &[u8], w: u32, h: u32, clockwise: bool) -> Vec<u8> {
     dst
 }
 
-fn rotate_bgra_180(src: &[u8], w: u32, h: u32) -> Vec<u8> {
+fn rotate_bgra_180(src: &[u8], _w: u32, _h: u32) -> Vec<u8> {
     let mut dst = vec![0u8; src.len()];
-    let total = (w as usize) * (h as usize);
-    for i in 0..total {
-        let si = i * 4;
-        let di = (total - 1 - i) * 4;
-        dst[di..di + 4].copy_from_slice(&src[si..si + 4]);
+    for (d, s) in dst
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(src.as_chunks::<4>().0.iter().rev())
+    {
+        d.copy_from_slice(s);
     }
     dst
 }

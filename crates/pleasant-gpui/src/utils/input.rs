@@ -50,7 +50,7 @@ define_text_state_builder!(
 );
 
 /// Builds the standard Pleasant [`InputEditorStyle`] from [`AppTheme`] and [`SystemAccent`].
-pub(crate) fn pleasant_editor_style(cx: &App) -> InputEditorStyle {
+pub fn pleasant_editor_style(cx: &App) -> InputEditorStyle {
     let theme = cx.global::<AppTheme>();
     let accent = cx.global::<SystemAccent>();
     InputEditorStyle {

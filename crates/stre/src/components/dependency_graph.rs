@@ -497,17 +497,7 @@ impl DependencyGraph {
             return;
         };
 
-        let mut bbox: Option<(f32, f32, f32, f32)> = None;
-
-        let mut include_rect = |rect: WorldRect| {
-            let (l, t, r, b) = rect.bounds_tuple();
-            bbox = Some(match bbox {
-                Some((min_x, min_y, max_x, max_y)) => {
-                    (min_x.min(l), min_y.min(t), max_x.max(r), max_y.max(b))
-                }
-                None => (l, t, r, b),
-            });
-        };
+        let mut bbox = WorldBBox::default();
 
         for group in data.incoming_groups.iter().chain(data.outgoing_groups.iter()) {
             let groups_slice = match group.direction {
@@ -524,6 +514,8 @@ impl DependencyGraph {
             let is_expanded = self.expanded.as_ref().is_some_and(|e| {
                 e.direction == group.direction && e.type_name == group.type_name
             });
+            let type_lower = group.type_name.to_lowercase();
+            let type_matches = terms.iter().all(|t| type_lower.contains(t));
 
             if is_expanded {
                 let visible_count = group.items.len().min(MAX_VISIBLE_CHILDREN);
@@ -532,7 +524,7 @@ impl DependencyGraph {
 
                 for (slot, item) in group.items.iter().take(visible_count).enumerate() {
                     if item.matches_query(&terms) {
-                        include_rect(Self::expanded_child_rect(
+                        bbox.include_rect(Self::expanded_child_rect(
                             group.direction,
                             cat_rect.cx,
                             slot,
@@ -545,41 +537,31 @@ impl DependencyGraph {
                         .iter()
                         .any(|item| item.matches_query(&terms))
                 {
-                    include_rect(Self::expanded_child_rect(
+                    bbox.include_rect(Self::expanded_child_rect(
                         group.direction,
                         cat_rect.cx,
                         visible_count,
                         slot_count,
                     ));
                 }
-                let type_lower = group.type_name.to_lowercase();
-                if terms.iter().all(|t| type_lower.contains(t)) {
-                    include_rect(cat_rect);
+                if type_matches {
+                    bbox.include_rect(cat_rect);
                 }
-            } else {
-                let type_lower = group.type_name.to_lowercase();
-                let cat_matches = terms.iter().all(|t| type_lower.contains(t))
-                    || group.items.iter().any(|item| item.matches_query(&terms));
-                if cat_matches {
-                    include_rect(cat_rect);
-                }
+            } else if type_matches || group.items.iter().any(|item| item.matches_query(&terms)) {
+                bbox.include_rect(cat_rect);
             }
         }
 
-        drop(include_rect);
-        if bbox.is_none() && data.center.matches_query(&terms) {
-            bbox = Some(
-                WorldRect {
-                    cx: 0.0,
-                    cy: 0.0,
-                    w: CENTER_W,
-                    h: CENTER_H,
-                }
-                .bounds_tuple(),
-            );
+        if bbox.is_empty() && data.center.matches_query(&terms) {
+            bbox.include_rect(WorldRect {
+                cx: 0.0,
+                cy: 0.0,
+                w: CENTER_W,
+                h: CENTER_H,
+            });
         }
 
-        let Some((min_x, min_y, max_x, max_y)) = bbox else {
+        let Some((min_x, min_y, max_x, max_y)) = bbox.bounds() else {
             return;
         };
 
@@ -591,9 +573,7 @@ impl DependencyGraph {
             let vh = f32::from(vp.size.height).max(200.0);
             let box_w = (max_x - min_x).max(160.0) + 140.0;
             let box_h = (max_y - min_y).max(100.0) + 140.0;
-            let fit_x = vw / box_w;
-            let fit_y = vh / box_h;
-            self.target_zoom = fit_x.min(fit_y).clamp(0.25, 1.35);
+            self.target_zoom = (vw / box_w).min(vh / box_h).clamp(0.25, 1.35);
         }
     }
 
@@ -726,9 +706,10 @@ impl DependencyGraph {
         menu_tracker: AnyElement,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
-        let bg_card = theme.colors.background_color_2();
-        let text_secondary = theme.colors.text_color_2();
+        let (bg_card, text_secondary) = {
+            let colors = &cx.global::<AppTheme>().colors;
+            (colors.background_color_2(), colors.text_color_2())
+        };
         let zoom_pct = f64::from((self.zoom * 100.0).round());
 
         let (node_name, node_type, node_instance) = match &self.data {
@@ -740,13 +721,7 @@ impl DependencyGraph {
             None => (String::new(), String::new(), String::new()),
         };
 
-        let on_search_toggle = cx.listener(|this, _: &(), window, cx| {
-            this.search_popup_open = !this.search_popup_open;
-            if this.search_popup_open {
-                this.search_input.focus_handle(cx).focus(window, cx);
-            }
-            cx.notify();
-        });
+        let view_search = cx.entity().downgrade();
 
         h_flex()
             .bg(bg_card)
@@ -842,7 +817,13 @@ impl DependencyGraph {
                                     .icon(PleasantIcon::SEARCH)
                                     .label(t!("graph.search.button"))
                                     .on_change(move |_, window, cx| {
-                                        on_search_toggle(&(), window, cx);
+                                        let _ = view_search.update(cx, |this, cx| {
+                                            this.search_popup_open = !this.search_popup_open;
+                                            if this.search_popup_open {
+                                                this.search_input.focus_handle(cx).focus(window, cx);
+                                            }
+                                            cx.notify();
+                                        });
                                     }),
                             ),
                     )
@@ -918,11 +899,15 @@ impl DependencyGraph {
     }
 
     fn render_hidden_nodes_popup(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
-        let bg_card = theme.colors.background_color_2();
-        let border = theme.colors.control_border_color();
-        let text_secondary = theme.colors.text_color_2();
-        let warning_color = theme.colors.caution_color();
+        let (bg_card, border, text_secondary, warning_color) = {
+            let colors = &cx.global::<AppTheme>().colors;
+            (
+                colors.background_color_2(),
+                colors.control_border_color(),
+                colors.text_color_2(),
+                colors.caution_color(),
+            )
+        };
 
         let main_terms = self.search_terms();
         let filtered = self.filtered_hidden_items.clone();
@@ -1099,7 +1084,7 @@ impl DependencyGraph {
             })
             .item(
                 PleasantMenuItem::item(t!("tuning-search.actions.open-xml"))
-                    .disabled(true)
+                    .disabled(!can_extract)
                     .on_click(move |window, cx| {
                         let _ = view_open.update(cx, |this, cx| {
                             this.node_menu_open = false;
@@ -1126,23 +1111,507 @@ impl DependencyGraph {
     }
 }
 
+impl DependencyGraph {
+    fn collect_scene_elements(
+        &self,
+        data: &GraphData,
+        params: &SceneRenderParams<'_>,
+        cx: &Context<Self>,
+    ) -> (Vec<AnyElement>, Vec<EdgeSegment>) {
+        let mut nodes = Vec::new();
+        let mut edges = Vec::new();
+
+        if let Some(center) = self.build_center_node(data, params, cx) {
+            nodes.push(center);
+        }
+
+        let groups_iter = data
+            .incoming_groups
+            .iter()
+            .enumerate()
+            .map(|(i, g)| (g, i, data.incoming_groups.len()))
+            .chain(
+                data.outgoing_groups
+                    .iter()
+                    .enumerate()
+                    .map(|(i, g)| (g, i, data.outgoing_groups.len())),
+            );
+
+        for (group, cat_idx, total_in_dir) in groups_iter {
+            self.build_category_group(
+                group,
+                cat_idx,
+                total_in_dir,
+                params,
+                &mut nodes,
+                &mut edges,
+                cx,
+            );
+        }
+
+        (nodes, edges)
+    }
+
+    fn build_center_node(
+        &self,
+        data: &GraphData,
+        params: &SceneRenderParams<'_>,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        let center_rect = WorldRect {
+            cx: 0.0,
+            cy: 0.0,
+            w: CENTER_W,
+            h: CENTER_H,
+        };
+        if !params.intersects_world(center_rect) {
+            return None;
+        }
+
+        let (sx, sy) = self.world_to_screen(0.0, 0.0, params.vp_cx, params.vp_cy, params.scale);
+        let center_matches = data.center.matches_query(params.search_terms);
+        let node_scale = if center_matches { params.pulse_scale } else { 1.0 };
+        let sw = CENTER_W * params.scale * node_scale;
+        let sh = CENTER_H * params.scale * node_scale;
+        let center_info = data.center.clone();
+        let border_col = if center_matches {
+            params.palette.warning_color
+        } else {
+            params.palette.accent.color
+        };
+
+        Some(
+            graph_node_frame(
+                "graph-node-center",
+                sx,
+                sy,
+                sw,
+                sh,
+                GraphNodeCardStyle {
+                    scale: params.scale,
+                    pad_x: (12.0 * params.scale).max(4.0),
+                    bg: params.palette.node_bg,
+                    border_col,
+                    thick_border: true,
+                },
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.open_node_context_menu(center_info.clone(), ev.position, cx);
+                }),
+            )
+            .when(!params.hide_text, |this| {
+                this.child(graph_node_label(
+                    data.center.name.clone(),
+                    (13.0 * params.scale).clamp(6.0, 22.0),
+                    FontWeight::SEMIBOLD,
+                    params.palette.text_primary,
+                ))
+            })
+            .into_any_element(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_category_group(
+        &self,
+        group: &CategoryGroup,
+        cat_idx: usize,
+        total_in_dir: usize,
+        params: &SceneRenderParams<'_>,
+        nodes: &mut Vec<AnyElement>,
+        edges: &mut Vec<EdgeSegment>,
+        cx: &Context<Self>,
+    ) {
+        let cat_rect = Self::category_rect(group.direction, cat_idx, total_in_dir);
+        let is_expanded = self
+            .expanded
+            .as_ref()
+            .is_some_and(|e| e.direction == group.direction && e.type_name == group.type_name);
+
+        let (edge_y0, edge_y1) = match group.direction {
+            DependencyDirection::Incoming => (-CENTER_H * 0.5, cat_rect.cy + CATEGORY_H * 0.5),
+            DependencyDirection::Outgoing => (CENTER_H * 0.5, cat_rect.cy - CATEGORY_H * 0.5),
+        };
+        params.push_edge_if_visible(
+            edges,
+            EdgeSegment {
+                x0: 0.0,
+                y0: edge_y0,
+                x1: cat_rect.cx,
+                y1: edge_y1,
+                highlighted: is_expanded,
+            },
+        );
+
+        let type_matches = !params.search_terms.is_empty()
+            && params
+                .search_terms
+                .iter()
+                .all(|t| group.type_name.to_lowercase().contains(t));
+        let any_item_matches = !params.search_terms.is_empty()
+            && group
+                .items
+                .iter()
+                .any(|item| item.matches_query(params.search_terms));
+        let cat_highlighted = if is_expanded {
+            type_matches
+        } else {
+            type_matches || any_item_matches
+        };
+
+        if params.intersects_world(cat_rect) {
+            let (sx, sy) =
+                self.world_to_screen(cat_rect.cx, cat_rect.cy, params.vp_cx, params.vp_cy, params.scale);
+            let node_scale = if cat_highlighted { params.pulse_scale } else { 1.0 };
+            let sw = CATEGORY_W * params.scale * node_scale;
+            let sh = CATEGORY_H * params.scale * node_scale;
+            let dir = group.direction;
+            let type_name = group.type_name.clone();
+            let label = format!("{} ({})", group.type_name, group.items.len());
+
+            let (bg, fg, border_col, border_w) = if is_expanded {
+                (
+                    params.palette.accent.light_2,
+                    params.palette.accent.light_2_foreground,
+                    if cat_highlighted {
+                        params.palette.warning_color
+                    } else {
+                        params.palette.accent.color
+                    },
+                    if cat_highlighted { 2.0 } else { 1.0 },
+                )
+            } else if cat_highlighted {
+                (
+                    params.palette.node_bg,
+                    params.palette.text_primary,
+                    params.palette.warning_color,
+                    2.0,
+                )
+            } else {
+                (
+                    params.palette.node_bg,
+                    params.palette.text_primary,
+                    params.palette.node_border,
+                    1.0,
+                )
+            };
+
+            let chevron_rot = match (dir, is_expanded) {
+                (DependencyDirection::Incoming, true)
+                | (DependencyDirection::Outgoing, false) => 0.0_f32,
+                (DependencyDirection::Incoming, false)
+                | (DependencyDirection::Outgoing, true) => 180.0_f32,
+            };
+
+            nodes.push(
+                graph_node_frame(
+                    (
+                        if dir == DependencyDirection::Incoming {
+                            "graph-cat-in"
+                        } else {
+                            "graph-cat-out"
+                        },
+                        cat_idx,
+                    ),
+                    sx,
+                    sy,
+                    sw,
+                    sh,
+                    GraphNodeCardStyle {
+                        scale: params.scale,
+                        pad_x: (10.0 * params.scale).max(4.0),
+                        bg,
+                        border_col,
+                        thick_border: border_w > 1.5,
+                    },
+                )
+                .cursor_pointer()
+                .when(!is_expanded, |d| d.hover(|s| s.bg(params.palette.node_hover_bg)))
+                .gap(px((6.0 * params.scale).max(2.0)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.consume_drag_suppression() {
+                        return;
+                    }
+                    this.toggle_category(dir, type_name.clone(), cx);
+                }))
+                .when(!params.hide_text, |this| {
+                    this.child(
+                        div()
+                            .text_size(px((12.0 * params.scale).clamp(6.0, 20.0)))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(fg)
+                            .truncate()
+                            .child(label),
+                    )
+                    .child(
+                        PleasantIcon::CHEVRON_DOWN
+                            .view()
+                            .size(px((12.0 * params.scale).clamp(6.0, 18.0)))
+                            .rotate_deg(chevron_rot)
+                            .text_color(fg),
+                    )
+                })
+                .into_any_element(),
+            );
+        }
+
+        if !is_expanded {
+            return;
+        }
+
+        let visible_count = group.items.len().min(MAX_VISIBLE_CHILDREN);
+        let has_overflow = group.items.len() > MAX_VISIBLE_CHILDREN;
+        let slot_count = visible_count + usize::from(has_overflow);
+        let cat_anchor_y = match group.direction {
+            DependencyDirection::Incoming => cat_rect.cy - CATEGORY_H * 0.5,
+            DependencyDirection::Outgoing => cat_rect.cy + CATEGORY_H * 0.5,
+        };
+
+        for (slot, item) in group.items.iter().take(visible_count).enumerate() {
+            let child_rect =
+                Self::expanded_child_rect(group.direction, cat_rect.cx, slot, slot_count);
+            let child_anchor_y = match group.direction {
+                DependencyDirection::Incoming => child_rect.cy + CHILD_H * 0.5,
+                DependencyDirection::Outgoing => child_rect.cy - CHILD_H * 0.5,
+            };
+
+            params.push_edge_if_visible(
+                edges,
+                EdgeSegment {
+                    x0: cat_rect.cx,
+                    y0: cat_anchor_y,
+                    x1: child_rect.cx,
+                    y1: child_anchor_y,
+                    highlighted: false,
+                },
+            );
+
+            if !params.intersects_world(child_rect) {
+                continue;
+            }
+
+            let (sx, sy) =
+                self.world_to_screen(child_rect.cx, child_rect.cy, params.vp_cx, params.vp_cy, params.scale);
+            let child_matches = item.matches_query(params.search_terms);
+            let node_scale = if child_matches { params.pulse_scale } else { 1.0 };
+            let sw = CHILD_W * params.scale * node_scale;
+            let sh = CHILD_H * params.scale * node_scale;
+            let instance = item.instance;
+            let item_for_ctx = item.clone();
+            let border_col = if child_matches {
+                params.palette.warning_color
+            } else {
+                params.palette.node_border
+            };
+
+            nodes.push(
+                graph_node_frame(
+                    ("graph-child-node", slot),
+                    sx,
+                    sy,
+                    sw,
+                    sh,
+                    GraphNodeCardStyle {
+                        scale: params.scale,
+                        pad_x: (10.0 * params.scale).max(4.0),
+                        bg: params.palette.node_bg,
+                        border_col,
+                        thick_border: child_matches,
+                    },
+                )
+                .cursor_pointer()
+                .hover(|s| s.bg(params.palette.node_hover_bg))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.consume_drag_suppression() {
+                        return;
+                    }
+                    cx.emit(DependencyGraphEvent::NavigateToResource(instance));
+                }))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.open_node_context_menu(item_for_ctx.clone(), ev.position, cx);
+                    }),
+                )
+                .when(!params.hide_text, |this| {
+                    this.child(graph_node_label(
+                        item.name.clone(),
+                        (12.0 * params.scale).clamp(6.0, 19.0),
+                        FontWeight::MEDIUM,
+                        params.palette.text_primary,
+                    ))
+                })
+                .into_any_element(),
+            );
+        }
+
+        if has_overflow {
+            let overflow_rect =
+                Self::expanded_child_rect(group.direction, cat_rect.cx, visible_count, slot_count);
+            let overflow_anchor_y = match group.direction {
+                DependencyDirection::Incoming => overflow_rect.cy + CHILD_H * 0.5,
+                DependencyDirection::Outgoing => overflow_rect.cy - CHILD_H * 0.5,
+            };
+            params.push_edge_if_visible(
+                edges,
+                EdgeSegment {
+                    x0: cat_rect.cx,
+                    y0: cat_anchor_y,
+                    x1: overflow_rect.cx,
+                    y1: overflow_anchor_y,
+                    highlighted: false,
+                },
+            );
+
+            if params.intersects_world(overflow_rect) {
+                let (sx, sy) = self.world_to_screen(
+                    overflow_rect.cx,
+                    overflow_rect.cy,
+                    params.vp_cx,
+                    params.vp_cy,
+                    params.scale,
+                );
+                let remaining_items: Vec<GraphNodeInfo> =
+                    group.items[MAX_VISIBLE_CHILDREN..].to_vec();
+                let overflow_matches = !params.search_terms.is_empty()
+                    && remaining_items
+                        .iter()
+                        .any(|item| item.matches_query(params.search_terms));
+                let node_scale = if overflow_matches { params.pulse_scale } else { 1.0 };
+                let sw = CHILD_W * params.scale * node_scale;
+                let sh = CHILD_H * params.scale * node_scale;
+                let remaining_count = remaining_items.len();
+                let border_col = if overflow_matches {
+                    params.palette.warning_color
+                } else {
+                    params.palette.node_border
+                };
+
+                let anchor_bounds = Bounds::new(
+                    point(px(params.vp_left + sx - sw * 0.5), px(params.vp_top + sy - sh * 0.5)),
+                    size(px(sw), px(sh)),
+                );
+
+                nodes.push(
+                    graph_node_frame(
+                        "graph-overflow-node",
+                        sx,
+                        sy,
+                        sw,
+                        sh,
+                        GraphNodeCardStyle {
+                            scale: params.scale,
+                            pad_x: (10.0 * params.scale).max(4.0),
+                            bg: params.palette.node_bg,
+                            border_col,
+                            thick_border: overflow_matches,
+                        },
+                    )
+                    .cursor_pointer()
+                    .hover(|s| s.bg(params.palette.node_hover_bg))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if this.consume_drag_suppression() {
+                            return;
+                        }
+                        this.open_hidden_nodes(
+                            remaining_items.clone(),
+                            anchor_bounds,
+                            window,
+                            cx,
+                        );
+                    }))
+                    .when(!params.hide_text, |this| {
+                        this.child(graph_node_label(
+                            t!("graph.more-items", count = remaining_count),
+                            (12.0 * params.scale).clamp(6.0, 19.0),
+                            FontWeight::MEDIUM,
+                            params.palette.text_primary,
+                        ))
+                    })
+                    .into_any_element(),
+                );
+            }
+        }
+    }
+
+    fn render_background_canvas(
+        &self,
+        edges: Vec<EdgeSegment>,
+        scale: f32,
+        palette: GraphPalette,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let pan_x = self.pan_x;
+        let pan_y = self.pan_y;
+        let view_for_bounds = cx.entity().downgrade();
+        let accent_edge: Hsla = palette.accent.color.into();
+
+        canvas(
+            move |bounds, _, cx| {
+                let _ = view_for_bounds.update(cx, |this, cx| {
+                    if this.viewport_bounds != Some(bounds) {
+                        this.viewport_bounds = Some(bounds);
+                        if !this.search_query.is_empty() {
+                            this.focus_on_search_matches();
+                        }
+                        cx.notify();
+                    }
+                });
+            },
+            move |bounds, _, window, _cx| {
+                let vw = f32::from(bounds.size.width);
+                let vh = f32::from(bounds.size.height);
+                if vw <= 0.0 || vh <= 0.0 {
+                    return;
+                }
+                let vp_cx = f32::from(bounds.left()) + vw * 0.5;
+                let vp_cy = f32::from(bounds.top()) + vh * 0.5;
+
+                paint_dotted_grid(
+                    window,
+                    GridPaintSpec {
+                        vp_cx,
+                        vp_cy,
+                        vw,
+                        vh,
+                        pan_x,
+                        pan_y,
+                        scale,
+                        dot_color: palette.dot_color,
+                    },
+                );
+                paint_bezier_edges(
+                    window,
+                    &edges,
+                    EdgePaintSpec {
+                        vp_cx,
+                        vp_cy,
+                        pan_x,
+                        pan_y,
+                        scale,
+                        edge_color: palette.edge_color,
+                        accent_edge,
+                    },
+                );
+            },
+        )
+        .absolute()
+        .inset_0()
+        .size_full()
+        .into_any_element()
+    }
+}
+
 impl Render for DependencyGraph {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (_animating, hide_text, pulse) = self.step_animations(window);
         let rem_scale = window_rem_scale(window);
         let scale = self.zoom * rem_scale;
-
-        let theme = cx.global::<AppTheme>().clone();
-        let accent = *cx.global::<SystemAccent>();
-        let canvas_bg = theme.colors.background_color_1();
-        let node_bg = theme.colors.control_color_1();
-        let node_hover_bg = theme.colors.control_color_2();
-        let node_border = theme.colors.control_border_color();
-        let text_primary = theme.colors.text_color_1();
-        let text_secondary = theme.colors.text_color_2();
-        let warning_color = theme.colors.caution_color();
-        let edge_color = hsla(0.0, 0.0, 0.55, if theme.is_dark { 0.45 } else { 0.55 });
-        let dot_color = hsla(0.0, 0.0, 0.55, if theme.is_dark { 0.16 } else { 0.22 });
+        let palette = GraphPalette::resolve(cx);
 
         let (search_anchor, search_tracker) = use_anchor_bounds("anchor-graph-search", window, cx);
         let (menu_anchor, menu_tracker) = use_anchor_bounds("anchor-graph-menu", window, cx);
@@ -1166,513 +1635,24 @@ impl Render for DependencyGraph {
             window.request_animation_frame();
         }
 
-        let mut visible_nodes: Vec<AnyElement> = Vec::new();
-        let mut edges: Vec<EdgeSegment> = Vec::new();
-
-        if let (Some(vp), Some(data)) = (self.viewport_bounds, self.data.as_ref()) {
-            let vp_left = f32::from(vp.left());
-            let vp_top = f32::from(vp.top());
-            let vw = f32::from(vp.size.width);
-            let vh = f32::from(vp.size.height);
-            let vp_cx = vw * 0.5;
-            let vp_cy = vh * 0.5;
-
-            let half_w = (vw * 0.5) / scale + 60.0;
-            let half_h = (vh * 0.5) / scale + 60.0;
-            let vis_min_x = self.pan_x - half_w;
-            let vis_max_x = self.pan_x + half_w;
-            let vis_min_y = self.pan_y - half_h;
-            let vis_max_y = self.pan_y + half_h;
-
-            let center_rect = WorldRect {
-                cx: 0.0,
-                cy: 0.0,
-                w: CENTER_W,
-                h: CENTER_H,
-            };
-
-            if center_rect.intersects(vis_min_x, vis_min_y, vis_max_x, vis_max_y) {
-                let (sx, sy) = self.world_to_screen(0.0, 0.0, vp_cx, vp_cy, scale);
-                let center_matches = data.center.matches_query(&search_terms);
-                let node_scale = if center_matches { pulse_scale } else { 1.0 };
-                let sw = CENTER_W * scale * node_scale;
-                let sh = CENTER_H * scale * node_scale;
-                let center_info = data.center.clone();
-                let border_col = if center_matches {
-                    warning_color
-                } else {
-                    accent.color
-                };
-
-                visible_nodes.push(
-                    graph_node_frame(
-                        "graph-node-center",
-                        sx,
-                        sy,
-                        sw,
-                        sh,
-                        GraphNodeCardStyle {
-                            scale,
-                            pad_x: (12.0 * scale).max(4.0),
-                            bg: node_bg,
-                            border_col,
-                            thick_border: true,
-                        },
-                    )
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.open_node_context_menu(center_info.clone(), ev.position, cx);
-                        }),
-                    )
-                    .when(!hide_text, |this| {
-                        this.child(graph_node_label(
-                            data.center.name.clone(),
-                            (13.0 * scale).clamp(6.0, 22.0),
-                            FontWeight::SEMIBOLD,
-                            text_primary,
-                        ))
-                    })
-                    .into_any_element(),
+        let (visible_nodes, edges) = match (self.viewport_bounds, self.data.as_ref()) {
+            (Some(vp), Some(data)) => {
+                let params = SceneRenderParams::new(
+                    vp,
+                    self.pan_x,
+                    self.pan_y,
+                    scale,
+                    hide_text,
+                    pulse_scale,
+                    &search_terms,
+                    palette,
                 );
+                self.collect_scene_elements(data, &params, cx)
             }
+            _ => (Vec::new(), Vec::new()),
+        };
 
-            let all_groups: Vec<(&CategoryGroup, usize, usize)> = data
-                .incoming_groups
-                .iter()
-                .enumerate()
-                .map(|(i, g)| (g, i, data.incoming_groups.len()))
-                .chain(
-                    data.outgoing_groups
-                        .iter()
-                        .enumerate()
-                        .map(|(i, g)| (g, i, data.outgoing_groups.len())),
-                )
-                .collect();
-
-            for (group, cat_idx, total_in_dir) in all_groups {
-                let cat_rect = Self::category_rect(group.direction, cat_idx, total_in_dir);
-                let is_expanded = self.expanded.as_ref().is_some_and(|e| {
-                    e.direction == group.direction && e.type_name == group.type_name
-                });
-
-                let (edge_y0, edge_y1) = match group.direction {
-                    DependencyDirection::Incoming => {
-                        (-CENTER_H * 0.5, cat_rect.cy + CATEGORY_H * 0.5)
-                    }
-                    DependencyDirection::Outgoing => {
-                        (CENTER_H * 0.5, cat_rect.cy - CATEGORY_H * 0.5)
-                    }
-                };
-
-                let e_min_x = 0.0_f32.min(cat_rect.cx);
-                let e_max_x = 0.0_f32.max(cat_rect.cx);
-                let e_min_y = edge_y0.min(edge_y1);
-                let e_max_y = edge_y0.max(edge_y1);
-                if e_max_x >= vis_min_x
-                    && e_min_x <= vis_max_x
-                    && e_max_y >= vis_min_y
-                    && e_min_y <= vis_max_y
-                {
-                    edges.push(EdgeSegment {
-                        x0: 0.0,
-                        y0: edge_y0,
-                        x1: cat_rect.cx,
-                        y1: edge_y1,
-                        highlighted: is_expanded,
-                    });
-                }
-
-                let type_matches = !search_terms.is_empty()
-                    && search_terms
-                        .iter()
-                        .all(|t| group.type_name.to_lowercase().contains(t));
-                let any_item_matches = !search_terms.is_empty()
-                    && group.items.iter().any(|item| item.matches_query(&search_terms));
-                let cat_highlighted = if is_expanded {
-                    type_matches
-                } else {
-                    type_matches || any_item_matches
-                };
-
-                if cat_rect.intersects(vis_min_x, vis_min_y, vis_max_x, vis_max_y) {
-                    let (sx, sy) =
-                        self.world_to_screen(cat_rect.cx, cat_rect.cy, vp_cx, vp_cy, scale);
-                    let node_scale = if cat_highlighted { pulse_scale } else { 1.0 };
-                    let sw = CATEGORY_W * scale * node_scale;
-                    let sh = CATEGORY_H * scale * node_scale;
-                    let dir = group.direction;
-                    let type_name = group.type_name.clone();
-                    let label = format!("{} ({})", group.type_name, group.items.len());
-
-                    let (bg, fg, border_col, border_w) = if is_expanded {
-                        (
-                            accent.light_2,
-                            accent.light_2_foreground,
-                            if cat_highlighted {
-                                warning_color
-                            } else {
-                                accent.color
-                            },
-                            if cat_highlighted { 2.0 } else { 1.0 },
-                        )
-                    } else if cat_highlighted {
-                        (node_bg, text_primary, warning_color, 2.0)
-                    } else {
-                        (node_bg, text_primary, node_border, 1.0)
-                    };
-
-                    let chevron_rot = match (dir, is_expanded) {
-                        (DependencyDirection::Incoming, true)
-                        | (DependencyDirection::Outgoing, false) => 0.0_f32,
-                        (DependencyDirection::Incoming, false)
-                        | (DependencyDirection::Outgoing, true) => 180.0_f32,
-                    };
-
-                    visible_nodes.push(
-                        graph_node_frame(
-                            (
-                                if dir == DependencyDirection::Incoming {
-                                    "graph-cat-in"
-                                } else {
-                                    "graph-cat-out"
-                                },
-                                cat_idx,
-                            ),
-                            sx,
-                            sy,
-                            sw,
-                            sh,
-                            GraphNodeCardStyle {
-                                scale,
-                                pad_x: (10.0 * scale).max(4.0),
-                                bg,
-                                border_col,
-                                thick_border: border_w > 1.5,
-                            },
-                        )
-                        .cursor_pointer()
-                        .when(!is_expanded, |d| d.hover(|s| s.bg(node_hover_bg)))
-                        .gap(px((6.0 * scale).max(2.0)))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.consume_drag_suppression() {
-                                return;
-                            }
-                            this.toggle_category(dir, type_name.clone(), cx);
-                        }))
-                        .when(!hide_text, |this| {
-                            this.child(
-                                div()
-                                    .text_size(px((12.0 * scale).clamp(6.0, 20.0)))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(fg)
-                                    .truncate()
-                                    .child(label),
-                            )
-                            .child(
-                                PleasantIcon::CHEVRON_DOWN
-                                    .view()
-                                    .size(px((12.0 * scale).clamp(6.0, 18.0)))
-                                    .rotate_deg(chevron_rot)
-                                    .text_color(fg),
-                            )
-                        })
-                        .into_any_element(),
-                    );
-                }
-
-                if is_expanded {
-                    let visible_count = group.items.len().min(MAX_VISIBLE_CHILDREN);
-                    let has_overflow = group.items.len() > MAX_VISIBLE_CHILDREN;
-                    let slot_count = visible_count + usize::from(has_overflow);
-
-                    let cat_anchor_y = match group.direction {
-                        DependencyDirection::Incoming => cat_rect.cy - CATEGORY_H * 0.5,
-                        DependencyDirection::Outgoing => cat_rect.cy + CATEGORY_H * 0.5,
-                    };
-
-                    for (slot, item) in group.items.iter().take(visible_count).enumerate() {
-                        let child_rect = Self::expanded_child_rect(
-                            group.direction,
-                            cat_rect.cx,
-                            slot,
-                            slot_count,
-                        );
-                        let child_anchor_y = match group.direction {
-                            DependencyDirection::Incoming => child_rect.cy + CHILD_H * 0.5,
-                            DependencyDirection::Outgoing => child_rect.cy - CHILD_H * 0.5,
-                        };
-
-                        let e_min_x = cat_rect.cx.min(child_rect.cx);
-                        let e_max_x = cat_rect.cx.max(child_rect.cx);
-                        let e_min_y = cat_anchor_y.min(child_anchor_y);
-                        let e_max_y = cat_anchor_y.max(child_anchor_y);
-                        if e_max_x >= vis_min_x
-                            && e_min_x <= vis_max_x
-                            && e_max_y >= vis_min_y
-                            && e_min_y <= vis_max_y
-                        {
-                            edges.push(EdgeSegment {
-                                x0: cat_rect.cx,
-                                y0: cat_anchor_y,
-                                x1: child_rect.cx,
-                                y1: child_anchor_y,
-                                highlighted: false,
-                            });
-                        }
-
-                        if child_rect.intersects(vis_min_x, vis_min_y, vis_max_x, vis_max_y) {
-                            let (sx, sy) = self.world_to_screen(
-                                child_rect.cx,
-                                child_rect.cy,
-                                vp_cx,
-                                vp_cy,
-                                scale,
-                            );
-                            let child_matches = item.matches_query(&search_terms);
-                            let node_scale = if child_matches { pulse_scale } else { 1.0 };
-                            let sw = CHILD_W * scale * node_scale;
-                            let sh = CHILD_H * scale * node_scale;
-                            let instance = item.instance;
-                            let item_for_ctx = item.clone();
-                            let border_col = if child_matches {
-                                warning_color
-                            } else {
-                                node_border
-                            };
-
-                            visible_nodes.push(
-                                graph_node_frame(
-                                    ("graph-child-node", slot),
-                                    sx,
-                                    sy,
-                                    sw,
-                                    sh,
-                                    GraphNodeCardStyle {
-                                        scale,
-                                        pad_x: (10.0 * scale).max(4.0),
-                                        bg: node_bg,
-                                        border_col,
-                                        thick_border: child_matches,
-                                    },
-                                )
-                                .cursor_pointer()
-                                .hover(|s| s.bg(node_hover_bg))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if this.consume_drag_suppression() {
-                                        return;
-                                    }
-                                    cx.emit(DependencyGraphEvent::NavigateToResource(instance));
-                                }))
-                                .on_mouse_down(
-                                    MouseButton::Right,
-                                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                                        cx.stop_propagation();
-                                        this.open_node_context_menu(
-                                            item_for_ctx.clone(),
-                                            ev.position,
-                                            cx,
-                                        );
-                                    }),
-                                )
-                                .when(!hide_text, |this| {
-                                    this.child(graph_node_label(
-                                        item.name.clone(),
-                                        (12.0 * scale).clamp(6.0, 19.0),
-                                        FontWeight::MEDIUM,
-                                        text_primary,
-                                    ))
-                                })
-                                .into_any_element(),
-                            );
-                        }
-                    }
-
-                    if has_overflow {
-                        let overflow_rect = Self::expanded_child_rect(
-                            group.direction,
-                            cat_rect.cx,
-                            visible_count,
-                            slot_count,
-                        );
-                        let overflow_anchor_y = match group.direction {
-                            DependencyDirection::Incoming => overflow_rect.cy + CHILD_H * 0.5,
-                            DependencyDirection::Outgoing => overflow_rect.cy - CHILD_H * 0.5,
-                        };
-                        edges.push(EdgeSegment {
-                            x0: cat_rect.cx,
-                            y0: cat_anchor_y,
-                            x1: overflow_rect.cx,
-                            y1: overflow_anchor_y,
-                            highlighted: false,
-                        });
-
-                        if overflow_rect.intersects(vis_min_x, vis_min_y, vis_max_x, vis_max_y) {
-                            let (sx, sy) = self.world_to_screen(
-                                overflow_rect.cx,
-                                overflow_rect.cy,
-                                vp_cx,
-                                vp_cy,
-                                scale,
-                            );
-                            let remaining_items: Vec<GraphNodeInfo> =
-                                group.items[MAX_VISIBLE_CHILDREN..].to_vec();
-                            let overflow_matches = !search_terms.is_empty()
-                                && remaining_items
-                                    .iter()
-                                    .any(|item| item.matches_query(&search_terms));
-                            let node_scale = if overflow_matches { pulse_scale } else { 1.0 };
-                            let sw = CHILD_W * scale * node_scale;
-                            let sh = CHILD_H * scale * node_scale;
-                            let remaining_count = remaining_items.len();
-                            let border_col = if overflow_matches {
-                                warning_color
-                            } else {
-                                node_border
-                            };
-
-                            let anchor_bounds = Bounds::new(
-                                point(px(vp_left + sx - sw * 0.5), px(vp_top + sy - sh * 0.5)),
-                                size(px(sw), px(sh)),
-                            );
-
-                            visible_nodes.push(
-                                graph_node_frame(
-                                    "graph-overflow-node",
-                                    sx,
-                                    sy,
-                                    sw,
-                                    sh,
-                                    GraphNodeCardStyle {
-                                        scale,
-                                        pad_x: (10.0 * scale).max(4.0),
-                                        bg: node_bg,
-                                        border_col,
-                                        thick_border: overflow_matches,
-                                    },
-                                )
-                                .cursor_pointer()
-                                .hover(|s| s.bg(node_hover_bg))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    if this.consume_drag_suppression() {
-                                        return;
-                                    }
-                                    this.open_hidden_nodes(
-                                        remaining_items.clone(),
-                                        anchor_bounds,
-                                        window,
-                                        cx,
-                                    );
-                                }))
-                                .when(!hide_text, |this| {
-                                    this.child(graph_node_label(
-                                        t!("graph.more-items", count = remaining_count),
-                                        (12.0 * scale).clamp(6.0, 19.0),
-                                        FontWeight::MEDIUM,
-                                        text_primary,
-                                    ))
-                                })
-                                .into_any_element(),
-                            );
-                        }
-                    }
-                }
-            }
-        }
-
-        let pan_x = self.pan_x;
-        let pan_y = self.pan_y;
-        let view_for_bounds = cx.entity().downgrade();
-        let accent_edge: Hsla = accent.color.into();
-
-        let background_canvas = canvas(
-            move |bounds, _, cx| {
-                let _ = view_for_bounds.update(cx, |this, cx| {
-                    let changed = this.viewport_bounds != Some(bounds);
-                    if changed {
-                        this.viewport_bounds = Some(bounds);
-                        if !this.search_query.is_empty() {
-                            this.focus_on_search_matches();
-                        }
-                        cx.notify();
-                    }
-                });
-            },
-            move |bounds, _, window, _cx| {
-                let vp_left = f32::from(bounds.left());
-                let vp_top = f32::from(bounds.top());
-                let vw = f32::from(bounds.size.width);
-                let vh = f32::from(bounds.size.height);
-                if vw <= 0.0 || vh <= 0.0 {
-                    return;
-                }
-                let vp_cx = vp_left + vw * 0.5;
-                let vp_cy = vp_top + vh * 0.5;
-
-                // Dotted grid
-                let mut grid_step = GRID_BASE_STEP;
-                while grid_step * scale < 16.0 {
-                    grid_step *= 2.0;
-                }
-                let half_w = (vw * 0.5) / scale;
-                let half_h = (vh * 0.5) / scale;
-                let start_gx = ((pan_x - half_w) / grid_step).floor() as i32;
-                let end_gx = ((pan_x + half_w) / grid_step).ceil() as i32;
-                let start_gy = ((pan_y - half_h) / grid_step).floor() as i32;
-                let end_gy = ((pan_y + half_h) / grid_step).ceil() as i32;
-
-                let dot_size = (2.0 * scale.sqrt()).clamp(1.2, 3.0);
-                let dot_r = dot_size * 0.5;
-                for gx in start_gx..=end_gx {
-                    let sx = vp_cx + (gx as f32 * grid_step - pan_x) * scale;
-                    for gy in start_gy..=end_gy {
-                        let sy = vp_cy + (gy as f32 * grid_step - pan_y) * scale;
-                        window.paint_quad(quad(
-                            Bounds::new(
-                                point(px(sx - dot_r), px(sy - dot_r)),
-                                size(px(dot_size), px(dot_size)),
-                            ),
-                            Corners::all(px(dot_r)),
-                            dot_color,
-                            Edges::default(),
-                            transparent_black(),
-                            BorderStyle::Solid,
-                        ));
-                    }
-                }
-
-                // Curved Bezier edges
-                let stroke_w = px((1.5 * scale).clamp(1.0, 2.5));
-                for seg in &edges {
-                    let sx0 = vp_cx + (seg.x0 - pan_x) * scale;
-                    let sy0 = vp_cy + (seg.y0 - pan_y) * scale;
-                    let sx1 = vp_cx + (seg.x1 - pan_x) * scale;
-                    let sy1 = vp_cy + (seg.y1 - pan_y) * scale;
-                    let mid_y = (sy0 + sy1) * 0.5;
-
-                    let mut builder = PathBuilder::stroke(stroke_w);
-                    builder.move_to(point(px(sx0), px(sy0)));
-                    builder.cubic_bezier_to(
-                        point(px(sx1), px(sy1)),
-                        point(px(sx0), px(mid_y)),
-                        point(px(sx1), px(mid_y)),
-                    );
-                    if let Ok(path) = builder.build() {
-                        let col: Background = if seg.highlighted {
-                            accent_edge.into()
-                        } else {
-                            edge_color.into()
-                        };
-                        window.paint_path(path, col);
-                    }
-                }
-            },
-        )
-        .absolute()
-        .inset_0()
-        .size_full();
-
+        let background_canvas = self.render_background_canvas(edges, scale, palette, cx);
         let coords_text = format!("X: {:.3}  Y: {:.3}", self.pan_x, self.pan_y);
         let any_popup_open =
             self.search_popup_open || self.menu_open || self.node_menu_open || self.hidden_popup_open;
@@ -1690,9 +1670,9 @@ impl Render for DependencyGraph {
                     .min_h_0()
                     .w_full()
                     .rounded(CONTROL_CORNER_RADIUS)
-                    .bg(canvas_bg)
+                    .bg(palette.canvas_bg)
                     .border_1()
-                    .border_color(node_border)
+                    .border_color(palette.node_border)
                     .overflow_hidden()
                     .on_mouse_down(
                         MouseButton::Left,
@@ -1791,7 +1771,7 @@ impl Render for DependencyGraph {
                             .left(spx(12.0))
                             .text_size(spx(12.0))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(text_secondary)
+                            .text_color(palette.text_secondary)
                             .child(t!("graph.incoming")),
                     )
                     .child(
@@ -1801,7 +1781,7 @@ impl Render for DependencyGraph {
                             .left(spx(12.0))
                             .text_size(spx(12.0))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(text_secondary)
+                            .text_color(palette.text_secondary)
                             .child(t!("graph.outgoing")),
                     )
                     .child(
@@ -1810,7 +1790,7 @@ impl Render for DependencyGraph {
                             .bottom(spx(10.0))
                             .right(spx(12.0))
                             .text_size(spx(11.0))
-                            .text_color(text_secondary)
+                            .text_color(palette.text_secondary)
                             .child(coords_text),
                     )
                     .when(any_popup_open, |this| {
@@ -1899,4 +1879,215 @@ fn graph_node_label(
         .text_color(color)
         .truncate()
         .child(text)
+}
+
+#[derive(Default)]
+struct WorldBBox {
+    bounds: Option<(f32, f32, f32, f32)>,
+}
+
+impl WorldBBox {
+    fn include_rect(&mut self, rect: WorldRect) {
+        let (l, t, r, b) = rect.bounds_tuple();
+        self.bounds = Some(match self.bounds {
+            Some((min_x, min_y, max_x, max_y)) => {
+                (min_x.min(l), min_y.min(t), max_x.max(r), max_y.max(b))
+            }
+            None => (l, t, r, b),
+        });
+    }
+
+    fn is_empty(&self) -> bool {
+        self.bounds.is_none()
+    }
+
+    fn bounds(self) -> Option<(f32, f32, f32, f32)> {
+        self.bounds
+    }
+}
+
+#[derive(Clone, Copy)]
+struct GraphPalette {
+    canvas_bg: Rgba,
+    node_bg: Rgba,
+    node_hover_bg: Rgba,
+    node_border: Rgba,
+    text_primary: Rgba,
+    text_secondary: Rgba,
+    warning_color: Rgba,
+    edge_color: Hsla,
+    dot_color: Hsla,
+    accent: SystemAccent,
+}
+
+impl GraphPalette {
+    fn resolve(cx: &App) -> Self {
+        let theme = cx.global::<AppTheme>();
+        Self {
+            canvas_bg: theme.colors.background_color_1(),
+            node_bg: theme.colors.control_color_1(),
+            node_hover_bg: theme.colors.control_color_2(),
+            node_border: theme.colors.control_border_color(),
+            text_primary: theme.colors.text_color_1(),
+            text_secondary: theme.colors.text_color_2(),
+            warning_color: theme.colors.caution_color(),
+            edge_color: hsla(0.0, 0.0, 0.55, if theme.is_dark { 0.45 } else { 0.55 }),
+            dot_color: hsla(0.0, 0.0, 0.55, if theme.is_dark { 0.16 } else { 0.22 }),
+            accent: *cx.global::<SystemAccent>(),
+        }
+    }
+}
+
+struct SceneRenderParams<'a> {
+    vp_left: f32,
+    vp_top: f32,
+    vp_cx: f32,
+    vp_cy: f32,
+    vis_min_x: f32,
+    vis_max_x: f32,
+    vis_min_y: f32,
+    vis_max_y: f32,
+    scale: f32,
+    hide_text: bool,
+    pulse_scale: f32,
+    search_terms: &'a [String],
+    palette: GraphPalette,
+}
+
+impl<'a> SceneRenderParams<'a> {
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        vp: Bounds<Pixels>,
+        pan_x: f32,
+        pan_y: f32,
+        scale: f32,
+        hide_text: bool,
+        pulse_scale: f32,
+        search_terms: &'a [String],
+        palette: GraphPalette,
+    ) -> Self {
+        let vw = f32::from(vp.size.width);
+        let vh = f32::from(vp.size.height);
+        let half_w = (vw * 0.5) / scale + 60.0;
+        let half_h = (vh * 0.5) / scale + 60.0;
+        Self {
+            vp_left: f32::from(vp.left()),
+            vp_top: f32::from(vp.top()),
+            vp_cx: vw * 0.5,
+            vp_cy: vh * 0.5,
+            vis_min_x: pan_x - half_w,
+            vis_max_x: pan_x + half_w,
+            vis_min_y: pan_y - half_h,
+            vis_max_y: pan_y + half_h,
+            scale,
+            hide_text,
+            pulse_scale,
+            search_terms,
+            palette,
+        }
+    }
+
+    fn intersects_world(&self, rect: WorldRect) -> bool {
+        rect.intersects(
+            self.vis_min_x,
+            self.vis_min_y,
+            self.vis_max_x,
+            self.vis_max_y,
+        )
+    }
+
+    fn push_edge_if_visible(&self, edges: &mut Vec<EdgeSegment>, seg: EdgeSegment) {
+        let min_x = seg.x0.min(seg.x1);
+        let max_x = seg.x0.max(seg.x1);
+        let min_y = seg.y0.min(seg.y1);
+        let max_y = seg.y0.max(seg.y1);
+        if max_x >= self.vis_min_x
+            && min_x <= self.vis_max_x
+            && max_y >= self.vis_min_y
+            && min_y <= self.vis_max_y
+        {
+            edges.push(seg);
+        }
+    }
+}
+
+struct GridPaintSpec {
+    vp_cx: f32,
+    vp_cy: f32,
+    vw: f32,
+    vh: f32,
+    pan_x: f32,
+    pan_y: f32,
+    scale: f32,
+    dot_color: Hsla,
+}
+
+fn paint_dotted_grid(window: &mut Window, spec: GridPaintSpec) {
+    let mut grid_step = GRID_BASE_STEP;
+    while grid_step * spec.scale < 16.0 {
+        grid_step *= 2.0;
+    }
+    let half_w = (spec.vw * 0.5) / spec.scale;
+    let half_h = (spec.vh * 0.5) / spec.scale;
+    let start_gx = ((spec.pan_x - half_w) / grid_step).floor() as i32;
+    let end_gx = ((spec.pan_x + half_w) / grid_step).ceil() as i32;
+    let start_gy = ((spec.pan_y - half_h) / grid_step).floor() as i32;
+    let end_gy = ((spec.pan_y + half_h) / grid_step).ceil() as i32;
+
+    let dot_size = (2.0 * spec.scale.sqrt()).clamp(1.2, 3.0);
+    let dot_r = dot_size * 0.5;
+    for gx in start_gx..=end_gx {
+        let sx = spec.vp_cx + (gx as f32 * grid_step - spec.pan_x) * spec.scale;
+        for gy in start_gy..=end_gy {
+            let sy = spec.vp_cy + (gy as f32 * grid_step - spec.pan_y) * spec.scale;
+            window.paint_quad(quad(
+                Bounds::new(
+                    point(px(sx - dot_r), px(sy - dot_r)),
+                    size(px(dot_size), px(dot_size)),
+                ),
+                Corners::all(px(dot_r)),
+                spec.dot_color,
+                Edges::default(),
+                transparent_black(),
+                BorderStyle::Solid,
+            ));
+        }
+    }
+}
+
+struct EdgePaintSpec {
+    vp_cx: f32,
+    vp_cy: f32,
+    pan_x: f32,
+    pan_y: f32,
+    scale: f32,
+    edge_color: Hsla,
+    accent_edge: Hsla,
+}
+
+fn paint_bezier_edges(window: &mut Window, edges: &[EdgeSegment], spec: EdgePaintSpec) {
+    let stroke_w = px((1.5 * spec.scale).clamp(1.0, 2.5));
+    for seg in edges {
+        let sx0 = spec.vp_cx + (seg.x0 - spec.pan_x) * spec.scale;
+        let sy0 = spec.vp_cy + (seg.y0 - spec.pan_y) * spec.scale;
+        let sx1 = spec.vp_cx + (seg.x1 - spec.pan_x) * spec.scale;
+        let sy1 = spec.vp_cy + (seg.y1 - spec.pan_y) * spec.scale;
+        let mid_y = (sy0 + sy1) * 0.5;
+
+        let mut builder = PathBuilder::stroke(stroke_w);
+        builder.move_to(point(px(sx0), px(sy0)));
+        builder.cubic_bezier_to(
+            point(px(sx1), px(sy1)),
+            point(px(sx0), px(mid_y)),
+            point(px(sx1), px(mid_y)),
+        );
+        if let Ok(path) = builder.build() {
+            let col: Background = if seg.highlighted {
+                spec.accent_edge.into()
+            } else {
+                spec.edge_color.into()
+            };
+            window.paint_path(path, col);
+        }
+    }
 }

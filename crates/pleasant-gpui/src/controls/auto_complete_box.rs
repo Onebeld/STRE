@@ -205,8 +205,8 @@ impl RenderOnce for PleasantAutoCompleteBox {
             });
         }
 
+        let query_changed = input_entity.read(cx).value() != state.read(cx).last_query.as_ref();
         let query = input_entity.read(cx).value().clone();
-        let query_changed = state.read(cx).last_query != query;
         if query_changed {
             state.update(cx, |s, _| {
                 s.last_query = query.clone();

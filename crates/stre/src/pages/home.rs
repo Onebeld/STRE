@@ -74,46 +74,8 @@ impl HomePage {
             }
 
             let prompt_future = window_handle
-                .update(cx, |_, window, cx| match &status {
-                    DatabaseStatus::Ready {
-                        version_mismatch: true,
-                        db_game_version,
-                        current_game_version,
-                        ..
-                    } => {
-                        let unknown = t!("home.startup.version-unknown").to_string();
-                        let db_ver = db_game_version.as_deref().unwrap_or(&unknown);
-                        let cur_ver = current_game_version.as_deref().unwrap_or(&unknown);
-                        let message = t!(
-                            "home.startup.version-mismatch-message",
-                            db_version = db_ver,
-                            current_version = cur_ver
-                        );
-                        Some(
-                            MessageBox::new(
-                                t!("home.startup.version-mismatch-title"),
-                                message,
-                            )
-                            .buttons([
-                                MessageBoxButton::yes().text(t!("system.yes")),
-                                MessageBoxButton::no().text(t!("system.no")),
-                            ])
-                            .show(window, cx),
-                        )
-                    }
-                    DatabaseStatus::OpenError { error, .. } => {
-                        let message = t!("home.startup.db-error-message", error = error);
-                        Some(
-                            MessageBox::new(t!("home.startup.db-error-title"), message)
-                                .danger()
-                                .buttons([
-                                    MessageBoxButton::yes().text(t!("system.yes")),
-                                    MessageBoxButton::no().text(t!("system.no")),
-                                ])
-                                .show(window, cx),
-                        )
-                    }
-                    _ => None,
+                .update(cx, |_, window, cx| {
+                    build_startup_prompt(&status).map(|box_builder| box_builder.show(window, cx))
                 })
                 .ok()
                 .flatten();
@@ -170,39 +132,95 @@ impl HomePage {
                 let _ = this.update(cx, |home, cx| {
                     home.refresh_database_status(cx);
                 });
-
-                match result {
-                    Ok(summary) => {
-                        let details = t!(
-                            "home.indexing-result.success-message",
-                            packages = summary.stats.packages_count,
-                            resources = summary.stats.resources_count,
-                            strings = summary.stats.stbl_strings_count,
-                            deps = summary.stats.resource_dependencies_count,
-                            seconds = format!("{:.2}", summary.elapsed.as_secs_f64()),
-                        );
-                        show_alert(
-                            t!("home.indexing-result.success-title"),
-                            details,
-                            false,
-                            window,
-                            cx,
-                        );
-                    }
-                    Err(err) => {
-                        show_alert(
-                            t!("home.indexing-result.error-title"),
-                            err,
-                            true,
-                            window,
-                            cx,
-                        );
-                    }
-                }
+                handle_indexing_result(result, window, cx);
             });
         })
         .detach();
     }
+}
+
+fn build_startup_prompt(status: &DatabaseStatus) -> Option<MessageBox> {
+    match status {
+        DatabaseStatus::Ready {
+            version_mismatch: true,
+            db_game_version,
+            current_game_version,
+            ..
+        } => {
+            let unknown = t!("home.startup.version-unknown").to_string();
+            let db_ver = db_game_version.as_deref().unwrap_or(&unknown);
+            let cur_ver = current_game_version.as_deref().unwrap_or(&unknown);
+            let message = t!(
+                "home.startup.version-mismatch-message",
+                db_version = db_ver,
+                current_version = cur_ver
+            );
+            Some(
+                MessageBox::new(t!("home.startup.version-mismatch-title"), message).buttons([
+                    MessageBoxButton::yes().text(t!("system.yes")),
+                    MessageBoxButton::no().text(t!("system.no")),
+                ]),
+            )
+        }
+        DatabaseStatus::OpenError { error, .. } => {
+            let message = t!("home.startup.db-error-message", error = error);
+            Some(
+                MessageBox::new(t!("home.startup.db-error-title"), message)
+                    .danger()
+                    .buttons([
+                        MessageBoxButton::yes().text(t!("system.yes")),
+                        MessageBoxButton::no().text(t!("system.no")),
+                    ]),
+            )
+        }
+        _ => None,
+    }
+}
+
+fn handle_indexing_result(
+    result: Result<crate::modals::progress_dialog::IndexingSummary, String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    match result {
+        Ok(summary) => {
+            let details = t!(
+                "home.indexing-result.success-message",
+                packages = summary.stats.packages_count,
+                resources = summary.stats.resources_count,
+                strings = summary.stats.stbl_strings_count,
+                deps = summary.stats.resource_dependencies_count,
+                seconds = format!("{:.2}", summary.elapsed.as_secs_f64()),
+            );
+            show_alert(
+                t!("home.indexing-result.success-title"),
+                details,
+                false,
+                window,
+                cx,
+            );
+        }
+        Err(err) => {
+            show_alert(t!("home.indexing-result.error-title"), err, true, window, cx);
+        }
+    }
+}
+
+fn home_action_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    accent: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> PleasantButton {
+    let mut btn = PleasantButton::new(id)
+        .medium()
+        .label(label)
+        .w_72()
+        .on_click(on_click);
+    if accent {
+        btn = btn.accent();
+    }
+    btn
 }
 
 impl Render for HomePage {
@@ -238,36 +256,27 @@ impl Render for HomePage {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(
-                        PleasantButton::new("btn-tuning-search")
-                            .accent()
-                            .medium()
-                            .label(t!("home.tuning-search"))
-                            .w_72()
-                            .on_click(cx.listener(|this, event, window, cx| {
-                                cx.emit(HomeEvent::OpenSearch)
-                            })),
-                    )
-                    .child(
-                        PleasantButton::new("btn-re-index")
-                            .medium()
-                            .label(t!("home.re-index"))
-                            .w_72()
-                            .on_click(cx.listener(|this, _event, window, cx| {
-                                this.start_indexing_flow(window, cx);
-                            })),
-                    )
+                    .child(home_action_button(
+                        "btn-tuning-search",
+                        t!("home.tuning-search"),
+                        true,
+                        cx.listener(|_, _, _, cx| cx.emit(HomeEvent::OpenSearch)),
+                    ))
+                    .child(home_action_button(
+                        "btn-re-index",
+                        t!("home.re-index"),
+                        false,
+                        cx.listener(|this, _, window, cx| this.start_indexing_flow(window, cx)),
+                    ))
                     .into_any_element()
             } else {
-                PleasantButton::new("btn-extract")
-                    .accent()
-                    .medium()
-                    .label(t!("home.extract-tunings"))
-                    .w_72()
-                    .on_click(cx.listener(|this, _event, window, cx| {
-                        this.start_indexing_flow(window, cx);
-                    }))
-                    .into_any_element()
+                home_action_button(
+                    "btn-extract",
+                    t!("home.extract-tunings"),
+                    true,
+                    cx.listener(|this, _, window, cx| this.start_indexing_flow(window, cx)),
+                )
+                .into_any_element()
             })
             .child(
                 div()

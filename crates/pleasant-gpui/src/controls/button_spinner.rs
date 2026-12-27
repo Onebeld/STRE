@@ -148,7 +148,7 @@ impl RenderOnce for PleasantButtonSpinner {
         let border_color = if self.error {
             theme.colors.critical_color()
         } else {
-            theme.colors.control_border_color()
+            theme.colors.control_color_1()
         };
 
         let is_left = self.location == ButtonSpinnerLocation::Left;
@@ -170,7 +170,7 @@ impl RenderOnce for PleasantButtonSpinner {
                 .icon(
                     PleasantIcon::CHEVRON_DOWN
                         .view()
-                        .size(spx(10.0))
+                        .size(spx(14.0))
                         .rotate_deg(angle_deg)
                         .text_color(icon_color),
                 )

@@ -13,10 +13,10 @@
 
 use std::ops::Range;
 
-use crate::constants::FONT_SIZE;
 use crate::native::menu::{NativeMenuItem, show_native_menu_async};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
+use crate::typography::{TextRole, TypographyExt};
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::KeystrokeExt;
 
@@ -114,7 +114,7 @@ impl RenderOnce for PleasantSelectableText {
 
         let mut root = div()
             .id(self.id)
-            .text_size(FONT_SIZE)
+            .text_role(TextRole::Body)
             .text_color(text_color)
             .when(!self.disabled, |this| {
                 let down_s = state.clone();
@@ -583,12 +583,13 @@ impl Element for SelectableTextElement {
                 let local_end = selected.end.min(raw_range.end) - raw_range.start;
                 collect_selection_rects(
                     &wrapped,
-                    local_start,
-                    local_end,
-                    bounds.left(),
-                    bounds.top() + y_cursor,
-                    bounds.size.width,
-                    line_height,
+                    SelectionSpanGeom {
+                        local_start,
+                        local_end,
+                        origin: point(bounds.left(), bounds.top() + y_cursor),
+                        max_width: bounds.size.width,
+                        line_height,
+                    },
                     &mut selection_rects,
                 );
             }
@@ -666,17 +667,27 @@ impl Element for SelectableTextElement {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn collect_selection_rects(
-    wrapped: &WrappedLine,
+struct SelectionSpanGeom {
     local_start: usize,
     local_end: usize,
-    origin_x: Pixels,
-    origin_y: Pixels,
+    origin: Point<Pixels>,
     max_width: Pixels,
     line_height: Pixels,
+}
+
+fn collect_selection_rects(
+    wrapped: &WrappedLine,
+    span: SelectionSpanGeom,
     out: &mut Vec<Bounds<Pixels>>,
 ) {
+    let SelectionSpanGeom {
+        local_start,
+        local_end,
+        origin,
+        max_width,
+        line_height,
+    } = span;
+    let (origin_x, origin_y) = (origin.x, origin.y);
     let (Some(start_pt), Some(end_pt)) = (
         wrapped.position_for_index(local_start, line_height),
         wrapped.position_for_index(local_end, line_height),

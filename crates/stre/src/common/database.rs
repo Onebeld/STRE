@@ -41,72 +41,60 @@ pub fn open_database() -> Result<ResourceDatabase, String> {
     ResourceDatabase::open(&db_path).map_err(|e| e.to_string())
 }
 
+fn open_error(path: PathBuf, context: &str, err: impl std::fmt::Display) -> DatabaseStatus {
+    log::warn!("{context} '{}': {err}", path.display());
+    DatabaseStatus::OpenError {
+        path,
+        error: err.to_string(),
+    }
+}
+
 pub fn check_database_status() -> DatabaseStatus {
-    let Some(db_path) = get_database_path() else {
+    let Some(db_path) = get_database_path().filter(|p| p.is_file()) else {
         return DatabaseStatus::NotFound;
     };
 
-    if !db_path.is_file() {
+    let db = match ResourceDatabase::open(&db_path) {
+        Ok(db) => db,
+        Err(err) => return open_error(db_path, "Failed to open existing database", err),
+    };
+
+    let stats = match db.get_stats() {
+        Ok(stats) => stats,
+        Err(err) => return open_error(db_path, "Failed to read database stats from", err),
+    };
+
+    if stats.packages_count == 0 && stats.resources_count == 0 {
         return DatabaseStatus::NotFound;
     }
 
-    match ResourceDatabase::open(&db_path) {
-        Ok(db) => {
-            let stats = match db.get_stats() {
-                Ok(stats) => stats,
-                Err(err) => {
-                    log::warn!("Failed to read database stats from '{}': {}", db_path.display(), err);
-                    return DatabaseStatus::OpenError {
-                        path: db_path,
-                        error: err.to_string(),
-                    };
-                }
-            };
+    // Ensure newer schema tables (e.g. `addons`) exist on pre-existing databases.
+    if let Err(err) = db.get_addons() {
+        return open_error(db_path, "Database is missing expected tables", err);
+    }
 
-            if stats.packages_count == 0 && stats.resources_count == 0 {
-                return DatabaseStatus::NotFound;
-            }
+    let base_path = db.get_base_path().ok().flatten();
+    let db_game_version = db.get_game_version().ok().flatten();
 
-            // Ensure newer schema tables (e.g. `addons`) exist on pre-existing databases.
-            if let Err(err) = db.get_addons() {
-                log::warn!("Database '{}' is missing expected tables: {}", db_path.display(), err);
-                return DatabaseStatus::OpenError {
-                    path: db_path,
-                    error: err.to_string(),
-                };
-            }
+    let game_dir = base_path
+        .as_ref()
+        .filter(|p| p.is_dir())
+        .cloned()
+        .or_else(locate_sims4);
 
-            let base_path = db.get_base_path().ok().flatten();
-            let db_game_version = db.get_game_version().ok().flatten();
+    let current_game_version = game_dir.as_deref().and_then(get_game_version);
+    let version_mismatch = match (&db_game_version, &current_game_version) {
+        (Some(db_ver), Some(cur_ver)) => db_ver != cur_ver,
+        (None, Some(_)) => true,
+        _ => false,
+    };
 
-            let game_dir = base_path
-                .as_ref()
-                .filter(|p| p.is_dir())
-                .cloned()
-                .or_else(locate_sims4);
-
-            let current_game_version = game_dir.as_deref().and_then(get_game_version);
-            let version_mismatch = match (&db_game_version, &current_game_version) {
-                (Some(db_ver), Some(cur_ver)) => db_ver != cur_ver,
-                (None, Some(_)) => true,
-                _ => false,
-            };
-
-            DatabaseStatus::Ready {
-                path: db_path,
-                stats,
-                base_path,
-                db_game_version,
-                current_game_version,
-                version_mismatch,
-            }
-        }
-        Err(err) => {
-            log::warn!("Failed to open existing database '{}': {}", db_path.display(), err);
-            DatabaseStatus::OpenError {
-                path: db_path,
-                error: err.to_string(),
-            }
-        }
+    DatabaseStatus::Ready {
+        path: db_path,
+        stats,
+        base_path,
+        db_game_version,
+        current_game_version,
+        version_mismatch,
     }
 }

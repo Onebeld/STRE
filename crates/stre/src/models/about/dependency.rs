@@ -48,7 +48,7 @@ pub struct Dependency {
 }
 
 impl IntoView for Dependency {
-    fn build_ui(&self, window: &mut Window, cx: &App) -> AnyElement {
+    fn build_ui(&self, _window: &mut Window, cx: &App) -> AnyElement {
         let theme = cx.global::<AppTheme>();
         
         let is_no_link = self.link.is_none();
@@ -89,7 +89,7 @@ impl IntoView for Dependency {
                             .icon(AppIcons::LINK.view().size(spx(18.0)))
                             .disabled(is_no_link)
                             .when_some(self.link, |e, link| {
-                                e.on_click(|e, window, cx| {
+                                e.on_click(|_, _, cx| {
                                     cx.open_url(link);
                                 })
                             })

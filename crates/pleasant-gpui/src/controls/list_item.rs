@@ -22,6 +22,7 @@ use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::{impl_corner_radius, impl_disableable, impl_styled};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
+use crate::typography::{TextRole, TypographyExt};
 use crate::utils::callbacks::SelectHandler;
 use crate::utils::color::lerp_color;
 use crate::utils::elements::ElementIdExt;
@@ -301,7 +302,7 @@ impl RenderOnce for PleasantListItem {
             .relative()
             .flex()
             .items_center()
-            .text_size(spx(14.0))
+            .text_role(TextRole::Body)
             .text_color(text_primary)
             .map(|this| match self.preset {
                 ListItemPreset::ListBox => this.min_w(spx(88.0)).min_h(spx(40.0)).p(spx(2.0)),

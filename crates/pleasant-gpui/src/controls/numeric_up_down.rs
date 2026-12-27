@@ -236,9 +236,10 @@ impl RenderOnce for PleasantNumericUpDown {
             let on_change = self.on_change.clone();
             let format_string = format_string.clone();
             move |window: &mut Window, cx: &mut App| {
-                let raw = input_entity.read(cx).value().clone();
-                let parsed =
-                    parse_formatted_numeric_input(&raw, min, max, clip, format_string.as_deref());
+                let parsed = {
+                    let raw = input_entity.read(cx).value();
+                    parse_formatted_numeric_input(&raw, min, max, clip, format_string.as_deref())
+                };
                 let prev = state.read(cx).internal_value;
                 let formatted = parsed
                     .map(|v| format_display_number(v, decimals, format_string.as_deref()))
@@ -307,24 +308,23 @@ impl RenderOnce for PleasantNumericUpDown {
             let increment = self.increment;
             let format_string = format_string.clone();
             move |dir: SpinDirection, window: &mut Window, cx: &mut App| {
-                let raw = input_entity.read(cx).value().clone();
-                let base =
+                let base = {
+                    let raw = input_entity.read(cx).value();
                     parse_formatted_numeric_input(&raw, min, max, clip, format_string.as_deref())
-                        .or(current_value)
-                        .unwrap_or(0.0);
+                }
+                .or(current_value)
+                .unwrap_or(0.0);
                 let next = step_numeric_value(base, dir, increment, min, max, clip);
                 let formatted = format_display_number(next, decimals, format_string.as_deref());
 
                 input_entity.update(cx, |s, cx| s.set_value(formatted, window, cx));
-                if !controlled {
-                    state.update(cx, |s, cx| {
+                state.update(cx, |s, cx| {
+                    s.last_synced = Some(next);
+                    if !controlled {
                         s.internal_value = Some(next);
-                        s.last_synced = Some(next);
                         cx.notify();
-                    });
-                } else {
-                    state.update(cx, |s, _| s.last_synced = Some(next));
-                }
+                    }
+                });
                 if let Some(ref cb) = on_change {
                     cb(Some(next), window, cx);
                 }

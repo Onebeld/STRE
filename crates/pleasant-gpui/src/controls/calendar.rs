@@ -19,7 +19,7 @@
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::constants::{
-    CONTROL_CORNER_RADIUS, DISABLED_OPACITY, FONT_SIZE, NORMAL_TRANSITION,
+    CONTROL_CORNER_RADIUS, DISABLED_OPACITY, NORMAL_TRANSITION,
 };
 use crate::controls::button::app_bar_icon_button;
 use crate::effects::ripple::{RippleConfig, RippleExt};
@@ -27,6 +27,7 @@ use crate::icons::PleasantIcon;
 use crate::{impl_corner_radius, impl_disableable, impl_styled};
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
+use crate::typography::{TextRole, TypographyExt};
 use crate::utils::callbacks::{SharedValueHandler, ValueHandler};
 use crate::utils::color::lerp_color;
 use crate::utils::date_time::{DateRange, PleasantDate};
@@ -221,314 +222,65 @@ impl RenderOnce for PleasantCalendar {
             .first_day_of_week
             .unwrap_or_else(PleasantDate::localized_first_day_of_week);
 
-        let min_date = self.min_date;
-        let max_date = self.max_date;
-        let blackout_dates = self.blackout_dates;
-        let is_date_blackout = move |date: PleasantDate| -> bool {
-            if let Some(min) = min_date
-                && date < min
-            {
-                return true;
-            }
-            if let Some(max) = max_date
-                && date > max
-            {
-                return true;
-            }
-            blackout_dates.iter().any(|r| r.contains(date))
-        };
-
         let on_select: Option<SharedValueHandler<PleasantDate>> =
             self.on_select.map(std::rc::Rc::from);
 
-        let header_title: SharedString = match mode {
-            CalendarDisplayMode::Month => format!(
-                "{} {}",
-                PleasantDate::localized_month_name(display.month),
-                display.year
-            )
-            .into(),
-            CalendarDisplayMode::Year => display.year.to_string().into(),
-            CalendarDisplayMode::Decade => {
-                let start = decade_start(display.year);
-                format!("{start}\u{2013}{}", start + 9).into()
-            }
-        };
-
-        let theme = cx.global::<AppTheme>();
-        let is_dark = theme.is_dark;
-        let bg = theme.colors.background_color_1();
-        let c2: Hsla = theme.colors.control_color_2().into();
-        let c3: Hsla = theme.colors.control_color_3().into();
-        let border_color = theme.colors.control_border_color();
-        let text_primary: Hsla = theme.colors.text_color_1().into();
-        let text_muted: Hsla = theme.colors.text_color_3().into();
-        let accent = *cx.global::<SystemAccent>();
-        let selected_accent_text: Hsla = if is_dark {
-            accent.light_2.into()
-        } else {
-            accent.color.into()
-        };
-
-        let header_row = {
-            let title_id = self.id.with_suffix("header-btn");
-            let (ptr_state, ptr) =
-                use_pointer_state(title_id.with_suffix("ptr"), self.disabled, window, cx);
-            let hover_p = use_bool_transition(
-                title_id.with_suffix("hover"),
-                ptr.is_hot(),
-                (NORMAL_TRANSITION, PleasantEasing::EaseInOut),
-                window,
-                cx,
-            );
-            let can_zoom_out = !self.disabled && mode != CalendarDisplayMode::Decade;
-            let title_bg = if ptr.pressed && can_zoom_out {
-                c3
-            } else if can_zoom_out {
-                lerp_color(Hsla::transparent_black(), c2, hover_p)
-            } else {
-                Hsla::transparent_black()
-            };
-
-            let state_zoom = state.clone();
-            let title_btn = div()
-                .id(title_id.clone())
-                .flex_1()
-                .h_full()
-                .flex()
-                .items_center()
-                .justify_start()
-                .pl(spx(12.0))
-                .rounded(CONTROL_CORNER_RADIUS)
-                .bg(title_bg)
-                .text_size(FONT_SIZE)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if self.disabled { text_muted } else { text_primary })
-                .child(header_title)
-                .when(can_zoom_out, |el| {
-                    el.cursor_pointer()
-                        .track_pointer(&ptr_state)
-                        .with_ripple(title_id.with_suffix("ripple"), RippleConfig::new(c3), window, cx)
-                        .on_click(move |_, _, cx| {
-                            state_zoom.update(cx, |s, cx| {
-                                s.mode = match s.mode {
-                                    CalendarDisplayMode::Month => CalendarDisplayMode::Year,
-                                    CalendarDisplayMode::Year | CalendarDisplayMode::Decade => {
-                                        CalendarDisplayMode::Decade
-                                    }
-                                };
-                                cx.notify();
-                            });
-                        })
-                });
-
-            let state_prev = state.clone();
-            let prev_btn = render_nav_arrow_btn(
-                self.id.with_suffix("prev"),
-                0.0,
-                self.disabled,
-                move |_, cx| {
-                    state_prev.update(cx, |s, cx| {
-                        s.display_date = match s.mode {
-                            CalendarDisplayMode::Month => s.display_date.add_months(-1),
-                            CalendarDisplayMode::Year => s.display_date.add_months(-12),
-                            CalendarDisplayMode::Decade => s.display_date.add_months(-120),
-                        };
-                        cx.notify();
-                    });
-                },
-                window,
-                cx,
-            );
-
-            let state_next = state.clone();
-            let next_btn = render_nav_arrow_btn(
-                self.id.with_suffix("next"),
-                180.0,
-                self.disabled,
-                move |_, cx| {
-                    state_next.update(cx, |s, cx| {
-                        s.display_date = match s.mode {
-                            CalendarDisplayMode::Month => s.display_date.add_months(1),
-                            CalendarDisplayMode::Year => s.display_date.add_months(12),
-                            CalendarDisplayMode::Decade => s.display_date.add_months(120),
-                        };
-                        cx.notify();
-                    });
-                },
-                window,
-                cx,
-            );
-
-            h_stack()
-                .h(spx(40.0))
-                .gap(spx(2.0))
-                .child(title_btn)
-                .child(prev_btn)
-                .child(next_btn)
-        };
+        let palette = CalendarPalette::resolve(cx);
+        let header_row = render_calendar_header(
+            &self.id,
+            mode,
+            display,
+            self.disabled,
+            palette,
+            state.clone(),
+            window,
+            cx,
+        );
 
         let body = match mode {
-            CalendarDisplayMode::Month => {
-                let day_names = PleasantDate::localized_day_short_names(first_day_of_week);
-                let day_header = h_stack().h(spx(38.0)).children(day_names.into_iter().map(|name| {
-                    center()
-                        .flex_1()
-                        .h_full()
-                        .text_size(spx(12.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(text_primary)
-                        .child(name)
-                }));
-
-                let cells = build_month_grid(display.year, display.month, first_day_of_week);
-                let mut rows = Vec::with_capacity(6);
-                for row_idx in 0..6 {
-                    let row_cells = (0..7).map(|col_idx| {
-                        let cell_idx = row_idx * 7 + col_idx;
-                        let cell_date = cells[cell_idx];
-                        let is_inactive =
-                            cell_date.month != display.month || cell_date.year != display.year;
-                        let is_blackout = is_date_blackout(cell_date);
-                        let is_today = self.is_today_highlighted && cell_date == today;
-                        let is_selected = selected == Some(cell_date);
-                        let cell_disabled = self.disabled || is_blackout;
-
-                        let cell_id = self.id.with_suffix("day").with_index(cell_idx);
-                        let (ptr_state, ptr) =
-                            use_pointer_state(cell_id.with_suffix("ptr"), cell_disabled, window, cx);
-                        let hover_p = use_bool_transition(
-                            cell_id.with_suffix("hover"),
-                            ptr.is_hot(),
-                            (NORMAL_TRANSITION, PleasantEasing::EaseInOut),
-                            window,
-                            cx,
-                        );
-
-                        let base_fg = if is_inactive { text_muted } else { text_primary };
-                        let cell_fg = if is_today {
-                            Hsla::from(accent.foreground)
-                        } else if is_selected && !is_blackout {
-                            selected_accent_text
-                        } else if is_inactive && ptr.hovered && !cell_disabled {
-                            text_primary
-                        } else {
-                            base_fg
-                        };
-
-                        let hover_bg = if ptr.pressed {
-                            c3
-                        } else {
-                            lerp_color(Hsla::transparent_black(), c2, hover_p)
-                        };
-
-                        let today_bg = if ptr.pressed {
-                            Hsla::from(accent.color).opacity(0.8)
-                        } else {
-                            lerp_color(
-                                Hsla::from(accent.color),
-                                Hsla::from(accent.hover),
-                                hover_p,
-                            )
-                        };
-
-                        let inner = if is_today {
-                            center()
-                                .size_full()
-                                .rounded_full()
-                                .bg(today_bg)
-                                .text_color(cell_fg)
-                                .child(cell_date.day.to_string())
-                                .into_any_element()
-                        } else {
-                            center()
-                                .size_full()
-                                .text_color(cell_fg)
-                                .child(cell_date.day.to_string())
-                                .into_any_element()
-                        };
-
-                        div()
-                            .id(cell_id.clone())
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(spx(40.0))
-                            .m(spx(2.0))
-                            .rounded_full()
-                            .text_size(FONT_SIZE)
-                            .font_weight(if is_today || is_selected || !is_inactive {
-                                FontWeight::SEMIBOLD
-                            } else {
-                                FontWeight::NORMAL
-                            })
-                            .when(is_blackout, |el| {
-                                el.border_1()
-                                    .border_color(border_color)
-                                    .opacity(DISABLED_OPACITY)
-                            })
-                            .when(!is_blackout && !is_today, |el| el.bg(hover_bg))
-                            .when(is_selected && is_today, |el| {
-                                el.p(spx(2.0))
-                                    .border_1()
-                                    .border_color(Hsla::from(accent.color))
-                            })
-                            .when(is_selected && !is_today, |el| {
-                                el.border_1().border_color(Hsla::from(accent.color))
-                            })
-                            .when(!cell_disabled, |el| {
-                                let state_click = state.clone();
-                                let on_select_click = on_select.clone();
-                                el.cursor_pointer()
-                                    .track_pointer(&ptr_state)
-                                    .with_ripple(
-                                        cell_id.with_suffix("ripple"),
-                                        RippleConfig::new(c3).pill(),
-                                        window,
-                                        cx,
-                                    )
-                                    .on_click(move |_, window, cx| {
-                                        state_click.update(cx, |s, cx| {
-                                            if !controlled {
-                                                s.selected = Some(cell_date);
-                                            }
-                                            s.display_date = cell_date;
-                                            cx.notify();
-                                        });
-                                        if let Some(cb) = &on_select_click {
-                                            cb(cell_date, window, cx);
-                                        }
-                                    })
-                            })
-                            .when(cell_disabled, |el| el.cursor_not_allowed())
-                            .child(inner)
-                    });
-
-                    rows.push(h_stack().children(row_cells));
-                }
-
-                v_stack()
-                    .min_h(spx(290.0))
-                    .child(day_header)
-                    .children(rows)
-                    .into_any_element()
-            }
+            CalendarDisplayMode::Month => render_month_grid(
+                &self.id,
+                MonthGridParams {
+                    display,
+                    selected,
+                    today,
+                    first_day_of_week,
+                    is_today_highlighted: self.is_today_highlighted,
+                    disabled: self.disabled,
+                    controlled,
+                    min_date: self.min_date,
+                    max_date: self.max_date,
+                    blackout_dates: &self.blackout_dates,
+                },
+                palette,
+                state.clone(),
+                on_select,
+                window,
+                cx,
+            ),
             CalendarDisplayMode::Year => render_zoom_grid(3, 4, window, cx, |idx, window, cx| {
                 let month = (idx + 1) as u8;
                 let is_current = self.is_today_highlighted
                     && display.year == today.year
                     && month == today.month;
-                let is_selected = selected
-                    .is_some_and(|d| d.year == display.year && d.month == month);
+                let is_selected =
+                    selected.is_some_and(|d| d.year == display.year && d.month == month);
                 let state_click = state.clone();
 
-                render_large_calendar_button(
-                    self.id.with_suffix("month").with_index(month as usize),
-                    PleasantDate::localized_month_short_name(month).into(),
-                    is_selected,
-                    is_current,
-                    false,
-                    self.disabled,
+                render_calendar_cell(
+                    CalendarCellSpec {
+                        id: self.id.with_suffix("month").with_index(month as usize),
+                        label: PleasantDate::localized_month_short_name(month).into(),
+                        size_px: 70.0,
+                        margin_px: 1.0,
+                        selected: is_selected,
+                        is_current,
+                        muted: false,
+                        blackout: false,
+                        disabled: self.disabled,
+                        bold_when_active: false,
+                    },
+                    palette,
                     move |_, cx| {
                         state_click.update(cx, |s, cx| {
                             s.display_date = PleasantDate::clamped(
@@ -553,13 +305,20 @@ impl RenderOnce for PleasantCalendar {
                     let is_selected = selected.is_some_and(|d| d.year == year);
                     let state_click = state.clone();
 
-                    render_large_calendar_button(
-                        self.id.with_suffix("year").with_index(idx),
-                        year.to_string().into(),
-                        is_selected,
-                        is_current,
-                        is_outer,
-                        self.disabled,
+                    render_calendar_cell(
+                        CalendarCellSpec {
+                            id: self.id.with_suffix("year").with_index(idx),
+                            label: year.to_string().into(),
+                            size_px: 70.0,
+                            margin_px: 1.0,
+                            selected: is_selected,
+                            is_current,
+                            muted: is_outer,
+                            blackout: false,
+                            disabled: self.disabled,
+                            bold_when_active: false,
+                        },
+                        palette,
                         move |_, cx| {
                             state_click.update(cx, |s, cx| {
                                 s.display_date = PleasantDate::clamped(
@@ -582,15 +341,276 @@ impl RenderOnce for PleasantCalendar {
             .min_w(spx(294.0))
             .p(spx(6.0))
             .rounded(self.corner_radius)
-            .bg(bg)
+            .bg(palette.bg)
             .border_1()
-            .border_color(border_color)
+            .border_color(palette.border_color)
             .disabled_style(self.disabled)
             .child(header_row)
             .child(body);
         root.style().refine(&self.style);
         root
     }
+}
+
+#[derive(Clone, Copy)]
+struct CalendarPalette {
+    bg: Hsla,
+    c2: Hsla,
+    c3: Hsla,
+    border_color: Hsla,
+    text_primary: Hsla,
+    text_muted: Hsla,
+    accent: SystemAccent,
+    selected_accent_text: Hsla,
+}
+
+impl CalendarPalette {
+    fn resolve(cx: &App) -> Self {
+        let theme = cx.global::<AppTheme>();
+        let accent = *cx.global::<SystemAccent>();
+        Self {
+            bg: theme.colors.background_color_1().into(),
+            c2: theme.colors.control_color_2().into(),
+            c3: theme.colors.control_color_3().into(),
+            border_color: theme.colors.control_border_color().into(),
+            text_primary: theme.colors.text_color_1().into(),
+            text_muted: theme.colors.text_color_3().into(),
+            accent,
+            selected_accent_text: if theme.is_dark {
+                accent.light_2.into()
+            } else {
+                accent.color.into()
+            },
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_calendar_header(
+    id: &ElementId,
+    mode: CalendarDisplayMode,
+    display: PleasantDate,
+    disabled: bool,
+    palette: CalendarPalette,
+    state: Entity<CalendarViewState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let header_title: SharedString = match mode {
+        CalendarDisplayMode::Month => format!(
+            "{} {}",
+            PleasantDate::localized_month_name(display.month),
+            display.year
+        )
+        .into(),
+        CalendarDisplayMode::Year => display.year.to_string().into(),
+        CalendarDisplayMode::Decade => {
+            let start = decade_start(display.year);
+            format!("{start}\u{2013}{}", start + 9).into()
+        }
+    };
+
+    let title_id = id.with_suffix("header-btn");
+    let (ptr_state, ptr) = use_pointer_state(title_id.with_suffix("ptr"), disabled, window, cx);
+    let hover_p = use_bool_transition(
+        title_id.with_suffix("hover"),
+        ptr.is_hot(),
+        (NORMAL_TRANSITION, PleasantEasing::EaseInOut),
+        window,
+        cx,
+    );
+    let can_zoom_out = !disabled && mode != CalendarDisplayMode::Decade;
+    let title_bg = if ptr.pressed && can_zoom_out {
+        palette.c3
+    } else if can_zoom_out {
+        lerp_color(Hsla::transparent_black(), palette.c2, hover_p)
+    } else {
+        Hsla::transparent_black()
+    };
+
+    let state_zoom = state.clone();
+    let title_btn = div()
+        .id(title_id.clone())
+        .flex_1()
+        .h_full()
+        .flex()
+        .items_center()
+        .justify_start()
+        .pl(spx(12.0))
+        .rounded(CONTROL_CORNER_RADIUS)
+        .bg(title_bg)
+        .text_role(TextRole::BodyStrong)
+        .text_color(if disabled {
+            palette.text_muted
+        } else {
+            palette.text_primary
+        })
+        .child(header_title)
+        .when(can_zoom_out, |el| {
+            el.cursor_pointer()
+                .track_pointer(&ptr_state)
+                .with_ripple(
+                    title_id.with_suffix("ripple"),
+                    RippleConfig::new(palette.c3),
+                    window,
+                    cx,
+                )
+                .on_click(move |_, _, cx| {
+                    state_zoom.update(cx, |s, cx| {
+                        s.mode = match s.mode {
+                            CalendarDisplayMode::Month => CalendarDisplayMode::Year,
+                            CalendarDisplayMode::Year | CalendarDisplayMode::Decade => {
+                                CalendarDisplayMode::Decade
+                            }
+                        };
+                        cx.notify();
+                    });
+                })
+        });
+
+    let state_prev = state.clone();
+    let prev_btn = render_nav_arrow_btn(
+        id.with_suffix("prev"),
+        0.0,
+        disabled,
+        move |_, cx| {
+            state_prev.update(cx, |s, cx| {
+                s.display_date = match s.mode {
+                    CalendarDisplayMode::Month => s.display_date.add_months(-1),
+                    CalendarDisplayMode::Year => s.display_date.add_months(-12),
+                    CalendarDisplayMode::Decade => s.display_date.add_months(-120),
+                };
+                cx.notify();
+            });
+        },
+        window,
+        cx,
+    );
+
+    let next_btn = render_nav_arrow_btn(
+        id.with_suffix("next"),
+        180.0,
+        disabled,
+        move |_, cx| {
+            state.update(cx, |s, cx| {
+                s.display_date = match s.mode {
+                    CalendarDisplayMode::Month => s.display_date.add_months(1),
+                    CalendarDisplayMode::Year => s.display_date.add_months(12),
+                    CalendarDisplayMode::Decade => s.display_date.add_months(120),
+                };
+                cx.notify();
+            });
+        },
+        window,
+        cx,
+    );
+
+    h_stack()
+        .h(spx(40.0))
+        .gap(spx(2.0))
+        .child(title_btn)
+        .child(prev_btn)
+        .child(next_btn)
+}
+
+struct MonthGridParams<'a> {
+    display: PleasantDate,
+    selected: Option<PleasantDate>,
+    today: PleasantDate,
+    first_day_of_week: u8,
+    is_today_highlighted: bool,
+    disabled: bool,
+    controlled: bool,
+    min_date: Option<PleasantDate>,
+    max_date: Option<PleasantDate>,
+    blackout_dates: &'a [DateRange],
+}
+
+impl MonthGridParams<'_> {
+    fn is_date_blackout(&self, date: PleasantDate) -> bool {
+        self.min_date.is_some_and(|min| date < min)
+            || self.max_date.is_some_and(|max| date > max)
+            || self.blackout_dates.iter().any(|r| r.contains(date))
+    }
+}
+
+fn render_month_grid(
+    id: &ElementId,
+    params: MonthGridParams<'_>,
+    palette: CalendarPalette,
+    state: Entity<CalendarViewState>,
+    on_select: Option<SharedValueHandler<PleasantDate>>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let day_names = PleasantDate::localized_day_short_names(params.first_day_of_week);
+    let day_header = h_stack().h(spx(38.0)).children(day_names.into_iter().map(|name| {
+        center()
+            .flex_1()
+            .h_full()
+            .text_role(TextRole::CaptionStrong)
+            .font_weight(FontWeight::BOLD)
+            .text_color(palette.text_primary)
+            .child(name)
+    }));
+
+    let cells = build_month_grid(
+        params.display.year,
+        params.display.month,
+        params.first_day_of_week,
+    );
+    let rows = cells.as_chunks::<7>().0.iter().enumerate().map(|(row_idx, week)| {
+        let row_cells = week.iter().enumerate().map(|(col_idx, &cell_date)| {
+            let cell_idx = row_idx * 7 + col_idx;
+            let is_inactive =
+                cell_date.month != params.display.month || cell_date.year != params.display.year;
+            let blackout = params.is_date_blackout(cell_date);
+            let is_current = params.is_today_highlighted && cell_date == params.today;
+            let is_selected = params.selected == Some(cell_date);
+            let cell_disabled = params.disabled || blackout;
+            let state_click = state.clone();
+            let on_select_click = on_select.clone();
+            let controlled = params.controlled;
+
+            render_calendar_cell(
+                CalendarCellSpec {
+                    id: id.with_suffix("day").with_index(cell_idx),
+                    label: cell_date.day.to_string().into(),
+                    size_px: 40.0,
+                    margin_px: 2.0,
+                    selected: is_selected,
+                    is_current,
+                    muted: is_inactive,
+                    blackout,
+                    disabled: cell_disabled,
+                    bold_when_active: true,
+                },
+                palette,
+                move |window, cx| {
+                    state_click.update(cx, |s, cx| {
+                        if !controlled {
+                            s.selected = Some(cell_date);
+                        }
+                        s.display_date = cell_date;
+                        cx.notify();
+                    });
+                    if let Some(cb) = &on_select_click {
+                        cb(cell_date, window, cx);
+                    }
+                },
+                window,
+                cx,
+            )
+        });
+
+        h_stack().children(row_cells)
+    });
+
+    v_stack()
+        .min_h(spx(290.0))
+        .child(day_header)
+        .children(rows)
+        .into_any_element()
 }
 
 fn render_zoom_grid(
@@ -600,14 +620,10 @@ fn render_zoom_grid(
     cx: &mut App,
     mut build_cell: impl FnMut(usize, &mut Window, &mut App) -> Stateful<Div>,
 ) -> AnyElement {
-    let mut rows = Vec::with_capacity(row_count);
-    for row_idx in 0..row_count {
-        let row_cells = (0..col_count).map(|col_idx| {
-            let idx = row_idx * col_count + col_idx;
-            build_cell(idx, window, cx)
-        });
-        rows.push(h_stack().justify_around().children(row_cells));
-    }
+    let rows = (0..row_count).map(|row_idx| {
+        let row_cells = (0..col_count).map(|col_idx| build_cell(row_idx * col_count + col_idx, window, cx));
+        h_stack().justify_around().children(row_cells)
+    });
 
     v_stack()
         .min_h(spx(290.0))
@@ -641,102 +657,114 @@ fn render_nav_arrow_btn(
     .h(spx(36.0))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_large_calendar_button(
+struct CalendarCellSpec {
     id: ElementId,
     label: SharedString,
+    size_px: f32,
+    margin_px: f32,
     selected: bool,
     is_current: bool,
     muted: bool,
+    blackout: bool,
     disabled: bool,
+    bold_when_active: bool,
+}
+
+fn render_calendar_cell(
+    spec: CalendarCellSpec,
+    palette: CalendarPalette,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    let (ptr_state, ptr) = use_pointer_state(id.with_suffix("ptr"), disabled, window, cx);
+    let (ptr_state, ptr) = use_pointer_state(spec.id.with_suffix("ptr"), spec.disabled, window, cx);
     let hover_p = use_bool_transition(
-        id.with_suffix("hover"),
+        spec.id.with_suffix("hover"),
         ptr.is_hot(),
         (NORMAL_TRANSITION, PleasantEasing::EaseInOut),
         window,
         cx,
     );
 
-    let theme = cx.global::<AppTheme>();
-    let accent = *cx.global::<SystemAccent>();
-    let c2: Hsla = theme.colors.control_color_2().into();
-    let c3: Hsla = theme.colors.control_color_3().into();
-    let selected_accent_text: Hsla = if theme.is_dark {
-        accent.light_2.into()
+    let fg = if spec.is_current {
+        Hsla::from(palette.accent.foreground)
+    } else if spec.selected && !spec.blackout {
+        palette.selected_accent_text
+    } else if spec.muted && (!spec.bold_when_active || !(ptr.hovered && !spec.disabled)) {
+        palette.text_muted
     } else {
-        accent.color.into()
-    };
-
-    let fg = if is_current {
-        Hsla::from(accent.foreground)
-    } else if selected {
-        selected_accent_text
-    } else if muted {
-        theme.colors.text_color_3().into()
-    } else {
-        theme.colors.text_color_1().into()
+        palette.text_primary
     };
 
     let hover_bg = if ptr.pressed {
-        c3
+        palette.c3
     } else {
-        lerp_color(Hsla::transparent_black(), c2, hover_p)
+        lerp_color(Hsla::transparent_black(), palette.c2, hover_p)
     };
 
     let current_bg = if ptr.pressed {
-        Hsla::from(accent.color).opacity(0.8)
+        Hsla::from(palette.accent.color).opacity(0.8)
     } else {
-        lerp_color(Hsla::from(accent.color), Hsla::from(accent.hover), hover_p)
+        lerp_color(
+            Hsla::from(palette.accent.color),
+            Hsla::from(palette.accent.hover),
+            hover_p,
+        )
     };
 
-    let inner = if is_current {
-        center()
-            .size_full()
-            .rounded_full()
-            .bg(current_bg)
-            .text_color(fg)
-            .child(label)
-            .into_any_element()
+    let inner = center()
+        .size_full()
+        .when(spec.is_current, |d| d.rounded_full().bg(current_bg))
+        .text_color(fg)
+        .child(spec.label);
+
+    let font_weight = if !spec.bold_when_active
+        || spec.is_current
+        || spec.selected
+        || !spec.muted
+    {
+        FontWeight::SEMIBOLD
     } else {
-        center()
-            .size_full()
-            .text_color(fg)
-            .child(label)
-            .into_any_element()
+        FontWeight::NORMAL
     };
 
     div()
-        .id(id.clone())
+        .id(spec.id.clone())
         .flex()
         .items_center()
         .justify_center()
-        .size(spx(70.0))
-        .m(spx(1.0))
+        .size(spx(spec.size_px))
+        .m(spx(spec.margin_px))
         .rounded_full()
-        .text_size(FONT_SIZE)
-        .font_weight(FontWeight::SEMIBOLD)
-        .when(!is_current, |el| el.bg(hover_bg))
-        .when(selected && is_current, |el| {
-            el.p(spx(2.0))
-                .border_1()
-                .border_color(Hsla::from(accent.color))
+        .text_role(TextRole::Body)
+        .font_weight(font_weight)
+        .when(spec.blackout, |el| {
+            el.border_1()
+                .border_color(palette.border_color)
+                .opacity(DISABLED_OPACITY)
         })
-        .when(selected && !is_current, |el| {
-            el.border_1().border_color(Hsla::from(accent.color))
+        .when(!spec.blackout && !spec.is_current, |el| el.bg(hover_bg))
+        .when(spec.selected, |el| {
+            el.when(spec.is_current, |d| d.p(spx(2.0)))
+                .border_1()
+                .border_color(Hsla::from(palette.accent.color))
         })
         .child(inner)
-        .when(!disabled, |el| {
-            el.cursor_pointer()
-                .track_pointer(&ptr_state)
-                .with_ripple(id.with_suffix("ripple"), RippleConfig::new(c3).pill(), window, cx)
-                .on_click(move |_, window, cx| on_click(window, cx))
+        .map(|el| {
+            if spec.disabled {
+                el.cursor_not_allowed()
+            } else {
+                el.cursor_pointer()
+                    .track_pointer(&ptr_state)
+                    .with_ripple(
+                        spec.id.with_suffix("ripple"),
+                        RippleConfig::new(palette.c3).pill(),
+                        window,
+                        cx,
+                    )
+                    .on_click(move |_, window, cx| on_click(window, cx))
+            }
         })
-        .when(disabled, |el| el.cursor_not_allowed())
 }
 
 #[cfg(test)]

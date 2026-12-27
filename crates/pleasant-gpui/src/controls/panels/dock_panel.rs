@@ -146,8 +146,7 @@ impl RenderOnce for DockPanel {
             let docked = div()
                 .flex_none()
                 .flex()
-                .when(is_horizontal, |d| d.flex_row())
-                .when(!is_horizontal, |d| d.flex_col())
+                .map(|d| if is_horizontal { d.flex_row() } else { d.flex_col() })
                 .child(entry.element);
 
             let spacing = if is_horizontal {
@@ -161,8 +160,7 @@ impl RenderOnce for DockPanel {
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
-                .when(is_horizontal, |d| d.flex_row())
-                .when(!is_horizontal, |d| d.flex_col())
+                .map(|d| if is_horizontal { d.flex_row() } else { d.flex_col() })
                 .when(has_remaining, |this| {
                     this.when_some(spacing, |d, g| d.gap(g))
                 });

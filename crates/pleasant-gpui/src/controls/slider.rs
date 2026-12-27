@@ -243,16 +243,8 @@ impl RenderOnce for PleasantSlider {
             cx,
         );
 
-        let theme = cx.global::<AppTheme>().clone();
-        let accent = *cx.global::<SystemAccent>();
         let is_horizontal = self.orientation == SliderOrientation::Horizontal;
-
-        let track_bg = theme.colors.control_color_3();
-        let fill_bg = if is_hot { accent.light_3 } else { accent.light_2 };
-        let thumb_inner_color = if is_hot { accent.light_2 } else { accent.light_1 };
-        let thumb_outer_bg = theme.colors.control_color_1();
-        let thumb_outer_border = theme.colors.control_border_color();
-        let tick_color: Hsla = accent.light_1.into();
+        let palette = SliderPalette::resolve(is_hot, cx);
 
         let step = self.step;
         let tick_freq = self.tick_frequency;
@@ -260,11 +252,11 @@ impl RenderOnce for PleasantSlider {
         let ticks = self.ticks;
         let on_change = self.on_change;
 
-        let apply_value = {
+        let apply_value: SharedValueHandler<f64> = {
             let state = state.clone();
             let ticks = ticks.clone();
             let on_change = on_change.clone();
-            move |next_raw: f64, window: &mut Window, cx: &mut App| {
+            Rc::new(move |next_raw: f64, window: &mut Window, cx: &mut App| {
                 let snapped = snap_slider_value(
                     next_raw,
                     min,
@@ -292,208 +284,25 @@ impl RenderOnce for PleasantSlider {
                 {
                     cb(snapped, window, cx);
                 }
-            }
+            })
         };
 
-        let track_state = state.clone();
-        let drag_state = state.clone();
-        let drag_apply = apply_value.clone();
-        let disabled = self.disabled;
-
-        let track_observer = canvas(
-            move |bounds, _window, cx| {
-                if track_state.read(cx).track_bounds != Some(bounds) {
-                    track_state.update(cx, |s, _| s.track_bounds = Some(bounds));
-                }
-            },
-            move |bounds, _, window, cx| {
-                if disabled || !drag_state.read(cx).is_dragging {
-                    return;
-                }
-
-                let move_apply = drag_apply.clone();
-                let end_state = drag_state.clone();
-                register_window_drag(
-                    move |cx| drag_state.read(cx).is_dragging,
-                    move |event, window, cx| {
-                        let next_ratio = position_to_ratio(
-                            event.position,
-                            bounds,
-                            is_horizontal,
-                            window_rem_scale(window),
-                        );
-                        move_apply(ratio_to_value(next_ratio, min, max), window, cx);
-                    },
-                    move |_, _window, cx| {
-                        end_state.update(cx, |s, cx| {
-                            if s.is_dragging {
-                                s.is_dragging = false;
-                                cx.notify();
-                            }
-                        });
-                    },
-                    window,
-                );
-            },
-        )
-            .absolute()
-            .inset_0()
-            .size_full();
-
-        let thumb_element = center()
-            .size(spx(THUMB_OUTER_SIZE))
-            .rounded_full()
-            .border_1()
-            .border_color(thumb_outer_border)
-            .bg(thumb_outer_bg)
-            .child(
-                div()
-                    .size(spx(THUMB_INNER_BASE * thumb_scale))
-                    .rounded_full()
-                    .bg(thumb_inner_color),
-            );
-
-        let rail_content = div()
-            .relative()
-            .size_full()
-            .when(is_horizontal, |this| this.flex().items_center())
-            .when(!is_horizontal, |this| this.flex().justify_center())
-            .child(
-                div()
-                    .relative()
-                    .overflow_hidden()
-                    .rounded(spx(2.0))
-                    .bg(track_bg)
-                    .when(is_horizontal, |this| {
-                        this.w_full().h(spx(TRACK_THICKNESS))
-                    })
-                    .when(!is_horizontal, |this| {
-                        this.h_full().w(spx(TRACK_THICKNESS))
-                    })
-                    .child(
-                        div()
-                            .absolute()
-                            .rounded(spx(2.0))
-                            .bg(fill_bg)
-                            .when(is_horizontal, |this| {
-                                this.top_0().bottom_0().left_0().w(relative(ratio))
-                            })
-                            .when(!is_horizontal, |this| {
-                                this.left_0().right_0().bottom_0().h(relative(ratio))
-                            }),
-                    ),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .when(is_horizontal, |this| {
-                        this.top_0()
-                            .bottom_0()
-                            .left(relative(ratio))
-                            .ml(spx(-THUMB_OUTER_SIZE * 0.5))
-                            .flex()
-                            .items_center()
-                    })
-                    .when(!is_horizontal, |this| {
-                        this.left_0()
-                            .right_0()
-                            .bottom(relative(ratio))
-                            .mb(spx(-THUMB_OUTER_SIZE * 0.5))
-                            .flex()
-                            .justify_center()
-                    })
-                    .child(thumb_element),
-            );
-
-        let track_area = div()
-            .id(self.id.with_suffix("track"))
-            .relative()
-            .when(is_horizontal, |this| {
-                this.w_full().h(spx(THUMB_OUTER_SIZE))
-            })
-            .when(!is_horizontal, |this| {
-                this.h_full().w(spx(THUMB_OUTER_SIZE))
-            })
-            .child(
-                div()
-                    .size_full()
-                    .when(is_horizontal, |this| this.px(spx(THUMB_OUTER_SIZE * 0.5)))
-                    .when(!is_horizontal, |this| this.py(spx(THUMB_OUTER_SIZE * 0.5)))
-                    .child(rail_content),
-            )
-            .child(track_observer)
-            .when(!self.disabled, |this| {
-                let down_state = state.clone();
-                let down_apply = apply_value.clone();
-                let up_state = state.clone();
-                let up_out_state = state.clone();
-                this.on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                    let bounds = down_state.read(cx).track_bounds;
-                    down_state.update(cx, |s, cx| {
-                        s.focus_handle.focus(window, cx);
-                        s.is_dragging = true;
-                        cx.notify();
-                    });
-                    if let Some(bounds) = bounds {
-                        let next_ratio = position_to_ratio(
-                            event.position,
-                            bounds,
-                            is_horizontal,
-                            window_rem_scale(window),
-                        );
-                        down_apply(ratio_to_value(next_ratio, min, max), window, cx);
-                    }
-                })
-                .on_mouse_up(MouseButton::Left, move |_, _window, cx| {
-                    up_state.update(cx, |s, cx| {
-                        if s.is_dragging {
-                            s.is_dragging = false;
-                            cx.notify();
-                        }
-                    });
-                })
-                .on_mouse_up_out(MouseButton::Left, move |_, _window, cx| {
-                    up_out_state.update(cx, |s, cx| {
-                        if s.is_dragging {
-                            s.is_dragging = false;
-                            cx.notify();
-                        }
-                    });
-                })
-            });
+        let rail_content = render_slider_rail(is_horizontal, ratio, thumb_scale, palette);
+        let track_area = render_slider_track(
+            self.id.with_suffix("track"),
+            state.clone(),
+            is_horizontal,
+            min,
+            max,
+            self.disabled,
+            rail_content,
+            apply_value.clone(),
+        );
 
         let show_ticks = self.tick_placement != TickPlacement::None
             && (self.tick_frequency > 0.0 || !ticks.is_empty());
         let leading_ticks = show_ticks && self.tick_placement.show_leading();
         let trailing_ticks = show_ticks && self.tick_placement.show_trailing();
-
-        let make_tick_bar = |ticks_list: Vec<f64>| {
-            canvas(
-                |_, _, _| {},
-                move |bounds, _, window, _cx| {
-                    let inset = THUMB_OUTER_SIZE * 0.5 * window_rem_scale(window);
-                    let ratios = collect_tick_ratios(min, max, tick_freq, &ticks_list);
-                    for r in ratios {
-                        let rect = if is_horizontal {
-                            let span = (f32::from(bounds.size.width) - inset * 2.0).max(0.0);
-                            let x = bounds.left() + px(inset + span * r);
-                            Bounds::new(point(x, bounds.top()), size(px(1.0), bounds.size.height))
-                        } else {
-                            let span = (f32::from(bounds.size.height) - inset * 2.0).max(0.0);
-                            let y = bounds.bottom() - px(inset + span * r);
-                            Bounds::new(point(bounds.left(), y), size(bounds.size.width, px(1.0)))
-                        };
-                        window.paint_quad(fill(rect, tick_color));
-                    }
-                },
-            )
-            .when(is_horizontal, |this| {
-                this.w_full().h(spx(TICK_BAR_HEIGHT))
-            })
-            .when(!is_horizontal, |this| {
-                this.h_full().w(spx(TICK_BAR_HEIGHT))
-            })
-        };
 
         let focus_handle = state.read(cx).focus_handle.clone();
         let key_step = if self.step > 0.0 {
@@ -507,15 +316,17 @@ impl RenderOnce for PleasantSlider {
         let mut root = div()
             .id(self.id)
             .flex()
-            .when(is_horizontal, |this| {
-                this.flex_col().min_w(spx(100.0)).gap(spx(4.0))
-            })
-            .when(!is_horizontal, |this| {
-                this.flex_row().min_h(spx(100.0)).gap(spx(4.0))
+            .map(|this| {
+                if is_horizontal {
+                    this.flex_col().min_w(spx(100.0)).gap(spx(4.0))
+                } else {
+                    this.flex_row().min_h(spx(100.0)).gap(spx(4.0))
+                }
             })
             .disabled_style(self.disabled)
             .when(!self.disabled, |this| {
                 let key_state = state.clone();
+                let key_apply = apply_value.clone();
                 this.cursor_pointer()
                     .track_focus(&focus_handle)
                     .track_pointer(&pointer_state)
@@ -534,17 +345,289 @@ impl RenderOnce for PleasantSlider {
                         };
                         if let Some(val) = next {
                             cx.stop_propagation();
-                            apply_value(val, window, cx);
+                            key_apply(val, window, cx);
                         }
                     })
             })
-            .when(leading_ticks, |this| this.child(make_tick_bar(ticks.clone())))
+            .when(leading_ticks, |this| {
+                this.child(render_slider_ticks(
+                    is_horizontal,
+                    min,
+                    max,
+                    tick_freq,
+                    ticks.clone(),
+                    palette.tick_color,
+                ))
+            })
             .child(track_area)
-            .when(trailing_ticks, |this| this.child(make_tick_bar(ticks)));
+            .when(trailing_ticks, |this| {
+                this.child(render_slider_ticks(
+                    is_horizontal,
+                    min,
+                    max,
+                    tick_freq,
+                    ticks,
+                    palette.tick_color,
+                ))
+            });
 
         root.style().refine(&self.style);
         root
     }
+}
+
+#[derive(Clone, Copy)]
+struct SliderPalette {
+    track_bg: Rgba,
+    fill_bg: Rgba,
+    thumb_inner_color: Rgba,
+    thumb_outer_bg: Rgba,
+    thumb_outer_border: Rgba,
+    tick_color: Hsla,
+}
+
+impl SliderPalette {
+    fn resolve(is_hot: bool, cx: &App) -> Self {
+        let colors = &cx.global::<AppTheme>().colors;
+        let accent = *cx.global::<SystemAccent>();
+        Self {
+            track_bg: colors.control_color_3(),
+            fill_bg: if is_hot { accent.light_3 } else { accent.light_2 },
+            thumb_inner_color: if is_hot { accent.light_2 } else { accent.light_1 },
+            thumb_outer_bg: colors.control_color_1(),
+            thumb_outer_border: colors.control_border_color(),
+            tick_color: accent.light_1.into(),
+        }
+    }
+}
+
+fn render_slider_rail(
+    is_horizontal: bool,
+    ratio: f32,
+    thumb_scale: f32,
+    palette: SliderPalette,
+) -> Div {
+    let thumb_element = center()
+        .size(spx(THUMB_OUTER_SIZE))
+        .rounded_full()
+        .border_1()
+        .border_color(palette.thumb_outer_border)
+        .bg(palette.thumb_outer_bg)
+        .child(
+            div()
+                .size(spx(THUMB_INNER_BASE * thumb_scale))
+                .rounded_full()
+                .bg(palette.thumb_inner_color),
+        );
+
+    div()
+        .relative()
+        .size_full()
+        .flex()
+        .map(|this| if is_horizontal { this.items_center() } else { this.justify_center() })
+        .child(
+            div()
+                .relative()
+                .overflow_hidden()
+                .rounded(spx(2.0))
+                .bg(palette.track_bg)
+                .map(|this| {
+                    if is_horizontal {
+                        this.w_full().h(spx(TRACK_THICKNESS))
+                    } else {
+                        this.h_full().w(spx(TRACK_THICKNESS))
+                    }
+                })
+                .child(
+                    div()
+                        .absolute()
+                        .rounded(spx(2.0))
+                        .bg(palette.fill_bg)
+                        .map(|this| {
+                            if is_horizontal {
+                                this.top_0().bottom_0().left_0().w(relative(ratio))
+                            } else {
+                                this.left_0().right_0().bottom_0().h(relative(ratio))
+                            }
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .absolute()
+                .flex()
+                .map(|this| {
+                    if is_horizontal {
+                        this.top_0()
+                            .bottom_0()
+                            .left(relative(ratio))
+                            .ml(spx(-THUMB_OUTER_SIZE * 0.5))
+                            .items_center()
+                    } else {
+                        this.left_0()
+                            .right_0()
+                            .bottom(relative(ratio))
+                            .mb(spx(-THUMB_OUTER_SIZE * 0.5))
+                            .justify_center()
+                    }
+                })
+                .child(thumb_element),
+        )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_slider_track(
+    track_id: ElementId,
+    state: Entity<SliderState>,
+    is_horizontal: bool,
+    min: f64,
+    max: f64,
+    disabled: bool,
+    rail_content: Div,
+    apply_value: SharedValueHandler<f64>,
+) -> Stateful<Div> {
+    let track_state = state.clone();
+    let drag_state = state.clone();
+    let drag_apply = apply_value.clone();
+
+    let track_observer = canvas(
+        move |bounds, _window, cx| {
+            if track_state.read(cx).track_bounds != Some(bounds) {
+                track_state.update(cx, |s, _| s.track_bounds = Some(bounds));
+            }
+        },
+        move |bounds, _, window, cx| {
+            if disabled || !drag_state.read(cx).is_dragging {
+                return;
+            }
+
+            let move_apply = drag_apply.clone();
+            let end_state = drag_state.clone();
+            register_window_drag(
+                move |cx| drag_state.read(cx).is_dragging,
+                move |event, window, cx| {
+                    let next_ratio = position_to_ratio(
+                        event.position,
+                        bounds,
+                        is_horizontal,
+                        window_rem_scale(window),
+                    );
+                    move_apply(ratio_to_value(next_ratio, min, max), window, cx);
+                },
+                move |_, _window, cx| {
+                    end_state.update(cx, |s, cx| {
+                        if s.is_dragging {
+                            s.is_dragging = false;
+                            cx.notify();
+                        }
+                    });
+                },
+                window,
+            );
+        },
+    )
+    .absolute()
+    .inset_0()
+    .size_full();
+
+    div()
+        .id(track_id)
+        .relative()
+        .map(|this| {
+            if is_horizontal {
+                this.w_full().h(spx(THUMB_OUTER_SIZE))
+            } else {
+                this.h_full().w(spx(THUMB_OUTER_SIZE))
+            }
+        })
+        .child(
+            div()
+                .size_full()
+                .map(|this| {
+                    if is_horizontal {
+                        this.px(spx(THUMB_OUTER_SIZE * 0.5))
+                    } else {
+                        this.py(spx(THUMB_OUTER_SIZE * 0.5))
+                    }
+                })
+                .child(rail_content),
+        )
+        .child(track_observer)
+        .when(!disabled, |this| {
+            let down_state = state.clone();
+            let up_state = state.clone();
+            let up_out_state = state;
+            this.on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                let bounds = down_state.read(cx).track_bounds;
+                down_state.update(cx, |s, cx| {
+                    s.focus_handle.focus(window, cx);
+                    s.is_dragging = true;
+                    cx.notify();
+                });
+                if let Some(bounds) = bounds {
+                    let next_ratio = position_to_ratio(
+                        event.position,
+                        bounds,
+                        is_horizontal,
+                        window_rem_scale(window),
+                    );
+                    apply_value(ratio_to_value(next_ratio, min, max), window, cx);
+                }
+            })
+            .on_mouse_up(MouseButton::Left, move |_, _window, cx| {
+                up_state.update(cx, |s, cx| {
+                    if s.is_dragging {
+                        s.is_dragging = false;
+                        cx.notify();
+                    }
+                });
+            })
+            .on_mouse_up_out(MouseButton::Left, move |_, _window, cx| {
+                up_out_state.update(cx, |s, cx| {
+                    if s.is_dragging {
+                        s.is_dragging = false;
+                        cx.notify();
+                    }
+                });
+            })
+        })
+}
+
+fn render_slider_ticks(
+    is_horizontal: bool,
+    min: f64,
+    max: f64,
+    tick_freq: f64,
+    ticks_list: Vec<f64>,
+    tick_color: Hsla,
+) -> AnyElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _cx| {
+            let inset = THUMB_OUTER_SIZE * 0.5 * window_rem_scale(window);
+            let ratios = collect_tick_ratios(min, max, tick_freq, &ticks_list);
+            for r in ratios {
+                let rect = if is_horizontal {
+                    let span = (f32::from(bounds.size.width) - inset * 2.0).max(0.0);
+                    let x = bounds.left() + px(inset + span * r);
+                    Bounds::new(point(x, bounds.top()), size(px(1.0), bounds.size.height))
+                } else {
+                    let span = (f32::from(bounds.size.height) - inset * 2.0).max(0.0);
+                    let y = bounds.bottom() - px(inset + span * r);
+                    Bounds::new(point(bounds.left(), y), size(bounds.size.width, px(1.0)))
+                };
+                window.paint_quad(fill(rect, tick_color));
+            }
+        },
+    )
+    .map(|this| {
+        if is_horizontal {
+            this.w_full().h(spx(TICK_BAR_HEIGHT))
+        } else {
+            this.h_full().w(spx(TICK_BAR_HEIGHT))
+        }
+    })
+    .into_any_element()
 }
 
 fn position_to_ratio(

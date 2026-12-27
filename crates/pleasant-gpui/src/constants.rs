@@ -17,12 +17,13 @@
 
 use std::time::Duration;
 use gpui::Rems;
+use crate::typography::TextRole;
 use crate::utils::rem_scale::spx;
 
 /// Standard rounded corner radius (`8px` at `1.0x` scale) used by input and popup surfaces.
 pub const CONTROL_CORNER_RADIUS: Rems = spx(8.0);
 /// Default body font size (`14px` at `1.0x` scale).
-pub const FONT_SIZE: Rems = spx(14.0);
+pub const FONT_SIZE: Rems = TextRole::Body.size();
 /// Pill/capsule corner radius constant clamped by GPUI to half the element height.
 pub const ROUNDED_CONTROL_CORNER_RADIUS: Rems = spx(f32::MAX);
 

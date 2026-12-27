@@ -22,6 +22,7 @@ use crate::controls::popup::{PopupAlign, PopupPlacement, PleasantPopup, use_anch
 use crate::effects::shadow::ShadowPreset;
 use crate::{impl_corner_radius, impl_styled};
 use crate::theme::AppTheme;
+use crate::typography::{TextRole, TypographyExt};
 use crate::utils::elements::ElementIdExt;
 use crate::utils::rem_scale::spx;
 
@@ -199,8 +200,7 @@ impl RenderOnce for TooltipHost {
                 },
                 PleasantPopup::max_width,
             )
-            .text_size(spx(12.0))
-            .font_weight(FontWeight::NORMAL)
+            .text_role(TextRole::Caption)
             .text_color(text_color)
             .when_some(self.tooltip.content, |this, content| this.child(content));
 

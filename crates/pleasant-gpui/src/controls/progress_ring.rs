@@ -188,14 +188,16 @@ impl RenderOnce for PleasantProgressRing {
                         );
                         paint_arc(
                             window,
-                            cx,
-                            cy,
-                            rx,
-                            ry,
-                            thickness,
-                            start_angle_deg,
-                            animated_sweep,
-                            fill_bg,
+                            ArcPaintSpec {
+                                cx,
+                                cy,
+                                rx,
+                                ry,
+                                thickness,
+                                start_deg: start_angle_deg,
+                                sweep_deg: animated_sweep,
+                                bg: fill_bg,
+                            },
                         );
                     }
                 }
@@ -209,14 +211,16 @@ impl RenderOnce for PleasantProgressRing {
                     );
                     paint_arc(
                         window,
-                        cx,
-                        cy,
-                        rx,
-                        ry,
-                        thickness,
-                        indet_start_deg,
-                        indet_sweep_deg,
-                        fill_bg,
+                        ArcPaintSpec {
+                            cx,
+                            cy,
+                            rx,
+                            ry,
+                            thickness,
+                            start_deg: indet_start_deg,
+                            sweep_deg: indet_sweep_deg,
+                            bg: fill_bg,
+                        },
                     );
                 }
             },
@@ -283,9 +287,7 @@ fn paint_ellipse_stroke(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn paint_arc(
-    window: &mut Window,
+struct ArcPaintSpec {
     cx: f32,
     cy: f32,
     rx: f32,
@@ -294,7 +296,19 @@ fn paint_arc(
     start_deg: f32,
     sweep_deg: f32,
     bg: Background,
-) {
+}
+
+fn paint_arc(window: &mut Window, spec: ArcPaintSpec) {
+    let ArcPaintSpec {
+        cx,
+        cy,
+        rx,
+        ry,
+        thickness,
+        start_deg,
+        sweep_deg,
+        bg,
+    } = spec;
     if sweep_deg.abs() >= 359.9 {
         paint_ellipse_stroke(window, cx, cy, rx, ry, thickness, bg);
         return;

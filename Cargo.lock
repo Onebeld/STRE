@@ -5584,6 +5584,7 @@ dependencies = [
  "gpui_platform",
  "log",
  "pleasant-gpui",
+ "regex",
  "rust-i18n",
  "serde",
  "sys-locale",

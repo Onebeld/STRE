@@ -54,55 +54,19 @@ impl SettingsPage {
         }
     }
 
-    fn load_valid_fonts(cx: &mut Context<Self>) -> Vec<Option<SharedString>> {
-        let text_system = cx.text_system();
-        let mut raw_fonts = text_system.all_font_names();
+    fn load_valid_fonts(cx: &App) -> Vec<Option<SharedString>> {
+        let mut raw_fonts = cx.text_system().all_font_names();
         raw_fonts.sort();
         raw_fonts.dedup();
 
-        let mut fonts: Vec<Option<SharedString>> = vec![None];
-
-        for name in raw_fonts {
-            if name.is_empty()
-                || name.starts_with('.')
-                || name.starts_with('@')
-                || name.starts_with('#')
-            {
-                continue;
-            }
-
-            let lower = name.to_ascii_lowercase();
-            if matches!(
-            lower.as_str(),
-            "symbol"
-                | "webdings"
-                | "wingdings"
-                | "wingdings 2"
-                | "wingdings 3"
-                | "marlett"
-                | "mt extra"
-                | "bookshelf symbol 7"
-                | "hololens mdl2 assets"
-                | "segoe mdl2 assets"
-                | "segoe fluent icons"
-                | "ms outlook"
-                | "ms reference specialty"
-        ) {
-                continue;
-            }
-
-            if lower.contains("icons")
-                || lower.contains("emoji")
-                || lower.contains("dingbats")
-                || lower.contains("mdl2")
-            {
-                continue;
-            }
-
-            fonts.push(Some(name.into()));
-        }
-
-        fonts
+        std::iter::once(None)
+            .chain(
+                raw_fonts
+                    .into_iter()
+                    .filter(|name| is_displayable_font(name))
+                    .map(|name| Some(name.into())),
+            )
+            .collect()
     }
 
     fn selected_language_index(&self, cx: &App) -> Option<usize> {
@@ -192,24 +156,23 @@ impl SettingsPage {
 }
 
 impl Render for SettingsPage {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>();
-        let bg_card = theme.colors.background_color_2();
-        let text_secondary = theme.colors.text_color_2();
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (bg_card, text_secondary, theme_id) = {
+            let theme = cx.global::<AppTheme>();
+            (
+                theme.colors.background_color_2(),
+                theme.colors.text_color_2(),
+                theme.id.clone(),
+            )
+        };
 
         let selected_language_index = self.selected_language_index(cx);
-        let selected_theme_index = self.selected_theme_index(&theme.id);
+        let selected_theme_index = self.selected_theme_index(&theme_id);
         let selected_font_index = self.selected_font_index(cx);
 
-        let on_language_change = cx.listener(|this, index: &usize, _window, cx| {
-            this.on_language_change(*index, cx);
-        });
-        let on_theme_change = cx.listener(|this, index: &usize, window, cx| {
-            this.on_theme_change(*index, window, cx);
-        });
-        let on_font_change = cx.listener(|this, index: &usize, _window, cx| {
-            this.on_font_change(*index, cx);
-        });
+        let view_lang = cx.entity().downgrade();
+        let view_font = cx.entity().downgrade();
+        let view_theme = cx.entity().downgrade();
 
         let language_items = self.language_names.iter().cloned();
         let theme_items = self.theme_labels.iter().cloned();
@@ -239,66 +202,110 @@ impl Render for SettingsPage {
                                     .child(
                                         OptionsDisplayItem::new("opt-lang", t!("settings.language"))
                                             .icon(AppIcons::LANGUAGES)
-                                            .action_button(PleasantComboBox::new("language-selector")
-                                                               .selected_index(selected_language_index)
-                                                               .items(language_items)
-                                                               .on_change(move |index, window, cx| {
-                                                                   on_language_change(&index, window, cx);
-                                                               }),
-                                            )
+                                            .action_button(
+                                                PleasantComboBox::new("language-selector")
+                                                    .selected_index(selected_language_index)
+                                                    .items(language_items)
+                                                    .on_change(move |index, _window, cx| {
+                                                        let _ = view_lang.update(cx, |this, cx| {
+                                                            this.on_language_change(index, cx);
+                                                        });
+                                                    }),
+                                            ),
                                     )
                                     .child(
                                         Self::section_title(
                                             t!("settings.group.appearance"),
                                             text_secondary,
-                                        ).mt_2())
+                                        )
+                                        .mt_2(),
+                                    )
                                     .child(
                                         OptionsDisplayItem::new("opt-font", t!("settings.font"))
                                             .icon(AppIcons::TYPE)
-                                            .action_button(PleasantComboBox::new("font-selector")
-                                                .searchable(true)
-                                                .max_drop_down_height(spx(340.0))
-                                                .selected_index(selected_font_index)
-                                                .searchable_items_with(
-                                                    font_items,
-                                                    |font| match font {
-                                                        Some(family) => family.clone(),
-                                                        None => t!("system.default").into(),
-                                                    },
-                                                    move |font, _window, cx| {
-                                                        match font {
-                                                            Some(family) =>
-                                                                div()
-                                                                    .w_full()
-                                                                    .truncate()
-                                                                    .font_family(family.clone())
-                                                                    .child(family.clone())
-                                                                    .into_any_element(),
-                                                            None => div()
-                                                                .w_full()
-                                                                .truncate()
-                                                                .child(t!("system.default"))
-                                                                .into_any_element(),
-                                                        }
-                                                    },
-                                                )
-                                                .on_change(move |index, window, cx| {
-                                                    on_font_change(&index, window, cx);
-                                                }))
+                                            .action_button(
+                                                PleasantComboBox::new("font-selector")
+                                                    .searchable(true)
+                                                    .max_drop_down_height(spx(340.0))
+                                                    .selected_index(selected_font_index)
+                                                    .searchable_items_with(
+                                                        font_items,
+                                                        |font| match font {
+                                                            Some(family) => family.clone(),
+                                                            None => t!("system.default").into(),
+                                                        },
+                                                        |font, _window, _cx| render_font_option(font),
+                                                    )
+                                                    .on_change(move |index, _window, cx| {
+                                                        let _ = view_font.update(cx, |this, cx| {
+                                                            this.on_font_change(index, cx);
+                                                        });
+                                                    }),
+                                            ),
                                     )
                                     .child(
                                         OptionsDisplayItem::new("opt-theme", t!("settings.theme"))
                                             .icon(AppIcons::BRUSH)
-                                            .action_button(PleasantComboBox::new("theme-selector")
-                                                               .selected_index(selected_theme_index)
-                                                               .items(theme_items)
-                                                               .on_change(move |index, window, cx| {
-                                                                   on_theme_change(&index, window, cx);
-                                                               }),
-                                            )
-                                    )
-                            )
-                    )
+                                            .action_button(
+                                                PleasantComboBox::new("theme-selector")
+                                                    .selected_index(selected_theme_index)
+                                                    .items(theme_items)
+                                                    .on_change(move |index, window, cx| {
+                                                        let _ = view_theme.update(cx, |this, cx| {
+                                                            this.on_theme_change(index, window, cx);
+                                                        });
+                                                    }),
+                                            ),
+                                    ),
+                            ),
+                    ),
             )
+    }
+}
+
+fn is_displayable_font(name: &str) -> bool {
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.starts_with('@')
+        || name.starts_with('#')
+    {
+        return false;
+    }
+
+    let lower = name.to_ascii_lowercase();
+    !matches!(
+        lower.as_str(),
+        "symbol"
+            | "webdings"
+            | "wingdings"
+            | "wingdings 2"
+            | "wingdings 3"
+            | "marlett"
+            | "mt extra"
+            | "bookshelf symbol 7"
+            | "hololens mdl2 assets"
+            | "segoe mdl2 assets"
+            | "segoe fluent icons"
+            | "ms outlook"
+            | "ms reference specialty"
+    ) && !lower.contains("icons")
+        && !lower.contains("emoji")
+        && !lower.contains("dingbats")
+        && !lower.contains("mdl2")
+}
+
+fn render_font_option(font: &Option<SharedString>) -> AnyElement {
+    match font {
+        Some(family) => div()
+            .w_full()
+            .truncate()
+            .font_family(family.clone())
+            .child(family.clone())
+            .into_any_element(),
+        None => div()
+            .w_full()
+            .truncate()
+            .child(t!("system.default"))
+            .into_any_element(),
     }
 }

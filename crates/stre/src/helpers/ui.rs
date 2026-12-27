@@ -1,7 +1,12 @@
+use std::cell::RefCell;
+use std::rc::Rc;
 use gpui::*;
 use gpui_base::input::InputState;
 use gpui_base::{h_flex, StyledExt};
 use pleasant_gpui::controls::button::PleasantButton;
+use pleasant_gpui::controls::overlay::content_dialog::{
+    ContentDialog, DialogHandle, DialogResultFuture,
+};
 use pleasant_gpui::controls::overlay::message_box::{MessageBox, MessageBoxButton};
 use pleasant_gpui::controls::text_box::PleasantTextBox;
 use pleasant_gpui::controls::tool_tip::TooltipExt;
@@ -89,4 +94,67 @@ pub fn dialog_confirm_footer(
             .into_any_element(),
     ])
     .px(spx(20.0))
+}
+
+pub trait ConfirmDialogView: Render + Sized {
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>);
+}
+
+pub struct ConfirmDialogSpec {
+    pub min_width: Rems,
+    pub max_width: Option<Rems>,
+    pub initial_focus: Option<FocusHandle>,
+    pub cancel_id: ElementId,
+    pub confirm_id: ElementId,
+    pub confirm_label: SharedString,
+}
+
+pub fn show_confirm_dialog<V: ConfirmDialogView, R: 'static>(
+    spec: ConfirmDialogSpec,
+    window: &mut Window,
+    cx: &mut App,
+    build_view: impl FnOnce(DialogHandle<R>, &mut Window, &mut Context<V>) -> V + 'static,
+) -> DialogResultFuture<R> {
+    let view_slot: Rc<RefCell<Option<WeakEntity<V>>>> = Rc::new(RefCell::new(None));
+    let slot_content = Rc::clone(&view_slot);
+    let ConfirmDialogSpec {
+        min_width,
+        max_width,
+        initial_focus,
+        cancel_id,
+        confirm_id,
+        confirm_label,
+    } = spec;
+
+    let mut dialog = ContentDialog::<R>::new().min_width(min_width);
+    if let Some(w) = max_width {
+        dialog = dialog.max_width(w);
+    }
+    if let Some(fh) = initial_focus {
+        dialog = dialog.initial_focus(fh);
+    }
+
+    dialog
+        .content_view(move |handle, window, cx| {
+            let entity = cx.new(|cx| build_view(handle, window, cx));
+            *slot_content.borrow_mut() = Some(entity.downgrade());
+            entity
+        })
+        .bottom_panel_height(spx(72.0))
+        .bottom_panel(move |handle, _window, _cx| {
+            let cancel_handle = handle.clone();
+            let slot = Rc::clone(&view_slot);
+            dialog_confirm_footer(
+                cancel_id.clone(),
+                confirm_id.clone(),
+                confirm_label.clone(),
+                move |_, window, cx| cancel_handle.dismiss(window, cx),
+                move |_, window, cx| {
+                    if let Some(view) = slot.borrow().as_ref().and_then(WeakEntity::upgrade) {
+                        view.update(cx, |v, cx| v.confirm(window, cx));
+                    }
+                },
+            )
+        })
+        .show(window, cx)
 }

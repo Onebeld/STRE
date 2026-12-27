@@ -19,7 +19,6 @@ use std::f32::consts::PI;
 use std::time::Duration;
 
 use gpui::*;
-use gpui_base::StyledExt;
 use gpui::prelude::FluentBuilder;
 use crate::constants::{CONTROL_CORNER_RADIUS, NORMAL_TRANSITION};
 use crate::effects::ripple::{RippleConfig, RippleExt};
@@ -27,6 +26,7 @@ use crate::effects::smooth::SmoothCollapse;
 use crate::icons::{PleasantIcon, PleasantIconView};
 use crate::{impl_corner_radius, impl_on_click, impl_styled};
 use crate::theme::AppTheme;
+use crate::typography::{TextRole, TypographyExt};
 use crate::utils::callbacks::{ClickHandler, ToggleHandler};
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, InteractiveExt, StatefulInteractiveExt};
@@ -228,15 +228,14 @@ impl RenderOnce for OptionsDisplayItem {
                     .ml(spx(6.0))
                     .child(
                         div()
-                            .text_size(spx(14.0))
-                            .font_medium()
+                            .text_role(TextRole::BodyStrong)
                             .text_color(text_primary)
                             .child(self.header),
                     )
                     .when_some(self.description, |this, desc| {
                         this.child(
                             div()
-                                .text_size(spx(12.0))
+                                .text_role(TextRole::Caption)
                                 .text_color(text_secondary)
                                 .child(desc),
                         )

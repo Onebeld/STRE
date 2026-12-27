@@ -14,6 +14,7 @@ pub mod helpers;
 pub mod models;
 pub mod modals;
 pub mod common;
+pub mod windows;
 
 use std::{env, io};
 use std::io::{Error, ErrorKind};
@@ -35,11 +36,10 @@ rust_i18n::i18n!("../../locales", fallback = "en");
 
 fn get_settings_dir() -> io::Result<PathBuf> {
     let exe_path = env::current_exe()?;
-    let dir = exe_path
+    exe_path
         .parent()
-        .ok_or_else(|| Error::new(ErrorKind::NotFound, "Could not determine the parent directory"))?
-        .join("settings");
-    Ok(dir.to_path_buf())
+        .map(|parent| parent.join("settings"))
+        .ok_or_else(|| Error::new(ErrorKind::NotFound, "Could not determine the parent directory"))
 }
 
 fn main() {
@@ -79,7 +79,7 @@ fn main() {
 
         let options = PleasantWindowOptions::centered(size(px(900.0), px(620.0)), cx)
             .title("STRE")
-            .title_element(|_window, cx| {
+            .title_element(|_window, _cx| {
                 AppIcons::APP_TITLE.view()
                     .h(spx(10.0))
                     .into_any_element()

@@ -29,6 +29,16 @@ fn sanitize_filename_part(name: &str) -> String {
         .collect()
 }
 
+fn save_naming_convention(convention: engine::dbpf::converter::NamingConvention, cx: &mut App) {
+    if cx.has_global::<AppSettings>() {
+        let updated = cx.update_global::<AppSettings, _>(|settings, _| {
+            settings.naming_convention = Some(convention);
+            settings.clone()
+        });
+        updated.save();
+    }
+}
+
 /// Exports the selected tuning/animation resource to an XML file in a user-selected folder.
 pub fn export_tuning_xml(entry: XmlNameEntry, window: &mut Window, cx: &mut App) {
     let remembered = cx
@@ -37,41 +47,29 @@ pub fn export_tuning_xml(entry: XmlNameEntry, window: &mut Window, cx: &mut App)
 
     let window_handle = window.window_handle();
     let type_hint = resolve_resource_type_hint(&entry);
-
-    let naming_future = if remembered.is_none() {
-        Some(show_naming_dialog(
+    let naming_future = remembered.is_none().then(|| {
+        show_naming_dialog(
             type_hint,
             entry.instance,
             entry.name.clone(),
             window,
             cx,
-        ))
-    } else {
-        None
-    };
+        )
+    });
 
     cx.spawn(async move |cx| {
-        let convention = if let Some(remembered_conv) = remembered {
-            remembered_conv
-        } else {
-            let Some(choice_future) = naming_future else {
-                return;
-            };
-            let Some(choice) = choice_future.await else {
-                return;
-            };
-            if choice.remember {
-                let _ = cx.update(|cx| {
-                    if cx.has_global::<AppSettings>() {
-                        let updated = cx.update_global::<AppSettings, _>(|settings, _| {
-                            settings.naming_convention = Some(choice.convention);
-                            settings.clone()
-                        });
-                        updated.save();
-                    }
-                });
+        let convention = match (remembered, naming_future) {
+            (Some(conv), _) => conv,
+            (None, Some(choice_future)) => {
+                let Some(choice) = choice_future.await else {
+                    return;
+                };
+                if choice.remember {
+                    let _ = cx.update(|cx| save_naming_convention(choice.convention, cx));
+                }
+                choice.convention
             }
-            choice.convention
+            (None, None) => return,
         };
 
         let folder_receiver = cx.update(|cx| {
@@ -114,12 +112,11 @@ pub fn export_tuning_xml(entry: XmlNameEntry, window: &mut Window, cx: &mut App)
 
         let _ = window_handle.update(cx, |_, window, cx| match export_result {
             Ok(saved_path) => {
-                let path_display = saved_path.to_string_lossy().to_string();
                 show_alert(
                     t!("tuning-search.export-result.success-title"),
                     t!(
                         "tuning-search.export-result.success-message",
-                        path = path_display
+                        path = saved_path.display().to_string()
                     ),
                     false,
                     window,
@@ -140,7 +137,7 @@ pub fn export_tuning_xml(entry: XmlNameEntry, window: &mut Window, cx: &mut App)
     .detach();
 }
 
-/// Opens the XML viewer window for the selected resource (placeholder until the XML window is implemented).
-pub fn open_tuning_xml(_entry: XmlNameEntry, _window: &mut Window, _cx: &mut App) {
-    // Intentionally left as a stub: a separate XML viewer window will be implemented later.
+/// Opens the floating XML viewer window for the selected resource.
+pub fn open_tuning_xml(entry: XmlNameEntry, _window: &mut Window, cx: &mut App) {
+    crate::windows::xml_viewer::open_xml_viewer(entry, cx);
 }

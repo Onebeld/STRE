@@ -27,6 +27,7 @@ use crate::controls::scroll_viewer::PleasantScrollViewer;
 use crate::controls::text_box::PleasantTextBox;
 use crate::icons::PleasantIcon;
 use crate::theme::AppTheme;
+use crate::typography::{TextRole, TypographyExt};
 use crate::utils::callbacks::ElementRenderer;
 use crate::utils::dialogs::dialog_action_row;
 use crate::utils::rem_scale::spx;
@@ -514,7 +515,7 @@ impl Render for MessageBoxBodyView {
                     .multiline_flat()
                     .read_only(true)
                     .font_family("Cascadia Code")
-                    .text_size(spx(12.0))
+                    .text_role(TextRole::Caption)
                     .min_h(spx(100.0))
                     .max_h(spx(300.0))
                     .max_w(spx(600.0))
@@ -553,8 +554,7 @@ impl Render for MessageBoxBodyView {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(spx(20.0))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_role(TextRole::Subtitle)
                                 .text_color(rgb(0xffffff))
                                 .child(self.title.clone()),
                         ),
@@ -574,8 +574,7 @@ impl Render for MessageBoxBodyView {
                             .when(!is_danger && !self.title.is_empty(), |this| {
                                 this.child(
                                     div()
-                                        .text_size(spx(20.0))
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_role(TextRole::Subtitle)
                                         .child(self.title.clone()),
                                 )
                             })

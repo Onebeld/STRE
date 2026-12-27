@@ -115,9 +115,10 @@ impl GraphPage {
     }
 
     fn render_header(&self, cx: &Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
-        let pill_bg = theme.colors.background_color_2();
-        let text_secondary = theme.colors.text_color_2();
+        let colors = &cx.global::<AppTheme>().colors;
+        let pill_bg = colors.background_color_2();
+        let pill_border = colors.control_border_color();
+        let text_secondary = colors.text_color_2();
 
         h_flex()
             .w_full()
@@ -141,7 +142,7 @@ impl GraphPage {
                         .rounded(ROUNDED_CONTROL_CORNER_RADIUS)
                         .bg(pill_bg)
                         .border_1()
-                        .border_color(theme.colors.control_border_color())
+                        .border_color(pill_border)
                         .text_size(spx(12.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(text_secondary)
@@ -159,20 +160,17 @@ impl GraphPage {
 
 fn format_with_commas(n: u64) -> String {
     let s = n.to_string();
-    let mut out = String::with_capacity(s.len() + s.len() / 3);
-    for (idx, ch) in s.chars().rev().enumerate() {
-        if idx > 0 && idx % 3 == 0 {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out.chars().rev().collect()
+    s.as_bytes()
+        .rchunks(3)
+        .rev()
+        .filter_map(|chunk| std::str::from_utf8(chunk).ok())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 impl Render for GraphPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>().clone();
-        let text_secondary = theme.colors.text_color_2();
+        let text_secondary = cx.global::<AppTheme>().colors.text_color_2();
 
         v_flex()
             .gap_1()

@@ -683,50 +683,34 @@ impl Element for GridElement {
             .unwrap_or(0.0);
 
         if width_is_auto && !has_star_cols {
-            let mut col_sizes = init_fixed_and_min(&columns, rem_size);
-            for (idx, item) in self.items.iter_mut().enumerate() {
-                let (c0, c1) = clamp_span(item.col, item.col_span, columns.len());
-                if tracks_contain_auto(&columns[c0..c1]) {
-                    let sz = item.element.layout_as_root(
-                        Size {
-                            width: AvailableSpace::MaxContent,
-                            height: AvailableSpace::MaxContent,
-                        },
-                        window,
-                        cx,
-                    );
-                    pre_measured[idx] = Some(sz);
-                    grow_auto_tracks(&columns, &mut col_sizes, c0, c1, f32::from(sz.width), col_gap, rem_size);
-                }
-            }
-            let total_w = total_span_size(&col_sizes, col_gap) + pad_h;
+            let total_w = measure_auto_axis(
+                AutoAxisSpec {
+                    tracks: &columns,
+                    gap: col_gap,
+                    rem_size,
+                    horizontal: true,
+                },
+                &mut self.items,
+                &mut pre_measured,
+                window,
+                cx,
+            ) + pad_h;
             style.size.width = Length::Definite(px(total_w).into());
         }
 
         if height_is_auto && !has_star_rows {
-            let mut row_sizes = init_fixed_and_min(&rows, rem_size);
-            for (idx, item) in self.items.iter_mut().enumerate() {
-                let (r0, r1) = clamp_span(item.row, item.row_span, rows.len());
-                if tracks_contain_auto(&rows[r0..r1]) {
-                    let sz = match pre_measured[idx] {
-                        Some(existing) => existing,
-                        None => {
-                            let measured = item.element.layout_as_root(
-                                Size {
-                                    width: AvailableSpace::MaxContent,
-                                    height: AvailableSpace::MaxContent,
-                                },
-                                window,
-                                cx,
-                            );
-                            pre_measured[idx] = Some(measured);
-                            measured
-                        }
-                    };
-                    grow_auto_tracks(&rows, &mut row_sizes, r0, r1, f32::from(sz.height), row_gap, rem_size);
-                }
-            }
-            let total_h = total_span_size(&row_sizes, row_gap) + pad_v;
+            let total_h = measure_auto_axis(
+                AutoAxisSpec {
+                    tracks: &rows,
+                    gap: row_gap,
+                    rem_size,
+                    horizontal: false,
+                },
+                &mut self.items,
+                &mut pre_measured,
+                window,
+                cx,
+            ) + pad_v;
             style.size.height = Length::Definite(px(total_h).into());
         }
 
@@ -771,7 +755,7 @@ impl Element for GridElement {
 
         let mut col_sizes = init_fixed_and_min(columns, rem_size);
         let mut row_sizes = init_fixed_and_min(rows, rem_size);
-        let mut child_sizes: Vec<Option<Size<Pixels>>> = state.pre_measured.clone();
+        let mut child_sizes = std::mem::take(&mut state.pre_measured);
 
         for (idx, item) in self.items.iter_mut().enumerate() {
             let (c0, c1) = clamp_span(item.col, item.col_span, columns.len());
@@ -785,21 +769,16 @@ impl Element for GridElement {
                 AvailableSpace::MaxContent
             };
 
-            let sz = match child_sizes[idx] {
-                Some(s) => s,
-                None => {
-                    let s = item.element.layout_as_root(
-                        Size {
-                            width: AvailableSpace::MaxContent,
-                            height: avail_h,
-                        },
-                        window,
-                        cx,
-                    );
-                    child_sizes[idx] = Some(s);
-                    s
-                }
-            };
+            let sz = measure_item_cached(
+                item,
+                &mut child_sizes[idx],
+                Size {
+                    width: AvailableSpace::MaxContent,
+                    height: avail_h,
+                },
+                window,
+                cx,
+            );
             grow_auto_tracks(columns, &mut col_sizes, c0, c1, f32::from(sz.width), col_gap, rem_size);
             if tracks_contain_auto(&rows[r0..r1]) && !tracks_contain_star(&rows[r0..r1]) {
                 grow_auto_tracks(rows, &mut row_sizes, r0, r1, f32::from(sz.height), row_gap, rem_size);
@@ -816,21 +795,16 @@ impl Element for GridElement {
             let (c0, c1) = clamp_span(item.col, item.col_span, columns.len());
             let cell_w = span_size(&col_sizes, c0, c1, col_gap);
 
-            let sz = match child_sizes[idx] {
-                Some(s) => s,
-                None => {
-                    let s = item.element.layout_as_root(
-                        Size {
-                            width: AvailableSpace::Definite(px(cell_w)),
-                            height: AvailableSpace::MaxContent,
-                        },
-                        window,
-                        cx,
-                    );
-                    child_sizes[idx] = Some(s);
-                    s
-                }
-            };
+            let sz = measure_item_cached(
+                item,
+                &mut child_sizes[idx],
+                Size {
+                    width: AvailableSpace::Definite(px(cell_w)),
+                    height: AvailableSpace::MaxContent,
+                },
+                window,
+                cx,
+            );
             grow_auto_tracks(rows, &mut row_sizes, r0, r1, f32::from(sz.height), row_gap, rem_size);
         }
 
@@ -909,6 +883,69 @@ impl Element for GridElement {
             }
         });
     }
+}
+
+struct AutoAxisSpec<'a> {
+    tracks: &'a [TrackDef],
+    gap: f32,
+    rem_size: Pixels,
+    horizontal: bool,
+}
+
+fn measure_item_cached(
+    item: &mut GridItem,
+    slot: &mut Option<Size<Pixels>>,
+    avail: Size<AvailableSpace>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Size<Pixels> {
+    if let Some(existing) = *slot {
+        return existing;
+    }
+    let measured = item.element.layout_as_root(avail, window, cx);
+    *slot = Some(measured);
+    measured
+}
+
+fn measure_auto_axis(
+    spec: AutoAxisSpec<'_>,
+    items: &mut [GridItem],
+    cache: &mut [Option<Size<Pixels>>],
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
+    let mut track_sizes = init_fixed_and_min(spec.tracks, spec.rem_size);
+    for (idx, item) in items.iter_mut().enumerate() {
+        let (start, span) = if spec.horizontal {
+            (item.col, item.col_span)
+        } else {
+            (item.row, item.row_span)
+        };
+        let (t0, t1) = clamp_span(start, span, spec.tracks.len());
+        if tracks_contain_auto(&spec.tracks[t0..t1]) {
+            let sz = measure_item_cached(
+                item,
+                &mut cache[idx],
+                Size {
+                    width: AvailableSpace::MaxContent,
+                    height: AvailableSpace::MaxContent,
+                },
+                window,
+                cx,
+            );
+            let measured = f32::from(if spec.horizontal { sz.width } else { sz.height });
+            grow_auto_tracks(
+                spec.tracks,
+                &mut track_sizes,
+                t0,
+                t1,
+                measured,
+                spec.gap,
+                spec.rem_size,
+            );
+        }
+    }
+    total_span_size(&track_sizes, spec.gap)
 }
 
 #[derive(IntoElement)]
