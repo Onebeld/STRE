@@ -25,6 +25,7 @@ use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::effects::smooth::SmoothCollapse;
 use crate::icons::{PleasantIcon, PleasantIconView};
 use crate::{impl_corner_radius, impl_on_click, impl_styled};
+use crate::state_layer::ControlState;
 use crate::theme::AppTheme;
 use crate::typography::{TextRole, TypographyExt};
 use crate::utils::callbacks::{ClickHandler, ToggleHandler};
@@ -129,12 +130,13 @@ impl_on_click!(OptionsDisplayItem);
 
 impl RenderOnce for OptionsDisplayItem {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>();
-        let bg_normal: Hsla = theme.colors.control_color_1().into();
-        let bg_hover: Hsla = theme.colors.control_color_2().into();
-        let ripple_color: Hsla = theme.colors.control_color_3().into();
-        let text_primary: Hsla = theme.colors.text_color_1().into();
-        let text_secondary: Hsla = theme.colors.text_color_2().into();
+        let colors = &cx.global::<AppTheme>().colors;
+        let base = colors.control_color();
+        let bg_normal: Hsla = base.into();
+        let bg_hover: Hsla = colors.apply_state(base, ControlState::Hover).into();
+        let ripple_color: Hsla = colors.state_overlay(base, ControlState::Pressed).into();
+        let text_primary: Hsla = colors.text_color_1().into();
+        let text_secondary: Hsla = colors.text_color_2().into();
 
         let mut root_style = self.style;
         let surface_style = SurfaceStyle::take_keeping_root_corners(&mut root_style, self.corner_radius);

@@ -22,6 +22,7 @@ use gpui::prelude::FluentBuilder;
 use crate::constants::CONTROL_CORNER_RADIUS;
 use crate::effects::shadow::ShadowPreset;
 use crate::{impl_corner_radius, impl_styled};
+use crate::state_layer::ControlState;
 use crate::theme::AppTheme;
 use crate::utils::callbacks::ActionHandler;
 use crate::utils::elements::ElementIdExt;
@@ -342,7 +343,10 @@ impl RenderOnce for PleasantPopup {
         let measured = *bounds_state.read(cx);
         let theme = cx.global::<AppTheme>();
         let popup_bg: Hsla = theme.colors.background_color_1().into();
-        let border_color: Hsla = theme.colors.control_color_2().into();
+        let border_color: Hsla = theme
+            .colors
+            .apply_state(theme.colors.control_color(), ControlState::Hover)
+            .into();
 
         let rem_size = window.rem_size();
         let scale = window_rem_scale(window);

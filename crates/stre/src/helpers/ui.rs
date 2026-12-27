@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use gpui::*;
 use gpui_base::input::InputState;
-use gpui_base::{h_flex, StyledExt};
+use gpui_base::{h_flex};
 use pleasant_gpui::controls::button::PleasantButton;
 use pleasant_gpui::controls::overlay::content_dialog::{
     ContentDialog, DialogHandle, DialogResultFuture,
@@ -15,6 +15,7 @@ use pleasant_gpui::theme::AppTheme;
 use pleasant_gpui::utils::dialogs::dialog_action_row;
 use pleasant_gpui::utils::rem_scale::spx;
 use rust_i18n::t;
+use pleasant_gpui::typography::{TextRole, TypographyExt};
 use crate::vectors::AppIcons;
 
 pub fn page_header(
@@ -25,8 +26,7 @@ pub fn page_header(
     h_flex()
         .items_center()
         .gap_2()
-        .font_semibold()
-        .text_2xl()
+        .text_role(TextRole::Title)
         .mb_2()
         .child(
             PleasantButton::new("go-back")

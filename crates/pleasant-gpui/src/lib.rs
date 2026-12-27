@@ -32,6 +32,8 @@ pub mod images;
 mod native;
 /// Persistent application settings and theme selection state.
 pub mod settings;
+/// Adaptive interaction State Layers for control surfaces.
+pub mod state_layer;
 /// Config storage traits and JSON file persistence backend.
 pub mod storage;
 /// System accent color detection and derived palette shades.

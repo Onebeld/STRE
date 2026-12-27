@@ -8,6 +8,7 @@ use crate::controls::button::app_bar_icon_button;
 use crate::controls::repeat_button::PleasantRepeatButton;
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIcon;
+use crate::state_layer::ControlState;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::typography::{TextRole, TypographyExt};
@@ -107,7 +108,10 @@ pub(crate) fn picker_trigger_button<E: IntoElement, F: Fn(&mut Window, &mut App)
     let (ptr_state, _ptr, bg) = use_control_bg(&id, disabled, window, cx);
 
     let theme = cx.global::<AppTheme>();
-    let c3: Hsla = theme.colors.control_color_3().into();
+    let c3: Hsla = theme
+        .colors
+        .state_overlay(theme.colors.control_color(), ControlState::Pressed)
+        .into();
     let border_color = theme.colors.control_border_color();
     let text_color = if disabled || !has_value {
         theme.colors.text_color_3()
@@ -243,11 +247,12 @@ fn render_wheel_column(
 
     let (c2, c3, text_primary, surface_bg, border_color): (Hsla, Hsla, Hsla, Hsla, Hsla) = {
         let theme = cx.global::<AppTheme>();
+        let bg = theme.colors.background_color_1();
         (
-            theme.colors.control_color_2().into(),
-            theme.colors.control_color_3().into(),
+            theme.colors.apply_state(bg, ControlState::Hover).into(),
+            theme.colors.apply_state(bg, ControlState::Pressed).into(),
             theme.colors.text_color_1().into(),
-            theme.colors.background_color_1().into(),
+            bg.into(),
             theme.colors.control_border_color().into(),
         )
     };

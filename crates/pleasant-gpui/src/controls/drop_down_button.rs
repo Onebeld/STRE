@@ -29,6 +29,7 @@ use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::effects::shadow::ShadowPreset;
 use crate::icons::{PleasantIcon, PleasantIconView};
 use crate::{impl_corner_radius, impl_disableable, impl_styled};
+use crate::state_layer::ControlState;
 use crate::theme::AppTheme;
 use crate::utils::callbacks::{SharedActionHandler, ToggleHandler};
 use crate::utils::elements::ElementIdExt;
@@ -159,10 +160,11 @@ impl RenderOnce for PleasantDropDownButton {
 
         let (bg_normal, bg_hover, ripple_color, border_color, fg_color, chevron_color) = {
             let theme = cx.global::<AppTheme>();
+            let base = theme.colors.control_color();
             (
-                Hsla::from(theme.colors.control_color_1()),
-                Hsla::from(theme.colors.control_color_2()),
-                Hsla::from(theme.colors.control_color_3()),
+                Hsla::from(base),
+                Hsla::from(theme.colors.apply_state(base, ControlState::Hover)),
+                Hsla::from(theme.colors.state_overlay(base, ControlState::Pressed)),
                 theme.colors.control_border_color(),
                 theme.colors.text_color_1(),
                 theme.colors.text_color_2(),

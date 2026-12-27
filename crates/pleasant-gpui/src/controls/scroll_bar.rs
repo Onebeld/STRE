@@ -25,6 +25,7 @@ use crate::constants::{DISABLED_OPACITY, NORMAL_TRANSITION};
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIcon;
 use crate::{impl_disableable, impl_styled};
+use crate::state_layer::ControlState;
 use crate::theme::AppTheme;
 use crate::utils::bounds::bounds_approx_eq;
 use crate::utils::elements::ElementIdExt;
@@ -360,9 +361,21 @@ impl<H: ScrollableHandle> RenderOnce for PleasantScrollBar<H> {
         }
 
         let theme = cx.global::<AppTheme>();
-        let track_bg: Hsla = theme.colors.control_color_1().into();
-        let line_btn_hover: Hsla = theme.colors.control_color_2().into();
-        let line_btn_ripple: Hsla = theme.colors.control_color_3().into();
+        let transparent = Rgba {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+        };
+        let track_bg: Hsla = theme.colors.control_color().into();
+        let line_btn_hover: Hsla = theme
+            .colors
+            .apply_state(transparent, ControlState::Hover)
+            .into();
+        let line_btn_ripple: Hsla = theme
+            .colors
+            .state_overlay(transparent, ControlState::Pressed)
+            .into();
 
         let dark_base: Hsla = theme.colors.text_color_2().into();
         let thumb_normal = dark_base.opacity(0.45);

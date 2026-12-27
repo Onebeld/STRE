@@ -23,6 +23,7 @@ use gpui::*;
 
 use crate::constants::NORMAL_TRANSITION;
 use crate::{impl_disableable, impl_lerp, impl_styled};
+use crate::state_layer::ControlState;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
@@ -78,8 +79,11 @@ impl ToggleVisual {
             }
         } else {
             Self {
-                track_bg: theme.colors.control_bg(pointer),
-                track_border: theme.colors.control_dark_color_1(),
+                track_bg: theme.colors.apply_state(
+                    theme.colors.control_color(),
+                    ControlState::from_pointer(pointer),
+                ),
+                track_border: theme.colors.text_color_3(),
                 track_opacity: 1.0,
                 knob_fill: theme.colors.control_border_color(),
             }

@@ -10,7 +10,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::input::InputState;
 use gpui_base::{Disableable, h_flex, v_flex};
-use pleasant_gpui::constants::CONTROL_CORNER_RADIUS;
+use pleasant_gpui::constants::{CONTROL_CORNER_RADIUS, ROUNDED_CONTROL_CORNER_RADIUS};
 use pleasant_gpui::controls::button::PleasantButton;
 use pleasant_gpui::controls::check_box::PleasantCheckBox;
 use pleasant_gpui::controls::list_box::PleasantListBox;
@@ -18,7 +18,6 @@ use pleasant_gpui::controls::popup::{PleasantPopup, PopupAlign, PopupPlacement, 
 use pleasant_gpui::controls::progress_ring::PleasantProgressRing;
 use pleasant_gpui::controls::scroll_viewer::PleasantScrollViewer;
 use pleasant_gpui::controls::toggle_button::PleasantToggleButton;
-use pleasant_gpui::controls::tool_tip::TooltipExt;
 use pleasant_gpui::icons::PleasantIcon;
 use pleasant_gpui::theme::AppTheme;
 use pleasant_gpui::utils::input::{input_state, InputEntityExt};
@@ -26,7 +25,10 @@ use pleasant_gpui::utils::layout::overlay_fill;
 use pleasant_gpui::utils::rem_scale::spx;
 use pleasant_gpui::utils::style::{CornerRadiusExt, ResolvedCorners};
 use rust_i18n::t;
-use crate::common::database::open_database;
+use pleasant_gpui::controls::tool_tip::TooltipExt;
+use pleasant_gpui::typography::{TextRole, TypographyExt};
+use pleasant_gpui::utils::formatting::FormatWithSpaces;
+use crate::common::database::{open_database, DatabaseStatus};
 use crate::common::xml_actions::{export_tuning_xml, open_tuning_xml};
 use crate::helpers::ui::{page_header, search_text_box};
 use crate::vectors::AppIcons;
@@ -170,6 +172,8 @@ pub struct SearchPage {
     last_query: String,
     _search_input_sub: Subscription,
 
+    total_resources_count: Option<u64>,
+
     groups_filter_input: Entity<InputState>,
     groups_filter_query: String,
     _groups_filter_sub: Subscription,
@@ -234,10 +238,16 @@ impl SearchPage {
             }
         });
 
+        let total_resources_count = cx.try_global::<DatabaseStatus>().and_then(|s| match s {
+            DatabaseStatus::Ready { stats, .. } => Some(stats.resources_count),
+            _ => None,
+        });
+
         let mut page = Self {
             search_input,
             last_query: String::new(),
             _search_input_sub,
+            total_resources_count,
             groups_filter_input,
             groups_filter_query: String::new(),
             _groups_filter_sub,
@@ -493,24 +503,51 @@ impl SearchPage {
     }
 
     fn render_header(&self, cx: &Context<Self>) -> impl IntoElement {
-        page_header(
-            PleasantIcon::SEARCH.view().size(spx(24.0)),
-            t!("tuning-search.title"),
-            cx.listener(|_, _, _, cx| {
-                cx.emit(SearchEvent::GoBack);
-            }),
-        )
+        let colors = &cx.global::<AppTheme>().colors;
+        let pill_bg = colors.background_color_2();
+        let text_secondary = colors.text_color_2();
+
+        h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .mb_2()
+            .child(page_header(
+                PleasantIcon::SEARCH.view().size(spx(24.0)),
+                t!("tuning-search.title"),
+                cx.listener(|_, _, _, cx| {
+                    cx.emit(SearchEvent::GoBack);
+                }),
+            ).mb_0())
+            .when_some(self.total_resources_count, |row, count| {
+                row.child(
+                    h_flex()
+                        .h(spx(30.0))
+                        .px(spx(12.0))
+                        .gap(spx(6.0))
+                        .items_center()
+                        .rounded(ROUNDED_CONTROL_CORNER_RADIUS)
+                        .bg(pill_bg)
+                        .text_role(TextRole::Caption)
+                        .text_color(text_secondary)
+                        .child(
+                            AppIcons::GRAPH_HUB
+                                .view()
+                                .size(spx(14.0))
+                                .text_color(text_secondary),
+                        )
+                        .child(count.to_spaced_string())
+                        .with_tooltip("tuning-count_tooltip", t!("tuning-search.count"), false),
+                )
+            })
     }
 
-    fn render_filter_trigger(
+    fn render_filter(
         toggle_id: &'static str,
-        clear_id: &'static str,
-        clear_tip_id: &'static str,
         label: impl Into<SharedString>,
         active: bool,
         tracker: AnyElement,
         on_toggle: impl Fn(bool, &mut Window, &mut App) + 'static,
-        on_clear: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> impl IntoElement {
         h_flex()
             .items_center()
@@ -526,18 +563,10 @@ impl SearchPage {
                             .on_change(on_toggle),
                     ),
             )
-            .when(active, |this| {
-                this.child(
-                    PleasantButton::new(clear_id)
-                        .xsmall()
-                        .icon(PleasantIcon::CLOSE)
-                        .on_click(on_clear)
-                        .with_tooltip(clear_tip_id, t!("tuning-search.filter.clear"), false),
-                )
-            })
     }
 
     fn render_filter_popup_shell(
+        bg: Rgba,
         spec: FilterPopupShellSpec<'_>,
         content: AnyElement,
         cx: &App,
@@ -554,18 +583,13 @@ impl SearchPage {
             .child(
                 v_flex()
                     .w(spx(spec.body_w))
-                    .p(spx(8.0))
-                    .gap(spx(8.0))
+                    .p_2()
+                    .gap_2()
                     .child(search_text_box(spec.search_id, spec.search_input, cx).w_full())
                     .child(
                         h_flex()
                             .w_full()
                             .gap(spx(6.0))
-                            .when(spec.bottom_border, |row| {
-                                row.pb(spx(6.0))
-                                    .border_b_1()
-                                    .border_color(spec.border_color)
-                            })
                             .child(
                                 PleasantButton::new(spec.select_all_id)
                                     .xsmall()
@@ -573,17 +597,21 @@ impl SearchPage {
                                     .label(t!("tuning-search.filter.select-all"))
                                     .on_click(spec.on_select_all),
                             )
-                            .when(spec.has_selected, |row| {
-                                row.child(
-                                    PleasantButton::new(spec.clear_id)
-                                        .xsmall()
-                                        .flex_1()
-                                        .label(t!("tuning-search.filter.clear"))
-                                        .on_click(spec.on_clear),
-                                )
-                            }),
+                            .child(
+                                PleasantButton::new(spec.clear_id)
+                                    .disabled(!spec.has_selected)
+                                    .xsmall()
+                                    .flex_1()
+                                    .label(t!("tuning-search.filter.clear"))
+                                    .on_click(spec.on_clear),
+                            )
                     )
-                    .child(content),
+                    .child(
+                        div()
+                            .bg(bg)
+                            .rounded(CONTROL_CORNER_RADIUS)
+                            .child(content)
+                    ),
             )
     }
 
@@ -592,7 +620,8 @@ impl SearchPage {
         anchor_bounds: Option<Bounds<Pixels>>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let border_color = cx.global::<AppTheme>().colors.control_border_color();
+        let background_color = cx.global::<AppTheme>().colors.background_color_2();
+
         let query = self.groups_filter_query.trim().to_lowercase();
         let has_selected = self.is_groups_filter_active();
         let view = cx.entity().downgrade();
@@ -600,6 +629,7 @@ impl SearchPage {
         let body = PleasantScrollViewer::new("scroll-filter-groups")
             .w_full()
             .h(spx(260.0))
+            .px_2()
             .child(
                 v_flex().w_full().gap(spx(2.0)).children(
                     self.available_types
@@ -621,6 +651,7 @@ impl SearchPage {
             .into_any_element();
 
         Self::render_filter_popup_shell(
+            background_color,
             FilterPopupShellSpec {
                 popup_id: "popup-filter-groups",
                 open: self.groups_popup_open,
@@ -633,8 +664,6 @@ impl SearchPage {
                 select_all_id: "groups-select-all",
                 clear_id: "groups-clear",
                 has_selected,
-                bottom_border: true,
-                border_color,
                 on_dismiss: Box::new(move |_, cx| {
                     let _ = view.update(cx, |this, cx| {
                         this.groups_popup_open = false;
@@ -655,11 +684,12 @@ impl SearchPage {
         rem_size: Pixels,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let (border_color, header_bg, text_secondary) = {
+        let (background_color, border_color, header_bg, text_secondary) = {
             let colors = &cx.global::<AppTheme>().colors;
             (
-                colors.control_border_color(),
                 colors.background_color_2(),
+                colors.control_border_color(),
+                colors.background_color_3(),
                 colors.text_color_2(),
             )
         };
@@ -766,6 +796,7 @@ impl SearchPage {
             .into_any_element();
 
         Self::render_filter_popup_shell(
+            background_color,
             FilterPopupShellSpec {
                 popup_id: "popup-filter-addons",
                 open: self.addons_popup_open,
@@ -778,8 +809,6 @@ impl SearchPage {
                 select_all_id: "addons-select-all",
                 clear_id: "addons-clear",
                 has_selected,
-                bottom_border: false,
-                border_color,
                 on_dismiss: Box::new(move |_, cx| {
                     let _ = view.update(cx, |this, cx| {
                         this.addons_popup_open = false;
@@ -797,6 +826,7 @@ impl SearchPage {
     fn render_filter_bar(
         &self,
         bg_card: Rgba,
+        foreground_color: Rgba,
         groups_tracker: AnyElement,
         addons_tracker: AnyElement,
         cx: &Context<Self>,
@@ -806,6 +836,8 @@ impl SearchPage {
         let view_groups = cx.entity().downgrade();
         let view_addons = cx.entity().downgrade();
 
+        let items_count = self.list_model.items.len();
+
         h_flex()
             .bg(bg_card)
             .rounded(CONTROL_CORNER_RADIUS)
@@ -813,11 +845,20 @@ impl SearchPage {
             .px(spx(10.0))
             .items_center()
             .gap_2()
-            .child(search_text_box("tuning-search-input", &self.search_input, cx).flex_1())
-            .child(Self::render_filter_trigger(
+            .child(
+                div()
+                    .text_color(foreground_color)
+                    .text_role(TextRole::Caption)
+                    .child(t!("tuning-search.shown", items_count = items_count.to_spaced_string()))
+                    .flex_1()
+            )
+            .child(
+                div()
+                    .text_role(TextRole::Caption)
+                    .child(t!("tuning-search.filters"))
+            )
+            .child(Self::render_filter(
                 "btn-filter-groups",
-                "btn-clear-groups",
-                "clear-groups-tip",
                 t!("tuning-search.filter.groups"),
                 groups_active,
                 groups_tracker,
@@ -830,12 +871,9 @@ impl SearchPage {
                         cx.notify();
                     });
                 },
-                cx.listener(|this, _, _, cx| this.clear_types(cx)),
             ))
-            .child(Self::render_filter_trigger(
+            .child(Self::render_filter(
                 "btn-filter-addons",
-                "btn-clear-addons",
-                "clear-addons-tip",
                 t!("tuning-search.filter.addons"),
                 addons_active,
                 addons_tracker,
@@ -848,8 +886,22 @@ impl SearchPage {
                         cx.notify();
                     });
                 },
-                cx.listener(|this, _, _, cx| this.clear_addons(cx)),
             ))
+    }
+
+    fn render_search_bar(
+        &self,
+        bg_card: Rgba,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        h_flex()
+            .bg(bg_card)
+            .rounded(CONTROL_CORNER_RADIUS)
+            .h(spx(50.0))
+            .px(spx(10.0))
+            .items_center()
+            .gap_2()
+            .child(search_text_box("tuning-search-input", &self.search_input, cx).flex_1())
     }
 
     fn render_results_panel(
@@ -883,7 +935,7 @@ impl SearchPage {
                     )
                     .child(
                         div()
-                            .text_size(spx(13.0))
+                            .text_role(TextRole::Subtitle)
                             .text_color(text_secondary)
                             .child(t!("tuning-search.processing")),
                     )
@@ -950,7 +1002,7 @@ impl SearchPage {
                                 .justify_between()
                                 .items_center()
                                 .child(div().child(group_name.clone()))
-                                .child(div().text_size(spx(11.0)).child(format!("{count}")))
+                                .child(div().text_size(spx(11.0)).child(count.to_spaced_string()))
                                 .into_any_element(),
                             Some(SearchRowKind::Item(item_idx)) => items
                                 .get(*item_idx)
@@ -1033,8 +1085,6 @@ struct FilterPopupShellSpec<'a> {
     select_all_id: &'static str,
     clear_id: &'static str,
     has_selected: bool,
-    bottom_border: bool,
-    border_color: Rgba,
     on_dismiss: Box<dyn Fn(&mut Window, &mut App) + 'static>,
     on_select_all: Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
     on_clear: Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
@@ -1118,7 +1168,8 @@ impl Render for SearchPage {
                     .flex_1()
                     .min_h_0()
                     .gap_2()
-                    .child(self.render_filter_bar(bg_card, groups_tracker, addons_tracker, cx))
+                    .child(self.render_search_bar(bg_card, cx))
+                    .child(self.render_filter_bar(bg_card, text_muted, groups_tracker, addons_tracker, cx))
                     .child(
                         v_flex()
                             .relative()

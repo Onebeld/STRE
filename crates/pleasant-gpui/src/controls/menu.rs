@@ -28,6 +28,7 @@ use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::effects::shadow::ShadowPreset;
 use crate::icons::{PleasantIcon, PleasantIconView};
 use crate::{impl_disableable, impl_styled};
+use crate::state_layer::ControlState;
 use crate::theme::AppTheme;
 use crate::typography::{TextRole, TypographyExt};
 use crate::utils::callbacks::{ActionHandler, SharedActionHandler};
@@ -335,9 +336,15 @@ struct MenuPalette {
 impl MenuPalette {
     fn resolve(cx: &App) -> Self {
         let colors = &cx.global::<AppTheme>().colors;
+        let transparent = Rgba {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+        };
         Self {
-            c2: colors.control_color_2().into(),
-            c3: colors.control_color_3(),
+            c2: colors.apply_state(transparent, ControlState::Hover).into(),
+            c3: colors.state_overlay(transparent, ControlState::Pressed),
             text_enabled: colors.text_color_1(),
             text_muted: colors.text_color_2(),
             text_disabled: colors.text_color_3(),

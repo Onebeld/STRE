@@ -26,6 +26,7 @@ use std::time::Duration;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::{impl_disableable, impl_styled};
+use crate::state_layer::ControlState;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::callbacks::SharedValueHandler;
@@ -390,11 +391,12 @@ impl SliderPalette {
     fn resolve(is_hot: bool, cx: &App) -> Self {
         let colors = &cx.global::<AppTheme>().colors;
         let accent = *cx.global::<SystemAccent>();
+        let control_base = colors.control_color();
         Self {
-            track_bg: colors.control_color_3(),
+            track_bg: colors.apply_state(control_base, ControlState::Pressed),
             fill_bg: if is_hot { accent.light_3 } else { accent.light_2 },
             thumb_inner_color: if is_hot { accent.light_2 } else { accent.light_1 },
-            thumb_outer_bg: colors.control_color_1(),
+            thumb_outer_bg: control_base,
             thumb_outer_border: colors.control_border_color(),
             tick_color: accent.light_1.into(),
         }

@@ -39,6 +39,9 @@ tuning-search:
   db-error: "Не удалось получить доступ к базе данных."
   retry: "Повторить"
   module-group: "Модуль"
+  shown: "Показано: %{items_count}"
+  filters: "Фильтры:"
+  count: "Общее количество тюнингов"
   filter:
     groups: "Группы ресурсов"
     addons: "Дополнения"
@@ -95,6 +98,7 @@ graph:
   instance-label: "Экземпляр: %{instance}"
   unknown-type: "unknown"
   more-items: "+ ещё элементов: %{count}"
+  count: "Общее количество зависимостей"
   search:
     button: "Поиск"
     title: "Поиск"

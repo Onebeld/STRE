@@ -25,6 +25,7 @@ use crate::controls::button::app_bar_icon_button;
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIcon;
 use crate::{impl_corner_radius, impl_disableable, impl_styled};
+use crate::state_layer::ControlState;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::typography::{TextRole, TypographyExt};
@@ -368,10 +369,16 @@ impl CalendarPalette {
     fn resolve(cx: &App) -> Self {
         let theme = cx.global::<AppTheme>();
         let accent = *cx.global::<SystemAccent>();
+        let transparent = Rgba {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+        };
         Self {
             bg: theme.colors.background_color_1().into(),
-            c2: theme.colors.control_color_2().into(),
-            c3: theme.colors.control_color_3().into(),
+            c2: theme.colors.apply_state(transparent, ControlState::Hover).into(),
+            c3: theme.colors.apply_state(transparent, ControlState::Pressed).into(),
             border_color: theme.colors.control_border_color().into(),
             text_primary: theme.colors.text_color_1().into(),
             text_muted: theme.colors.text_color_3().into(),

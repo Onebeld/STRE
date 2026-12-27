@@ -20,11 +20,11 @@ use gpui::prelude::FluentBuilder;
 use crate::constants::{CONTROL_CORNER_RADIUS, NORMAL_TRANSITION};
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::{impl_corner_radius, impl_disableable, impl_styled};
+use crate::state_layer::ControlState;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::typography::{TextRole, TypographyExt};
 use crate::utils::callbacks::SelectHandler;
-use crate::utils::color::lerp_color;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
 use crate::utils::rem_scale::spx;
@@ -153,36 +153,42 @@ impl_corner_radius!(PleasantListItem);
 
 impl RenderOnce for PleasantListItem {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<AppTheme>();
-        let bg_level_1: Hsla = theme.colors.control_color_2().into();
-        let bg_level_2: Hsla = theme.colors.control_color_3().into();
-        let bg_transparent = bg_level_1.opacity(0.0);
-        let text_primary: Hsla = theme.colors.text_color_1().into();
-        let accent_indicator: Hsla = cx.global::<SystemAccent>().color.into();
-
         let mut root_style = self.style;
         let surface_style = SurfaceStyle::take_from(&mut root_style, self.corner_radius);
 
         let ids = ListItemIds::new(&self.id);
         let (pointer_state, pointer) = use_pointer_state(ids.ptr, self.disabled, window, cx);
 
-        let target_bg_level = match (self.selected, pointer.is_hot()) {
-            (false, false) => 0.0_f32,
-            (false, true) | (true, false) => 1.0_f32,
-            (true, true) => 2.0_f32,
+        let (text_primary, accent_indicator, target_bg, ripple_color): (Hsla, Hsla, Hsla, Hsla) = {
+            let colors = &cx.global::<AppTheme>().colors;
+            let transparent = Rgba {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.0,
+            };
+            (
+                colors.text_color_1().into(),
+                cx.global::<SystemAccent>().color.into(),
+                colors
+                    .apply_state(
+                        transparent,
+                        ControlState::from_interaction(self.selected, pointer),
+                    )
+                    .into(),
+                colors
+                    .state_overlay(transparent, ControlState::Pressed)
+                    .into(),
+            )
         };
-        let bg_level = use_transition(
+
+        let bg_color = use_transition(
             ids.bg,
-            target_bg_level,
+            target_bg,
             (NORMAL_TRANSITION, PleasantEasing::EaseInOut),
             window,
             cx,
         );
-        let bg_color = if bg_level <= 1.0 {
-            lerp_color(bg_transparent, bg_level_1, bg_level)
-        } else {
-            lerp_color(bg_level_1, bg_level_2, bg_level - 1.0)
-        };
 
         let target_scale = if !self.selected {
             0.0_f32
@@ -200,12 +206,6 @@ impl RenderOnce for PleasantListItem {
             window,
             cx,
         );
-
-        let ripple_color = if self.selected {
-            bg_level_1
-        } else {
-            bg_level_2
-        };
 
         let mut surface = div()
             .id(ids.surface)

@@ -22,6 +22,7 @@ use gpui::prelude::FluentBuilder;
 use crate::constants::{CONTROL_CORNER_RADIUS, NORMAL_TRANSITION};
 use crate::icons::PleasantIcon;
 use crate::{impl_corner_radius, impl_disableable, impl_lerp, impl_styled};
+use crate::state_layer::ControlState;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::elements::ElementIdExt;
@@ -73,7 +74,10 @@ impl CheckBoxVisual {
             (bg, accent.color, opacity, opacity)
         } else {
             (
-                theme.colors.control_bg(pointer),
+                theme.colors.apply_state(
+                    theme.colors.control_color(),
+                    ControlState::from_pointer(pointer),
+                ),
                 theme.colors.control_border_color(),
                 1.0,
                 1.0,

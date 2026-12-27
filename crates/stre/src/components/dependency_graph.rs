@@ -17,12 +17,14 @@ use pleasant_gpui::controls::numeric_up_down::PleasantNumericUpDown;
 use pleasant_gpui::controls::popup::{use_anchor_bounds, PleasantPopup, PopupAlign, PopupPlacement};
 use pleasant_gpui::controls::toggle_button::PleasantToggleButton;
 use pleasant_gpui::icons::PleasantIcon;
+use pleasant_gpui::state_layer::ControlState;
 use pleasant_gpui::system_accent::SystemAccent;
 use pleasant_gpui::theme::AppTheme;
 use pleasant_gpui::utils::input::{input_state, InputEntityExt};
 use pleasant_gpui::utils::layout::overlay_fill;
 use pleasant_gpui::utils::rem_scale::{spx, window_rem_scale};
 use rust_i18n::t;
+use pleasant_gpui::typography::{TextRole, TypographyExt};
 use crate::common::xml_actions::{export_tuning_xml, open_tuning_xml};
 use crate::helpers::ui::search_text_box;
 use crate::vectors::AppIcons;
@@ -879,20 +881,9 @@ impl DependencyGraph {
                             .justify_between()
                             .child(
                                 div()
-                                    .text_size(spx(14.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_role(TextRole::BodyStrong)
                                     .child(t!("graph.search.title")),
                             )
-                            .child(
-                                PleasantButton::new("btn-close-graph-search")
-                                    .app_bar()
-                                    .xsmall()
-                                    .icon(PleasantIcon::CLOSE)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.search_popup_open = false;
-                                        cx.notify();
-                                    })),
-                            ),
                     )
                     .child(search_text_box("graph-search-input", &self.search_input, cx).w_full()),
             )
@@ -938,8 +929,7 @@ impl DependencyGraph {
                     .gap(spx(8.0))
                     .child(
                         div()
-                            .text_size(spx(15.0))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_role(TextRole::BodyStrong)
                             .child(t!("graph.hidden-nodes.title")),
                     )
                     .child(search_text_box("hidden-nodes-search", &self.hidden_filter_input, cx).w_full())
@@ -981,14 +971,13 @@ impl DependencyGraph {
                                     })
                                     .child(
                                         div()
-                                            .text_size(spx(13.0))
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_role(TextRole::BodyStrong)
                                             .truncate()
                                             .child(item.name.clone()),
                                     )
                                     .child(
                                         div()
-                                            .text_size(spx(11.0))
+                                            .text_role(TextRole::Caption)
                                             .text_color(text_secondary)
                                             .truncate()
                                             .child(format!(
@@ -1923,10 +1912,11 @@ struct GraphPalette {
 impl GraphPalette {
     fn resolve(cx: &App) -> Self {
         let theme = cx.global::<AppTheme>();
+        let node_bg = theme.colors.control_color();
         Self {
             canvas_bg: theme.colors.background_color_1(),
-            node_bg: theme.colors.control_color_1(),
-            node_hover_bg: theme.colors.control_color_2(),
+            node_bg,
+            node_hover_bg: theme.colors.apply_state(node_bg, ControlState::Hover),
             node_border: theme.colors.control_border_color(),
             text_primary: theme.colors.text_color_1(),
             text_secondary: theme.colors.text_color_2(),

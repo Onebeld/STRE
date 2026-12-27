@@ -32,6 +32,7 @@ use crate::controls::button::{
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIconView;
 use crate::{impl_button_size, impl_disableable, impl_lerp, impl_styled};
+use crate::state_layer::ControlState;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::callbacks::{ActionHandler, SharedValueHandler};
@@ -88,7 +89,10 @@ impl RadioVisual {
             }
         } else {
             Self {
-                bg: theme.colors.control_bg(pointer),
+                bg: theme.colors.apply_state(
+                    theme.colors.control_color(),
+                    ControlState::from_pointer(pointer),
+                ),
                 border: theme.colors.control_border_color(),
                 glyph_scale: 0.7,
                 glyph_opacity: 0.0,

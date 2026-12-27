@@ -14,23 +14,25 @@
 use gpui::{rgba, Rgba, Global, App, WindowAppearance, SharedString, Window};
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
+use crate::state_layer::{ControlState, StateLayer};
 use crate::utils::color::{is_light_rgba, pack_rgb, unpack_rgb};
-use crate::utils::interactive::PointerState;
 
 const DEFAULT_CRITICAL_COLOR: u32 = 0xC42B1CFF;
 const DEFAULT_SUCCESS_COLOR: u32 = 0x0F7B0FFF;
 const DEFAULT_CAUTION_COLOR: u32 = 0xECB500FF;
 const DEFAULT_NEUTRAL_COLOR: u32 = 0x4B6ACAFF;
 const DEFAULT_DANGER_COLOR: u32 = 0xD72F1EFF;
-const DEFAULT_DANGER_BORDER_COLOR: u32 = 0xB72B1DFF;
-const DEFAULT_DANGER_SELECTED_COLOR: u32 = 0xB93C22FF;
 
 macro_rules! define_theme_colors {
-    ($($field:ident),* $(,)?) => {
+    ($( $(#[$meta:meta])* $field:ident),* $(,)?) => {
         /// Semantic color tokens backing an [`AppTheme`].
         #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+        #[serde(default)]
         pub struct ThemeColors {
-            $( $field: u32, )*
+            $(
+                $(#[$meta])*
+                $field: u32,
+            )*
         }
 
         /// Identifies a color token slot in [`ThemeColors`].
@@ -58,15 +60,24 @@ macro_rules! define_theme_colors {
                 self
             }
 
-            /// Resolves the standard control background (`control_color_1..3`) from pointer state.
-            pub fn control_bg(&self, pointer: PointerState) -> Rgba {
-                if pointer.pressed {
-                    self.control_color_3()
-                } else if pointer.hovered {
-                    self.control_color_2()
-                } else {
-                    self.control_color_1()
-                }
+            /// Returns the State Layer overlay color for `base` against `background_color_1`.
+            pub fn state_overlay(&self, base: Rgba, state: ControlState) -> Rgba {
+                StateLayer::new(state).overlay_color(base, self.background_color_1())
+            }
+
+            /// Returns full-alpha black or white tint matching the polarity of `base` over `background_color_1`.
+            pub fn state_tint(&self, base: Rgba) -> Rgba {
+                StateLayer::tint_for(base, self.background_color_1())
+            }
+
+            /// Applies a [`ControlState`] State Layer over `base` using `background_color_1` as surface backdrop.
+            pub fn apply_state(&self, base: Rgba, state: ControlState) -> Rgba {
+                StateLayer::new(state).apply(base, self.background_color_1())
+            }
+
+            /// Applies an explicit [`StateLayer`] over `base` using `background_color_1` as surface backdrop.
+            pub fn apply_state_layer(&self, base: Rgba, layer: StateLayer) -> Rgba {
+                layer.apply(base, self.background_color_1())
             }
         }
 
@@ -115,13 +126,8 @@ define_theme_colors! {
     text_color_2,
     text_color_3,
 
-    control_color_1,
-    control_color_2,
-    control_color_3,
-
-    control_dark_color_1,
-    control_dark_color_2,
-    control_dark_color_3,
+    #[serde(alias = "control_color_1")]
+    control_color,
 
     control_border_color,
 
@@ -136,8 +142,6 @@ define_theme_colors! {
     neutral_color,
 
     danger_color,
-    danger_border_color,
-    danger_selected_color,
 }
 
 impl ThemeColors {
@@ -145,12 +149,7 @@ impl ThemeColors {
         text_color_1: 0,
         text_color_2: 0,
         text_color_3: 0,
-        control_color_1: 0,
-        control_color_2: 0,
-        control_color_3: 0,
-        control_dark_color_1: 0,
-        control_dark_color_2: 0,
-        control_dark_color_3: 0,
+        control_color: 0,
         control_border_color: 0,
         background_color_1: 0,
         background_color_2: 0,
@@ -161,8 +160,6 @@ impl ThemeColors {
         caution_color: DEFAULT_CAUTION_COLOR,
         neutral_color: DEFAULT_NEUTRAL_COLOR,
         danger_color: DEFAULT_DANGER_COLOR,
-        danger_border_color: DEFAULT_DANGER_BORDER_COLOR,
-        danger_selected_color: DEFAULT_DANGER_SELECTED_COLOR,
     };
 }
 
@@ -250,13 +247,7 @@ define_theme_presets! {
             text_color_2: 0x0000009E,
             text_color_3: 0x00000072,
 
-            control_color_1: 0x0000000B,
-            control_color_2: 0x00000013,
-            control_color_3: 0x00000018,
-
-            control_dark_color_1: 0x00000078,
-            control_dark_color_2: 0x00000082,
-            control_dark_color_3: 0x00000096,
+            control_color: 0x0000000B,
 
             control_border_color: 0x00000014,
 
@@ -274,13 +265,7 @@ define_theme_presets! {
             text_color_2: 0xFFFFFFC5,
             text_color_3: 0xFFFFFF87,
 
-            control_color_1: 0xFFFFFF0F,
-            control_color_2: 0xFFFFFF19,
-            control_color_3: 0xFFFFFF23,
-
-            control_dark_color_1: 0xFFFFFF4B,
-            control_dark_color_2: 0xFFFFFF55,
-            control_dark_color_3: 0xFFFFFF64,
+            control_color: 0xFFFFFF0F,
 
             control_border_color: 0x59595959,
 
@@ -298,13 +283,7 @@ define_theme_presets! {
             text_color_2: 0x04341A9E,
             text_color_3: 0x04341A72,
 
-            control_color_1: 0x7DB28A33,
-            control_color_2: 0x6B997733,
-            control_color_3: 0x59806233,
-
-            control_dark_color_1: 0x046A38BE,
-            control_dark_color_2: 0x046A38E1,
-            control_dark_color_3: 0x046A38FF,
+            control_color: 0x7DB28A33,
 
             control_border_color: 0x04341A28,
 
@@ -322,13 +301,7 @@ define_theme_presets! {
             text_color_2: 0x4613239E,
             text_color_3: 0x46132372,
 
-            control_color_1: 0x7D22481A,
-            control_color_2: 0x7D224826,
-            control_color_3: 0x7D224833,
-
-            control_dark_color_1: 0x7D2248BE,
-            control_dark_color_2: 0x7D2248E1,
-            control_dark_color_3: 0x7D2248FF,
+            control_color: 0x7D22481A,
 
             control_border_color: 0x4613231E,
 
@@ -346,13 +319,7 @@ define_theme_presets! {
             text_color_2: 0x0C4744C4,
             text_color_3: 0x0C474492,
 
-            control_color_1: 0x82ABBA33,
-            control_color_2: 0x82ABBA4C,
-            control_color_3: 0x82ABBA66,
-
-            control_dark_color_1: 0x10605AAA,
-            control_dark_color_2: 0x10605AC8,
-            control_dark_color_3: 0x10605AFF,
+            control_color: 0x82ABBA33,
 
             control_border_color: 0x07474329,
 
@@ -370,13 +337,7 @@ define_theme_presets! {
             text_color_2: 0x594E06C8,
             text_color_3: 0x594E0696,
 
-            control_color_1: 0x7A73101A,
-            control_color_2: 0x7A710F26,
-            control_color_3: 0x736B1133,
-
-            control_dark_color_1: 0x594E06BE,
-            control_dark_color_2: 0x594E06E1,
-            control_dark_color_3: 0x594E06FF,
+            control_color: 0x7A73101A,
 
             control_border_color: 0x04341A28,
 
@@ -394,13 +355,7 @@ define_theme_presets! {
             text_color_2: 0x8FA390FF,
             text_color_3: 0x6B8272FF,
 
-            control_color_1: 0x2959427D,
-            control_color_2: 0x33634C96,
-            control_color_3: 0x3D6D56B4,
-
-            control_dark_color_1: 0x85B698FF,
-            control_dark_color_2: 0x9FBF9EFF,
-            control_dark_color_3: 0xB9C9A4FF,
+            control_color: 0x2959427D,
 
             control_border_color: 0x527A644B,
 
@@ -418,13 +373,7 @@ define_theme_presets! {
             text_color_2: 0xE0B8B8DF,
             text_color_3: 0xE0B8B8AB,
 
-            control_color_1: 0x802B394C,
-            control_color_2: 0x993D4D59,
-            control_color_3: 0x802D3AB2,
-
-            control_dark_color_1: 0x802249C9,
-            control_dark_color_2: 0x8C2651C9,
-            control_dark_color_3: 0xA62D5FC9,
+            control_color: 0x802B394C,
 
             control_border_color: 0xC41B5159,
 
@@ -442,13 +391,7 @@ define_theme_presets! {
             text_color_2: 0xC8D8D8FF,
             text_color_3: 0xA0B0B0FF,
 
-            control_color_1: 0x68DDE01A,
-            control_color_2: 0x68DDE02D,
-            control_color_3: 0x68DDE03F,
-
-            control_dark_color_1: 0x5A958AD3,
-            control_dark_color_2: 0x69ADA1D3,
-            control_dark_color_3: 0x72BCAFD3,
+            control_color: 0x68DDE01A,
 
             control_border_color: 0x4E897F40,
 
@@ -458,8 +401,6 @@ define_theme_presets! {
             background_color_4: 0x384040FF,
 
             danger_color: 0xA71F0EFF,
-            danger_border_color: 0x871B0DFF,
-            danger_selected_color: 0x892C12FF
         }
     },
     lunar {
@@ -470,13 +411,7 @@ define_theme_presets! {
             text_color_2: 0xC8C8C8FF,
             text_color_3: 0x969696FF,
 
-            control_color_1: 0x9F9FCC17,
-            control_color_2: 0x9F9FCC26,
-            control_color_3: 0x9F9FCC4E,
-
-            control_dark_color_1: 0x747474FF,
-            control_dark_color_2: 0x838383FF,
-            control_dark_color_3: 0x989898FF,
+            control_color: 0x9F9FCC17,
 
             control_border_color: 0xA6A6A637,
 
@@ -626,9 +561,11 @@ mod tests {
         assert_eq!(cave.id, ThemeId::Cave);
         assert!(cave.is_dark);
         assert_eq!(cave.colors.danger_color(), rgba(0xA71F0EFF));
-        assert_eq!(cave.colors.danger_border_color(), rgba(0x871B0DFF));
-        assert_eq!(cave.colors.danger_selected_color(), rgba(0x892C12FF));
         assert_eq!(cave.colors.success_color(), rgba(DEFAULT_SUCCESS_COLOR));
+        assert_eq!(cave.colors.control_color(), rgba(0x68DDE01A));
+
+        let hover_bg = light.colors.apply_state(light.colors.control_color(), ControlState::Hover);
+        assert!(hover_bg.a > light.colors.control_color().a);
 
         let lunar = AppTheme::lunar();
         assert_eq!(lunar.id, ThemeId::Lunar);

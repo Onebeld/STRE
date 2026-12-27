@@ -38,3 +38,4 @@ pub mod text;
 pub mod date_time;
 pub(crate) mod media;
 pub(crate) mod progress;
+pub mod formatting;

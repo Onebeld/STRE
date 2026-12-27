@@ -112,9 +112,48 @@ pub fn lerp_color(from: Hsla, to: Hsla, t: f32) -> Hsla {
     }.into()
 }
 
+/// Composites `fg` over `bg` using straight-alpha Porter-Duff source-over blending.
+pub fn composite_over(fg: Rgba, bg: Rgba) -> Rgba {
+    let fg_a = fg.a.clamp(0.0, 1.0);
+    let bg_a = bg.a.clamp(0.0, 1.0);
+    let out_a = fg_a + bg_a * (1.0 - fg_a);
+    if out_a <= 1e-6 {
+        return Rgba {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+        };
+    }
+
+    let inv_fg_a = 1.0 - fg_a;
+    Rgba {
+        r: (fg.r * fg_a + bg.r * bg_a * inv_fg_a) / out_a,
+        g: (fg.g * fg_a + bg.g * bg_a * inv_fg_a) / out_a,
+        b: (fg.b * fg_a + bg.b * bg_a * inv_fg_a) / out_a,
+        a: out_a,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn composite_over_blends_opaque_and_translucent_layers() {
+        let white = rgb(0xffffff);
+        let dark_overlay = rgb(0x000000).with_alpha(0.1);
+        let out = composite_over(dark_overlay, white);
+        assert!((out.r - 0.9).abs() < 1e-4);
+        assert!((out.g - 0.9).abs() < 1e-4);
+        assert!((out.b - 0.9).abs() < 1e-4);
+        assert!((out.a - 1.0).abs() < 1e-4);
+
+        let transparent = Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
+        let over_empty = composite_over(dark_overlay, transparent);
+        assert!((over_empty.a - 0.1).abs() < 1e-4);
+        assert!(over_empty.r.abs() < 1e-4);
+    }
 
     #[test]
     fn pack_and_unpack_rgb_roundtrip() {

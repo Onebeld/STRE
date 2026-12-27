@@ -478,7 +478,7 @@ impl XmlViewerView {
         let colors = &cx.global::<AppTheme>().colors;
         let text_primary = colors.text_color_1();
         let text_muted = colors.text_color_3();
-        let badge_bg = colors.control_color_1();
+        let badge_bg = colors.control_color();
 
         let kind_label = if !self.entry.instance_type.is_empty() {
             self.entry.instance_type.clone()
@@ -884,7 +884,7 @@ impl Render for XmlViewerView {
                 theme.colors.text_color_3(),
                 theme.colors.danger_color(),
                 theme.colors.background_color_2(),
-                theme.colors.control_color_1(),
+                theme.colors.control_color(),
             )
         };
 

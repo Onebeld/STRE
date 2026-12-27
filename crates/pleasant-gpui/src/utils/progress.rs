@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 use gpui::*;
+use crate::state_layer::ControlState;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::color::ColorExt;
@@ -101,11 +102,12 @@ pub(crate) fn use_progress_visuals(
     cx: &mut App,
 ) -> ProgressVisuals {
     let track = {
-        let theme = cx.global::<AppTheme>();
-        background.unwrap_or_else(|| theme.colors.control_color_3())
+        let colors = &cx.global::<AppTheme>().colors;
+        background.unwrap_or_else(|| colors.apply_state(colors.control_color(), ControlState::Pressed))
     };
     let (target_start, target_end) = if disabled {
-        let disabled_color = cx.global::<AppTheme>().colors.control_color_3();
+        let colors = &cx.global::<AppTheme>().colors;
+        let disabled_color = colors.apply_state(colors.control_color(), ControlState::Pressed);
         (disabled_color, disabled_color)
     } else if let Some(custom) = foreground {
         (custom, custom)

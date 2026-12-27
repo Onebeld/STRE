@@ -25,6 +25,7 @@ use crate::effects::scroll_physics::{
     step_scroll_physics, HasScrollPhysics, PleasantScrollPhysics, PleasantScrollPhysicsConfig,
 };
 use crate::icons::PleasantIcon;
+use crate::state_layer::ControlState;
 use crate::theme::AppTheme;
 use crate::typography::{TextRole, TypographyExt};
 use crate::utils::elements::ElementIdExt;
@@ -246,12 +247,14 @@ impl RenderOnce for PleasantTextBox {
             let editor_style = pleasant_editor_style(cx);
             let theme = cx.global::<AppTheme>();
             let accent = cx.global::<crate::system_accent::SystemAccent>();
+            let base_bg = theme.colors.control_color();
+            let active_bg = theme.colors.apply_state(base_bg, ControlState::Hover);
 
             let target = TextBoxVisual {
                 bg: if is_focused || pointer.hovered {
-                    theme.colors.control_color_2()
+                    active_bg
                 } else {
-                    theme.colors.control_color_1()
+                    base_bg
                 },
                 border: if self.error.is_some() {
                     theme.colors.danger_color()
@@ -267,7 +270,7 @@ impl RenderOnce for PleasantTextBox {
                 target,
                 theme.colors.text_color_1(),
                 theme.colors.text_color_2(),
-                Hsla::from(theme.colors.control_color_2()),
+                Hsla::from(active_bg),
                 theme.colors.danger_color(),
             )
         };
@@ -443,7 +446,7 @@ impl RenderOnce for PleasantTextBox {
             .child(
                 div()
                     .pl(spx(2.0))
-                    .text_role(TextRole::CaptionStrong)
+                    .text_role(TextRole::Caption)
                     .text_color(text_secondary)
                     .when(self.disabled, |this| this.opacity(DISABLED_OPACITY))
                     .when(!self.disabled, |this| {
@@ -541,7 +544,7 @@ fn render_trailing_actions(
             action_icon_button(
                 id.with_suffix("clear"),
                 PleasantIcon::CLOSE,
-                spx(14.0),
+                spx(12.0),
                 spx(6.0),
                 text_primary,
                 hover_bg,
@@ -567,7 +570,7 @@ fn render_trailing_actions(
             action_icon_button(
                 id.with_suffix("reveal"),
                 icon,
-                spx(14.0),
+                spx(12.0),
                 spx(4.0),
                 text_primary,
                 hover_bg,

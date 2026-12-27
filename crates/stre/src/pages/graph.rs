@@ -6,6 +6,9 @@ use pleasant_gpui::controls::progress_ring::PleasantProgressRing;
 use pleasant_gpui::theme::AppTheme;
 use pleasant_gpui::utils::rem_scale::spx;
 use rust_i18n::t;
+use pleasant_gpui::controls::tool_tip::TooltipExt;
+use pleasant_gpui::typography::{TextRole, TypographyExt};
+use pleasant_gpui::utils::formatting::FormatWithSpaces;
 use crate::common::database::{open_database, DatabaseStatus};
 use crate::components::dependency_graph::{
     DependencyGraph, DependencyGraphEvent, GraphData,
@@ -117,7 +120,6 @@ impl GraphPage {
     fn render_header(&self, cx: &Context<Self>) -> impl IntoElement {
         let colors = &cx.global::<AppTheme>().colors;
         let pill_bg = colors.background_color_2();
-        let pill_border = colors.control_border_color();
         let text_secondary = colors.text_color_2();
 
         h_flex()
@@ -141,10 +143,7 @@ impl GraphPage {
                         .items_center()
                         .rounded(ROUNDED_CONTROL_CORNER_RADIUS)
                         .bg(pill_bg)
-                        .border_1()
-                        .border_color(pill_border)
-                        .text_size(spx(12.0))
-                        .font_weight(FontWeight::MEDIUM)
+                        .text_role(TextRole::Caption)
                         .text_color(text_secondary)
                         .child(
                             AppIcons::GRAPH_HUB
@@ -152,20 +151,11 @@ impl GraphPage {
                                 .size(spx(14.0))
                                 .text_color(text_secondary),
                         )
-                        .child(format_with_commas(count)),
+                        .child(count.to_spaced_string())
+                        .with_tooltip("tuning-count_tooltip", t!("graph.count"), false),
                 )
             })
     }
-}
-
-fn format_with_commas(n: u64) -> String {
-    let s = n.to_string();
-    s.as_bytes()
-        .rchunks(3)
-        .rev()
-        .filter_map(|chunk| std::str::from_utf8(chunk).ok())
-        .collect::<Vec<_>>()
-        .join(",")
 }
 
 impl Render for GraphPage {
@@ -203,7 +193,7 @@ impl Render for GraphPage {
                                 )
                                 .child(
                                     div()
-                                        .text_size(spx(13.0))
+                                        .text_role(TextRole::Subtitle)
                                         .text_color(text_secondary)
                                         .child(t!("graph.loading")),
                                 ),

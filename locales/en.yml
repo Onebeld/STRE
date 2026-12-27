@@ -39,6 +39,9 @@ tuning-search:
   db-error: "Failed to access the database."
   retry: "Retry"
   module-group: "Module"
+  shown: "Shown: %{items_count}"
+  filters: "Filters:"
+  count: "Total number of tunings"
   filter:
     groups: "Resource groups"
     addons: "Add-ons"
@@ -95,6 +98,7 @@ graph:
   instance-label: "Instance: %{instance}"
   unknown-type: "unknown"
   more-items: "+ %{count} more items"
+  count: "Total number of dependencies"
   search:
     button: "Search"
     title: "Search"

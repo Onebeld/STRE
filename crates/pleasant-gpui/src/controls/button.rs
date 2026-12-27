@@ -23,6 +23,7 @@ use crate::constants::{CONTROL_CORNER_RADIUS, ROUNDED_CONTROL_CORNER_RADIUS};
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIconView;
 use crate::{impl_button_size, impl_disableable, impl_on_click, impl_styled};
+use crate::state_layer::ControlState;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::typography::TextRole;
@@ -88,30 +89,31 @@ pub(crate) struct ButtonSpec {
 impl PleasantButtonKind {
     pub(crate) fn resolve_spec(self, cx: &App) -> ButtonSpec {
         let theme = cx.global::<AppTheme>();
-        let dark_ripple = hsla(0.0, 0.0, 0.0, 1.0);
+        let colors = &theme.colors;
 
         match self {
             Self::Primary => {
-                let fg: Hsla = theme.colors.text_color_1().into();
+                let base = colors.control_color();
+                let fg: Hsla = colors.text_color_1().into();
                 ButtonSpec {
-                    bg_base: theme.colors.control_color_1().into(),
-                    bg_hover: theme.colors.control_color_2().into(),
+                    bg_base: base.into(),
+                    bg_hover: colors.apply_state(base, ControlState::Hover).into(),
                     fg_base: fg,
                     fg_hover: fg,
-                    ripple_color: theme.colors.control_color_3().into(),
+                    ripple_color: colors.state_overlay(base, ControlState::Pressed).into(),
                     font_weight: FontWeight::NORMAL,
                     pill: true,
                 }
             }
             Self::AppBar => {
-                let hover_bg: Hsla = theme.colors.control_color_2().into();
-                let fg: Hsla = theme.colors.text_color_1().into();
+                let base = colors.control_color().with_alpha(0.0);
+                let fg: Hsla = colors.text_color_1().into();
                 ButtonSpec {
-                    bg_base: hover_bg.with_alpha(0.0),
-                    bg_hover: hover_bg,
+                    bg_base: base.into(),
+                    bg_hover: colors.apply_state(base, ControlState::Hover).into(),
                     fg_base: fg,
                     fg_hover: fg,
-                    ripple_color: theme.colors.control_color_3().into(),
+                    ripple_color: colors.state_overlay(base, ControlState::Pressed).into(),
                     font_weight: FontWeight::NORMAL,
                     pill: false,
                 }
@@ -124,33 +126,33 @@ impl PleasantButtonKind {
                     bg_hover: accent.hover.into(),
                     fg_base: fg,
                     fg_hover: fg,
-                    ripple_color: dark_ripple,
+                    ripple_color: colors.state_tint(accent.light_2).into(),
                     font_weight: FontWeight::SEMIBOLD,
                     pill: true,
                 }
             }
             Self::Danger => {
-                let danger = theme.colors.danger_color();
+                let danger = colors.danger_color();
                 let fg = danger.contrast_foreground();
                 ButtonSpec {
                     bg_base: danger.into(),
-                    bg_hover: theme.colors.danger_selected_color().into(),
+                    bg_hover: colors.apply_state(danger, ControlState::Hover).into(),
                     fg_base: fg,
                     fg_hover: fg,
-                    ripple_color: dark_ripple,
+                    ripple_color: colors.state_tint(danger).into(),
                     font_weight: FontWeight::SEMIBOLD,
                     pill: true,
                 }
             }
             Self::Close => {
-                let danger = theme.colors.danger_color();
+                let danger = colors.danger_color();
                 let danger_hsla: Hsla = danger.into();
                 ButtonSpec {
                     bg_base: danger_hsla.with_alpha(0.0),
                     bg_hover: danger_hsla,
-                    fg_base: theme.colors.text_color_1().into(),
+                    fg_base: colors.text_color_1().into(),
                     fg_hover: danger.contrast_foreground(),
-                    ripple_color: dark_ripple,
+                    ripple_color: colors.state_tint(danger).into(),
                     font_weight: FontWeight::NORMAL,
                     pill: false,
                 }

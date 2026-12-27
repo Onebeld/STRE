@@ -18,6 +18,7 @@
 
 use gpui::*;
 use crate::constants::NORMAL_TRANSITION;
+use crate::state_layer::ControlState;
 use crate::theme::AppTheme;
 use crate::utils::color::lerp_color;
 use crate::utils::elements::ElementIdExt;
@@ -74,13 +75,14 @@ pub fn use_control_bg(
         window,
         cx,
     );
-    let theme = cx.global::<AppTheme>();
+    let colors = &cx.global::<AppTheme>().colors;
+    let base = colors.control_color();
     let bg = if ptr.pressed {
-        theme.colors.control_color_3().into()
+        colors.apply_state(base, ControlState::Pressed).into()
     } else {
         lerp_color(
-            theme.colors.control_color_1().into(),
-            theme.colors.control_color_2().into(),
+            base.into(),
+            colors.apply_state(base, ControlState::Hover).into(),
             hover_p,
         )
     };

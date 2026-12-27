@@ -24,6 +24,7 @@ use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::effects::smooth::SmoothCollapse;
 use crate::icons::PleasantIcon;
 use crate::{impl_corner_radius, impl_disableable, impl_styled};
+use crate::state_layer::ControlState;
 use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::utils::callbacks::ToggleHandler;
@@ -204,9 +205,10 @@ impl RenderOnce for PleasantExpander {
         let base_surface = SurfaceStyle::take_from(&mut self.style, self.corner_radius);
         let theme = cx.global::<AppTheme>();
         let accent = *cx.global::<SystemAccent>();
-        let c1: Hsla = theme.colors.control_color_1().into();
-        let c2: Hsla = theme.colors.control_color_2().into();
-        let c3: Hsla = theme.colors.control_color_3().into();
+        let c1_rgba = theme.colors.control_color();
+        let c1: Hsla = c1_rgba.into();
+        let c2: Hsla = theme.colors.apply_state(c1_rgba, ControlState::Hover).into();
+        let c3: Hsla = theme.colors.apply_state(c1_rgba, ControlState::Pressed).into();
         let border_color = base_surface
             .border_color
             .unwrap_or_else(|| theme.colors.control_border_color().into());

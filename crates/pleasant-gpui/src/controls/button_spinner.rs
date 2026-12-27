@@ -142,13 +142,13 @@ impl_corner_radius!(PleasantButtonSpinner);
 impl RenderOnce for PleasantButtonSpinner {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<AppTheme>();
-        let bg = theme.colors.control_color_1();
+        let bg = theme.colors.control_color();
         let fg = theme.colors.text_color_1();
         let icon_color = theme.colors.text_color_2();
         let border_color = if self.error {
             theme.colors.critical_color()
         } else {
-            theme.colors.control_color_1()
+            theme.colors.control_color()
         };
 
         let is_left = self.location == ButtonSpinnerLocation::Left;

@@ -30,6 +30,7 @@ use crate::controls::text_box::PleasantTextBox;
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIcon;
 use crate::{impl_disableable, impl_styled};
+use crate::state_layer::ControlState;
 use crate::theme::AppTheme;
 use crate::typography::{TextRole, TypographyExt};
 use crate::utils::callbacks::ValueHandler;
@@ -464,10 +465,11 @@ impl ComboPalette {
     fn resolve(cx: &App) -> Self {
         let colors = &cx.global::<AppTheme>().colors;
         let text_secondary: Hsla = colors.text_color_2().into();
+        let bg_normal = colors.control_color();
         Self {
-            bg_normal: colors.control_color_1().into(),
-            bg_hover: colors.control_color_2().into(),
-            ripple_color: colors.control_color_3().into(),
+            bg_normal: bg_normal.into(),
+            bg_hover: colors.apply_state(bg_normal, ControlState::Hover).into(),
+            ripple_color: colors.state_overlay(bg_normal, ControlState::Pressed).into(),
             text_primary: colors.text_color_1().into(),
             text_secondary,
             bg_level2: colors.background_color_2().into(),
