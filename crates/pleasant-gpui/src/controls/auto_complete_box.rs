@@ -25,7 +25,9 @@ use gpui_base::Disableable;
 use crate::constants::CONTROL_CORNER_RADIUS;
 use crate::controls::list_box::PleasantListBox;
 use crate::controls::list_item::ListItemPreset;
-use crate::controls::popup::{use_anchor_bounds, PleasantPopup, PopupPlacement};
+use crate::controls::popup::{
+    use_popup_state, PleasantPopup, PopupAnchorExt, PopupEntityExt, PopupPlacement,
+};
 use crate::controls::scroll_bar::{VirtualScrollAlign, VirtualScrollHandle};
 use crate::controls::text_box::PleasantTextBox;
 use crate::effects::shadow::ShadowPreset;
@@ -50,7 +52,6 @@ pub enum AutoCompleteFilterMode {
 struct AutoCompleteState {
     input: Entity<InputState>,
     _input_sub: Subscription,
-    is_open: bool,
     highlighted: Option<usize>,
     last_query: SharedString,
     scroll_handle: VirtualScrollHandle,
@@ -183,12 +184,12 @@ impl RenderOnce for PleasantAutoCompleteBox {
             AutoCompleteState {
                 input,
                 _input_sub,
-                is_open: false,
                 highlighted: None,
                 last_query: initial_query,
                 scroll_handle: VirtualScrollHandle::new(),
             }
         });
+        let popup_state = use_popup_state(self.id.with_suffix("popup-state"), window, cx);
 
         let input_entity = state.read(cx).input.clone();
         let is_focused = !self.disabled && input_entity.focus_handle(cx).is_focused(window);
@@ -201,8 +202,8 @@ impl RenderOnce for PleasantAutoCompleteBox {
             input_entity.update(cx, |s, cx| s.set_value(next, window, cx));
             state.update(cx, |s, _| {
                 s.last_query = controlled_text.clone();
-                s.is_open = false;
             });
+            popup_state.close(cx);
         }
 
         let query_changed = input_entity.read(cx).value() != state.read(cx).last_query.as_ref();
@@ -210,9 +211,9 @@ impl RenderOnce for PleasantAutoCompleteBox {
         if query_changed {
             state.update(cx, |s, _| {
                 s.last_query = query.clone();
-                s.is_open = is_focused;
                 s.highlighted = Some(0);
             });
+            popup_state.set_open(is_focused, cx);
             if let Some(ref cb) = self.on_change {
                 let cb = cb.clone();
                 let next_q = query.clone();
@@ -222,15 +223,15 @@ impl RenderOnce for PleasantAutoCompleteBox {
                     })
                     .detach();
             }
-        } else if !is_focused && state.read(cx).is_open {
-            state.update(cx, |s, _| s.is_open = false);
+        } else if !is_focused && popup_state.is_open(cx) {
+            popup_state.close(cx);
         } else if is_focused
             && self.minimum_prefix_length == 0
-            && !state.read(cx).is_open
+            && !popup_state.is_open(cx)
             && state.read(cx).highlighted.is_none()
         {
+            popup_state.open(cx);
             state.update(cx, |s, _| {
-                s.is_open = true;
                 s.highlighted = Some(0);
             });
         }
@@ -246,17 +247,15 @@ impl RenderOnce for PleasantAutoCompleteBox {
         let (is_open, highlighted, scroll_handle) = {
             let s = state.read(cx);
             (
-                !self.disabled && is_focused && s.is_open && !filtered.is_empty(),
+                !self.disabled && is_focused && popup_state.is_open(cx) && !filtered.is_empty(),
                 s.highlighted.filter(|&i| i < filtered.len()),
                 s.scroll_handle.clone(),
             )
         };
 
-        let (anchor_bounds, bounds_tracker) =
-            use_anchor_bounds(self.id.with_suffix("bounds"), window, cx);
-
         let commit_choice = {
             let state = state.clone();
+            let commit_popup = popup_state.clone();
             let input_entity = input_entity.clone();
             let on_change = self.on_change.clone();
             let on_select = self.on_select.clone();
@@ -264,10 +263,10 @@ impl RenderOnce for PleasantAutoCompleteBox {
                 input_entity.update(cx, |s, cx| s.set_value(chosen.clone(), window, cx));
                 state.update(cx, |s, cx| {
                     s.last_query = chosen.clone();
-                    s.is_open = false;
                     s.highlighted = None;
                     cx.notify();
                 });
+                commit_popup.close(cx);
                 if let Some(ref cb) = on_select {
                     cb(chosen.clone(), window, cx);
                 }
@@ -284,6 +283,7 @@ impl RenderOnce for PleasantAutoCompleteBox {
         }
 
         let key_state = state.clone();
+        let key_popup = popup_state.clone();
         let key_filtered = filtered.clone();
         let key_commit = commit_choice.clone();
 
@@ -294,8 +294,8 @@ impl RenderOnce for PleasantAutoCompleteBox {
                 this.on_key_down(move |ev, window, cx| match ev.keystroke.key.as_str() {
                     "down" if !key_filtered.is_empty() => {
                         cx.stop_propagation();
+                        key_popup.open(cx);
                         key_state.update(cx, |s, cx| {
-                            s.is_open = true;
                             let next = match s.highlighted {
                                 Some(idx) => (idx + 1) % key_filtered.len(),
                                 None => 0,
@@ -307,8 +307,8 @@ impl RenderOnce for PleasantAutoCompleteBox {
                     }
                     "up" if !key_filtered.is_empty() => {
                         cx.stop_propagation();
+                        key_popup.open(cx);
                         key_state.update(cx, |s, cx| {
-                            s.is_open = true;
                             let next = match s.highlighted {
                                 Some(0) | None => key_filtered.len() - 1,
                                 Some(idx) => idx - 1,
@@ -319,7 +319,7 @@ impl RenderOnce for PleasantAutoCompleteBox {
                         });
                     }
                     "enter" => {
-                        if key_state.read(cx).is_open
+                        if key_popup.is_open(cx)
                             && let Some(idx) = key_state.read(cx).highlighted
                             && let Some(chosen) = key_filtered.get(idx).cloned()
                         {
@@ -328,44 +328,29 @@ impl RenderOnce for PleasantAutoCompleteBox {
                         }
                     }
                     "escape" => {
-                        key_state.update(cx, |s, cx| {
-                            if s.is_open {
-                                s.is_open = false;
-                                cx.notify();
-                            }
-                        });
+                        key_popup.close(cx);
                     }
                     _ => {}
                 })
             })
-            .child(bounds_tracker)
             .child(text_box);
 
         let scale = window_rem_scale(window);
         let scaled_item_h = ITEM_HEIGHT * scale;
         let scaled_pad = 10.0 * scale;
-        let dismiss_state = state.clone();
         let list_id = self.id.with_suffix("list");
         let item_count = filtered.len();
         let preferred_h = px(item_count as f32 * scaled_item_h + scaled_pad);
 
-        let popup = PleasantPopup::new(self.id.with_suffix("popup"))
+        let popup = PleasantPopup::with_state(self.id.with_suffix("popup"), &popup_state)
             .open(is_open)
-            .anchor_bounds(anchor_bounds)
+            .backdrop(false)
             .placement(PopupPlacement::Bottom)
             .match_anchor_width(true)
             .max_height(self.max_drop_down_height)
             .preferred_height(preferred_h)
             .corner_radius(CONTROL_CORNER_RADIUS)
             .shadow(ShadowPreset::SMALL)
-            .on_dismiss(move |_window, cx| {
-                dismiss_state.update(cx, |s, cx| {
-                    if s.is_open {
-                        s.is_open = false;
-                        cx.notify();
-                    }
-                });
-            })
             .content_with_height(move |available_height, window, _cx| {
                 let scale = window_rem_scale(window);
                 let scaled_item_h = ITEM_HEIGHT * scale;
@@ -392,7 +377,7 @@ impl RenderOnce for PleasantAutoCompleteBox {
             });
 
         field_wrap.style().refine(&self.style);
-        div().child(field_wrap).child(popup)
+        div().child(field_wrap.popup_anchor(&popup_state)).child(popup)
     }
 }
 

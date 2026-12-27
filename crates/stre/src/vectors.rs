@@ -20,6 +20,10 @@ pleasant_icons! {
         TYPE => "type.svg",
         GRAPH_HUB => "graph-hub.svg",
         MENU => "menu.svg",
+        PACKAGE => "package.svg",
+        FILE_DOWN => "file-down.svg",
+        SQUARE_ARROW_UP_RIGHT_EXIT => "square-arrow-up-right-exit.svg",
+        CLIPBOARD_COPY => "clipboard-copy.svg",
     }
 
     monochrome "assets/vectors" {

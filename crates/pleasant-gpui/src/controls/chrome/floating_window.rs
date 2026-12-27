@@ -309,7 +309,7 @@ impl PleasantFloatingWindow {
                                             .xsmall()
                                             .w(spx(24.0))
                                             .px_0()
-                                            .icon(PleasantIcon::MINUS.view().size(spx(10.0)))
+                                            .icon(PleasantIcon::MINUS.view().size(spx(12.0)))
                                             .on_click(|_, window, _| window.minimize_window())
                                             .with_tooltip(
                                                 "pleasant-floating-min-tip",
@@ -328,7 +328,7 @@ impl PleasantFloatingWindow {
                                             .xsmall()
                                             .w(spx(24.0))
                                             .px_0()
-                                            .icon(PleasantIcon::CLOSE.view().size(spx(8.0)))
+                                            .icon(PleasantIcon::CLOSE.view().size(spx(12.0)))
                                             .on_click(|_, window, _| window.remove_window())
                                             .with_tooltip(
                                                 "pleasant-floating-close-tip",

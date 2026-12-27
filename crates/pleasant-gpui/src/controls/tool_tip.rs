@@ -18,7 +18,9 @@ use std::time::Duration;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::constants::{CONTROL_CORNER_RADIUS, TOOLTIP_FADE_DURATION};
-use crate::controls::popup::{PopupAlign, PopupPlacement, PleasantPopup, use_anchor_bounds};
+use crate::controls::popup::{
+    use_popup_state, PleasantPopup, PopupAlign, PopupAnchorExt, PopupPlacement,
+};
 use crate::effects::shadow::ShadowPreset;
 use crate::{impl_corner_radius, impl_styled};
 use crate::theme::AppTheme;
@@ -163,8 +165,7 @@ impl RenderOnce for TooltipHost {
             return wrapper.into_any_element();
         }
 
-        let (anchor_bounds, bounds_tracker) =
-            use_anchor_bounds(self.id.with_suffix("bounds"), window, cx);
+        let popup_state = use_popup_state(self.id.with_suffix("popup-anchor"), window, cx);
 
         let (is_open, pointer_pos) = {
             let s = state.read(cx);
@@ -177,9 +178,8 @@ impl RenderOnce for TooltipHost {
         let follow_pointer = self.tooltip.placement == PopupPlacement::Pointer;
         let capture_pointer_on_open = matches!(self.tooltip.placement, PopupPlacement::Pointer | PopupPlacement::PointerFixed);
 
-        let popup = PleasantPopup::new(self.id.with_suffix("popup"))
+        let popup = PleasantPopup::with_state(self.id.with_suffix("popup"), &popup_state)
             .open(is_open)
-            .anchor_bounds(anchor_bounds)
             .pointer_position(pointer_pos)
             .placement(self.tooltip.placement)
             .align(self.tooltip.align)
@@ -263,8 +263,7 @@ impl RenderOnce for TooltipHost {
                     });
                 })
             })
-            .child(self.child)
-            .child(bounds_tracker)
+            .child(self.child.popup_anchor(&popup_state))
             .child(popup);
 
         host.style().refine(&self.style);

@@ -24,7 +24,9 @@ use crate::constants::CONTROL_CORNER_RADIUS;
 use crate::controls::picker_shared::{
     picker_popup_shell, picker_trigger_button, use_picker_state, PickerColumnSpec, PickerTriggerSpec,
 };
-use crate::controls::popup::{use_anchor_bounds, PleasantPopup, PopupAlign, PopupPlacement};
+use crate::controls::popup::{
+    use_popup_state, PleasantPopup, PopupAlign, PopupEntityExt, PopupPlacement,
+};
 use crate::effects::shadow::ShadowPreset;
 use crate::{impl_corner_radius, impl_disableable, impl_styled};
 use crate::utils::callbacks::{SharedValueHandler, ValueHandler};
@@ -128,18 +130,18 @@ impl RenderOnce for PleasantDatePicker {
 
         let (state, snapshot) = use_picker_state(
             &self.id,
-            self.disabled,
             initial_selected,
             PleasantDate::today,
             window,
             cx,
         );
+        let popup_state = use_popup_state(self.id.with_suffix("popup-state"), window, cx);
+        if self.disabled {
+            popup_state.close(cx);
+        }
         let controlled = self.selected_date.is_some();
         let active_date = self.selected_date.unwrap_or(snapshot.selected);
-        let is_open = !self.disabled && snapshot.open;
-
-        let (anchor_bounds, bounds_tracker) =
-            use_anchor_bounds(self.id.with_suffix("anchor"), window, cx);
+        let is_open = !self.disabled && popup_state.is_open(cx);
 
         let date_order = PleasantDate::localized_date_order();
         let mut trigger_cols: Vec<(SharedString, Option<Rems>)> = Vec::new();
@@ -187,7 +189,8 @@ impl RenderOnce for PleasantDatePicker {
         }
 
         let open_state = state.clone();
-        let mut trigger = picker_trigger_button(
+        let open_popup = popup_state.clone();
+        let trigger = picker_trigger_button(
             PickerTriggerSpec {
                 id: self.id.with_suffix("trigger"),
                 columns: trigger_cols,
@@ -196,7 +199,8 @@ impl RenderOnce for PleasantDatePicker {
                 max_width: spx(456.0),
                 corner_radius: self.corner_radius,
                 disabled: self.disabled,
-                bounds_tracker,
+                style: &self.style,
+                popup: &popup_state,
                 on_click: move |_, cx| {
                     let seed = active_date.unwrap_or_else(PleasantDate::today);
                     let clamped_seed = PleasantDate::clamped(
@@ -204,27 +208,26 @@ impl RenderOnce for PleasantDatePicker {
                         seed.month,
                         seed.day,
                     );
-                    open_state.update(cx, |s, cx| {
-                        s.open = !s.open;
-                        if s.open {
+                    if open_popup.toggle(cx) {
+                        open_state.update(cx, |s, cx| {
                             s.draft = clamped_seed;
-                        }
-                        cx.notify();
-                    });
+                            cx.notify();
+                        });
+                    }
                 },
             },
             window,
             cx,
         );
-        trigger.style().refine(&self.style);
 
         let draft = PleasantDate::clamped(
             snapshot.draft.year.clamp(min_year, max_year),
             snapshot.draft.month,
             snapshot.draft.day,
         );
-        let dismiss_state = state.clone();
         let accept_state = state.clone();
+        let accept_popup = popup_state.clone();
+        let dismiss_popup = popup_state.clone();
         let on_change: Option<SharedValueHandler<Option<PleasantDate>>> =
             self.on_change.map(Rc::from);
 
@@ -234,21 +237,12 @@ impl RenderOnce for PleasantDatePicker {
         let popup_id = self.id.with_suffix("popup");
         let shell_id = self.id.with_suffix("shell");
 
-        let popup = PleasantPopup::new(popup_id)
+        let popup = PleasantPopup::with_state(popup_id, &popup_state)
             .open(is_open)
-            .anchor_bounds(anchor_bounds)
             .placement(PopupPlacement::Bottom)
             .align(PopupAlign::Center)
             .match_anchor_width(false)
             .shadow(ShadowPreset::MEDIUM)
-            .on_dismiss(move |_, cx| {
-                dismiss_state.update(cx, |s, cx| {
-                    if s.open {
-                        s.open = false;
-                        cx.notify();
-                    }
-                });
-            })
             .content_with_height(move |_, window, cx| {
                 let mut cols = Vec::new();
                 let month_col = if month_visible {
@@ -342,7 +336,6 @@ impl RenderOnce for PleasantDatePicker {
                     });
                 }
 
-                let dismiss_footer = state.clone();
                 picker_popup_shell(
                     shell_id,
                     spx(POPUP_WIDTH),
@@ -357,19 +350,16 @@ impl RenderOnce for PleasantDatePicker {
                             if !controlled {
                                 s.selected = Some(val);
                             }
-                            s.open = false;
                             cx.notify();
                             val
                         });
+                        accept_popup.close(cx);
                         if let Some(cb) = &on_change {
                             cb(Some(committed), window, cx);
                         }
                     },
                     move |_, cx| {
-                        dismiss_footer.update(cx, |s, cx| {
-                            s.open = false;
-                            cx.notify();
-                        });
+                        dismiss_popup.close(cx);
                     },
                     window,
                     cx,

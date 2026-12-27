@@ -14,17 +14,20 @@ use pleasant_gpui::controls::context_menu::PleasantContextMenu;
 use pleasant_gpui::controls::list_box::PleasantListBox;
 use pleasant_gpui::controls::menu::PleasantMenuItem;
 use pleasant_gpui::controls::numeric_up_down::PleasantNumericUpDown;
-use pleasant_gpui::controls::popup::{use_anchor_bounds, PleasantPopup, PopupAlign, PopupPlacement};
+use pleasant_gpui::controls::popup::{
+    popup_state, PleasantPopup, PopupAlign, PopupAnchorExt, PopupEntityExt, PopupPlacement,
+    PopupState,
+};
 use pleasant_gpui::controls::toggle_button::PleasantToggleButton;
 use pleasant_gpui::icons::PleasantIcon;
 use pleasant_gpui::state_layer::ControlState;
 use pleasant_gpui::system_accent::SystemAccent;
 use pleasant_gpui::theme::AppTheme;
 use pleasant_gpui::utils::input::{input_state, InputEntityExt};
-use pleasant_gpui::utils::layout::overlay_fill;
 use pleasant_gpui::utils::rem_scale::{spx, window_rem_scale};
 use rust_i18n::t;
 use pleasant_gpui::typography::{TextRole, TypographyExt};
+use pleasant_gpui::utils::formatting::FormatWithSpaces;
 use crate::common::xml_actions::{export_tuning_xml, open_tuning_xml};
 use crate::helpers::ui::search_text_box;
 use crate::vectors::AppIcons;
@@ -327,17 +330,16 @@ pub struct DependencyGraph {
     viewport_bounds: Option<Bounds<Pixels>>,
     drag_pan: Option<DragPanState>,
     suppress_next_click: bool,
+    search_count: Option<usize>,
 
-    search_popup_open: bool,
+    search_popup: Entity<PopupState>,
     search_input: Entity<InputState>,
     search_query: String,
     _search_sub: Subscription,
 
-    menu_open: bool,
-    menu_position: Option<Point<Pixels>>,
+    menu_popup: Entity<PopupState>,
 
-    hidden_popup_open: bool,
-    hidden_popup_anchor: Option<Bounds<Pixels>>,
+    hidden_popup: Entity<PopupState>,
     hidden_items: Vec<GraphNodeInfo>,
     filtered_hidden_items: Rc<Vec<GraphNodeInfo>>,
     hidden_list_generation: u64,
@@ -345,8 +347,7 @@ pub struct DependencyGraph {
     hidden_filter_query: String,
     _hidden_filter_sub: Subscription,
 
-    node_menu_open: bool,
-    node_menu_pos: Option<Point<Pixels>>,
+    node_menu_popup: Entity<PopupState>,
     node_menu_target: Option<GraphNodeInfo>,
 }
 
@@ -394,22 +395,20 @@ impl DependencyGraph {
             viewport_bounds: None,
             drag_pan: None,
             suppress_next_click: false,
-            search_popup_open: false,
+            search_count: None,
+            search_popup: popup_state(cx),
             search_input,
             search_query: String::new(),
             _search_sub,
-            menu_open: false,
-            menu_position: None,
-            hidden_popup_open: false,
-            hidden_popup_anchor: None,
+            menu_popup: popup_state(cx),
+            hidden_popup: popup_state(cx),
             hidden_items: Vec::new(),
             filtered_hidden_items: Rc::new(Vec::new()),
             hidden_list_generation: 0,
             hidden_filter_input,
             hidden_filter_query: String::new(),
             _hidden_filter_sub,
-            node_menu_open: false,
-            node_menu_pos: None,
+            node_menu_popup: popup_state(cx),
             node_menu_target: None,
         }
     }
@@ -417,11 +416,11 @@ impl DependencyGraph {
     pub fn set_data(&mut self, data: GraphData, cx: &mut Context<Self>) {
         self.data = Some(data);
         self.expanded = None;
-        self.hidden_popup_open = false;
+        self.hidden_popup.close(cx);
         self.hidden_items.clear();
         self.filtered_hidden_items = Rc::new(Vec::new());
         self.hidden_list_generation = self.hidden_list_generation.wrapping_add(1);
-        self.node_menu_open = false;
+        self.node_menu_popup.close(cx);
         self.target_pan_x = 0.0;
         self.target_pan_y = 0.0;
         self.target_zoom = 1.0;
@@ -445,7 +444,7 @@ impl DependencyGraph {
 
     pub fn collapse_all(&mut self, cx: &mut Context<Self>) {
         self.expanded = None;
-        self.hidden_popup_open = false;
+        self.hidden_popup.close(cx);
         cx.notify();
     }
 
@@ -492,32 +491,54 @@ impl DependencyGraph {
 
     fn focus_on_search_matches(&mut self) {
         let terms = self.search_terms();
+
         if terms.is_empty() {
+            self.search_count = None;
             return;
         }
         let Some(ref data) = self.data else {
+            self.search_count = None;
             return;
         };
 
         let mut bbox = WorldBBox::default();
+        let mut count = 0;
 
-        for group in data.incoming_groups.iter().chain(data.outgoing_groups.iter()) {
-            let groups_slice = match group.direction {
-                DependencyDirection::Incoming => &data.incoming_groups,
-                DependencyDirection::Outgoing => &data.outgoing_groups,
-            };
-            let Some(cat_idx) = groups_slice
-                .iter()
-                .position(|g| g.type_name == group.type_name)
-            else {
-                continue;
-            };
-            let cat_rect = Self::category_rect(group.direction, cat_idx, groups_slice.len());
+        if data.center.matches_query(&terms) {
+            count += 1;
+        }
+
+        let incoming = data
+            .incoming_groups
+            .iter()
+            .enumerate()
+            .map(|(idx, group)| (idx, data.incoming_groups.len(), group));
+
+        let outgoing = data
+            .outgoing_groups
+            .iter()
+            .enumerate()
+            .map(|(idx, group)| (idx, data.outgoing_groups.len(), group));
+
+        for (cat_idx, group_len, group) in incoming.chain(outgoing) {
+            let cat_rect = Self::category_rect(group.direction, cat_idx, group_len);
             let is_expanded = self.expanded.as_ref().is_some_and(|e| {
                 e.direction == group.direction && e.type_name == group.type_name
             });
+
             let type_lower = group.type_name.to_lowercase();
             let type_matches = terms.iter().all(|t| type_lower.contains(t));
+
+            let matching_items_count = group
+                .items
+                .iter()
+                .filter(|item| item.matches_query(&terms))
+                .count();
+
+            if type_matches {
+                count += 1;
+            }
+            count += matching_items_count;
 
             if is_expanded {
                 let visible_count = group.items.len().min(MAX_VISIBLE_CHILDREN);
@@ -554,6 +575,8 @@ impl DependencyGraph {
             }
         }
 
+        self.search_count = Some(count);
+
         if bbox.is_empty() && data.center.matches_query(&terms) {
             bbox.include_rect(WorldRect {
                 cx: 0.0,
@@ -589,7 +612,7 @@ impl DependencyGraph {
         } else {
             self.expanded = Some(next);
         }
-        self.hidden_popup_open = false;
+        self.hidden_popup.close(cx);
         cx.notify();
     }
 
@@ -618,8 +641,7 @@ impl DependencyGraph {
         cx: &mut Context<Self>,
     ) {
         self.hidden_items = items;
-        self.hidden_popup_anchor = Some(anchor);
-        self.hidden_popup_open = true;
+        self.hidden_popup.open_bounds(anchor, cx);
         self.hidden_filter_query.clear();
         self.rebuild_filtered_hidden_items();
         self.hidden_filter_input.clear(window, cx);
@@ -633,9 +655,8 @@ impl DependencyGraph {
         cx: &mut Context<Self>,
     ) {
         self.node_menu_target = Some(node);
-        self.node_menu_pos = Some(position);
-        self.node_menu_open = true;
-        self.menu_open = false;
+        self.node_menu_popup.open_at(position, cx);
+        self.menu_popup.close(cx);
         cx.notify();
     }
 
@@ -702,12 +723,7 @@ impl DependencyGraph {
         (sx, sy)
     }
 
-    fn render_toolbar(
-        &self,
-        search_tracker: AnyElement,
-        menu_tracker: AnyElement,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let (bg_card, text_secondary) = {
             let colors = &cx.global::<AppTheme>().colors;
             (colors.background_color_2(), colors.text_color_2())
@@ -723,7 +739,9 @@ impl DependencyGraph {
             None => (String::new(), String::new(), String::new()),
         };
 
-        let view_search = cx.entity().downgrade();
+        let search_popup = self.search_popup.clone();
+        let search_input = self.search_input.clone();
+        let menu_popup = self.menu_popup.clone();
 
         h_flex()
             .bg(bg_card)
@@ -810,65 +828,38 @@ impl DependencyGraph {
                     .items_center()
                     .gap(spx(6.0))
                     .child(
-                        div()
-                            .relative()
-                            .child(search_tracker)
-                            .child(
-                                PleasantToggleButton::new("btn-graph-search")
-                                    .checked(self.search_popup_open)
-                                    .icon(PleasantIcon::SEARCH)
-                                    .label(t!("graph.search.button"))
-                                    .on_change(move |_, window, cx| {
-                                        let _ = view_search.update(cx, |this, cx| {
-                                            this.search_popup_open = !this.search_popup_open;
-                                            if this.search_popup_open {
-                                                this.search_input.focus_handle(cx).focus(window, cx);
-                                            }
-                                            cx.notify();
-                                        });
-                                    }),
-                            ),
+                        PleasantToggleButton::new("btn-graph-search")
+                            .checked(self.search_count.is_some())
+                            .icon(PleasantIcon::SEARCH)
+                            .label(t!("graph.search.button"))
+                            .on_change(move |_, window, cx| {
+                                if search_popup.toggle(cx) {
+                                    search_input.focus_handle(cx).focus(window, cx);
+                                }
+                            })
+                            .popup_anchor(&self.search_popup),
                     )
                     .child(
-                        div()
-                            .relative()
-                            .child(menu_tracker)
-                            .child(
-                                PleasantButton::new("btn-graph-menu")
-                                    .icon(AppIcons::MENU)
-                                    .label(t!("graph.menu.button"))
-                                    .on_click(cx.listener(|this, ev: &ClickEvent, _window, cx| {
-                                        this.menu_position = Some(ev.position());
-                                        this.menu_open = !this.menu_open;
-                                        this.node_menu_open = false;
-                                        cx.notify();
-                                    })),
-                            ),
+                        PleasantButton::new("btn-graph-menu")
+                            .icon(AppIcons::MENU)
+                            .label(t!("graph.menu.button"))
+                            .on_click(move |ev: &ClickEvent, _, cx| {
+                                menu_popup.open_at(ev.position(), cx);
+                            })
+                            .popup_anchor(&self.menu_popup),
                     ),
             )
     }
 
-    fn render_search_popup(
-        &self,
-        search_anchor: Option<Bounds<Pixels>>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let view_dismiss = cx.entity().downgrade();
+    fn render_search_popup(&self, cx: &App) -> impl IntoElement {
+        let foreground_color = cx.global::<AppTheme>().colors.text_color_3();
 
-        PleasantPopup::new("graph-search-popup")
-            .open(self.search_popup_open)
-            .anchor_bounds(search_anchor)
+        PleasantPopup::with_state("graph-search-popup", &self.search_popup)
             .placement(PopupPlacement::Bottom)
             .align(PopupAlign::End)
             .match_anchor_width(false)
             .min_w(spx(270.0))
             .max_width(spx(300.0))
-            .on_dismiss(move |_, cx| {
-                let _ = view_dismiss.update(cx, |this, cx| {
-                    this.search_popup_open = false;
-                    cx.notify();
-                });
-            })
             .child(
                 v_flex()
                     .w(spx(270.0))
@@ -884,6 +875,14 @@ impl DependencyGraph {
                                     .text_role(TextRole::BodyStrong)
                                     .child(t!("graph.search.title")),
                             )
+                            .when_some(self.search_count, |row, count| {
+                                row.child(
+                                    div()
+                                        .text_role(TextRole::Caption)
+                                        .text_color(foreground_color)
+                                        .child(t!("graph.search.found", search_count = count.to_spaced_string()))
+                                )
+                            })
                     )
                     .child(search_text_box("graph-search-input", &self.search_input, cx).w_full()),
             )
@@ -904,24 +903,16 @@ impl DependencyGraph {
         let filtered = self.filtered_hidden_items.clone();
         let filtered_len = filtered.len();
         let items_for_click = filtered.clone();
-        let view_dismiss = cx.entity().downgrade();
+        let hidden_popup_click = self.hidden_popup.clone();
         let view_click = cx.entity().downgrade();
         let view_ctx = cx.entity().downgrade();
 
-        PleasantPopup::new("graph-hidden-nodes-popup")
-            .open(self.hidden_popup_open)
-            .anchor_bounds(self.hidden_popup_anchor)
+        PleasantPopup::with_state("graph-hidden-nodes-popup", &self.hidden_popup)
             .placement(PopupPlacement::Auto)
             .align(PopupAlign::Center)
             .match_anchor_width(false)
             .min_w(spx(320.0))
             .max_width(spx(380.0))
-            .on_dismiss(move |_, cx| {
-                let _ = view_dismiss.update(cx, |this, cx| {
-                    this.hidden_popup_open = false;
-                    cx.notify();
-                });
-            })
             .child(
                 v_flex()
                     .w(spx(340.0))
@@ -994,8 +985,8 @@ impl DependencyGraph {
                             .on_item_click(move |idx, _, cx| {
                                 if let Some(item) = items_for_click.get(idx) {
                                     let instance = item.instance;
-                                    let _ = view_click.update(cx, |this, cx| {
-                                        this.hidden_popup_open = false;
+                                    hidden_popup_click.close(cx);
+                                    let _ = view_click.update(cx, |_, cx| {
                                         cx.emit(DependencyGraphEvent::NavigateToResource(instance));
                                     });
                                 }
@@ -1004,29 +995,22 @@ impl DependencyGraph {
             )
     }
 
-    fn render_menu_context(&self, menu_anchor: Option<Bounds<Pixels>>, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_menu_context(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let view_reset = cx.entity().downgrade();
         let view_center = cx.entity().downgrade();
         let view_collapse = cx.entity().downgrade();
-        let view_dismiss = cx.entity().downgrade();
 
-        let pos = menu_anchor
+        let pos = self
+            .menu_popup
+            .anchor_bounds(cx)
             .map(|b| point(b.left(), b.bottom() + px(4.0)))
-            .or(self.menu_position);
+            .or_else(|| self.menu_popup.pointer_position(cx));
 
-        PleasantContextMenu::new("graph-toolbar-menu")
-            .open(self.menu_open)
-            .position(pos)
-            .on_dismiss(move |_, cx| {
-                let _ = view_dismiss.update(cx, |this, cx| {
-                    this.menu_open = false;
-                    cx.notify();
-                });
-            })
+        PleasantContextMenu::with_state("graph-toolbar-menu", &self.menu_popup)
+            .when_some(pos, |m, p| m.position(p))
             .item(
                 PleasantMenuItem::item(t!("graph.menu.reset-zoom")).on_click(move |_, cx| {
                     let _ = view_reset.update(cx, |this, cx| {
-                        this.menu_open = false;
                         this.reset_zoom(cx);
                     });
                 }),
@@ -1034,7 +1018,6 @@ impl DependencyGraph {
             .item(
                 PleasantMenuItem::item(t!("graph.menu.center-view")).on_click(move |_, cx| {
                     let _ = view_center.update(cx, |this, cx| {
-                        this.menu_open = false;
                         this.center_view(cx);
                     });
                 }),
@@ -1044,41 +1027,26 @@ impl DependencyGraph {
                     .disabled(self.expanded.is_none())
                     .on_click(move |_, cx| {
                         let _ = view_collapse.update(cx, |this, cx| {
-                            this.menu_open = false;
                             this.collapse_all(cx);
                         });
                     }),
             )
     }
 
-    fn render_node_context_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_node_context_menu(&self) -> impl IntoElement {
         let target = self.node_menu_target.clone();
         let xml_entry = target.as_ref().and_then(GraphNodeInfo::to_xml_name_entry);
         let can_extract = xml_entry.is_some();
 
         let entry_open = xml_entry.clone();
         let entry_export = xml_entry;
-        let view_dismiss = cx.entity().downgrade();
-        let view_open = cx.entity().downgrade();
-        let view_export = cx.entity().downgrade();
 
-        PleasantContextMenu::new("graph-node-context-menu")
-            .open(self.node_menu_open)
-            .position(self.node_menu_pos)
-            .on_dismiss(move |_, cx| {
-                let _ = view_dismiss.update(cx, |this, cx| {
-                    this.node_menu_open = false;
-                    cx.notify();
-                });
-            })
+        PleasantContextMenu::with_state("graph-node-context-menu", &self.node_menu_popup)
             .item(
                 PleasantMenuItem::item(t!("tuning-search.actions.open-xml"))
                     .disabled(!can_extract)
+                    .icon(AppIcons::SQUARE_ARROW_UP_RIGHT_EXIT.view())
                     .on_click(move |window, cx| {
-                        let _ = view_open.update(cx, |this, cx| {
-                            this.node_menu_open = false;
-                            cx.notify();
-                        });
                         if let Some(ref entry) = entry_open {
                             open_tuning_xml(entry.clone(), window, cx);
                         }
@@ -1087,11 +1055,8 @@ impl DependencyGraph {
             .item(
                 PleasantMenuItem::item(t!("tuning-search.actions.export-xml"))
                     .disabled(!can_extract)
+                    .icon(AppIcons::FILE_DOWN.view())
                     .on_click(move |window, cx| {
-                        let _ = view_export.update(cx, |this, cx| {
-                            this.node_menu_open = false;
-                            cx.notify();
-                        });
                         if let Some(ref entry) = entry_export {
                             export_tuning_xml(entry.clone(), window, cx);
                         }
@@ -1602,9 +1567,6 @@ impl Render for DependencyGraph {
         let scale = self.zoom * rem_scale;
         let palette = GraphPalette::resolve(cx);
 
-        let (search_anchor, search_tracker) = use_anchor_bounds("anchor-graph-search", window, cx);
-        let (menu_anchor, menu_tracker) = use_anchor_bounds("anchor-graph-menu", window, cx);
-
         let search_terms = self.search_terms();
         let pulse_scale = 1.0 + 0.045 * pulse;
         let has_any_search_match = !search_terms.is_empty()
@@ -1643,14 +1605,12 @@ impl Render for DependencyGraph {
 
         let background_canvas = self.render_background_canvas(edges, scale, palette, cx);
         let coords_text = format!("X: {:.3}  Y: {:.3}", self.pan_x, self.pan_y);
-        let any_popup_open =
-            self.search_popup_open || self.menu_open || self.node_menu_open || self.hidden_popup_open;
 
         v_flex()
             .relative()
             .size_full()
             .gap_2()
-            .child(self.render_toolbar(search_tracker, menu_tracker, cx))
+            .child(self.render_toolbar(cx))
             .child(
                 div()
                     .id("graph-canvas-area")
@@ -1781,42 +1741,12 @@ impl Render for DependencyGraph {
                             .text_size(spx(11.0))
                             .text_color(palette.text_secondary)
                             .child(coords_text),
-                    )
-                    .when(any_popup_open, |this| {
-                        this.child(
-                            overlay_fill()
-                                .id("graph-popup-shield")
-                                .occlude()
-                                .on_scroll(|_, _, cx| cx.stop_propagation())
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.search_popup_open = false;
-                                        this.menu_open = false;
-                                        this.node_menu_open = false;
-                                        this.hidden_popup_open = false;
-                                        cx.notify();
-                                    }),
-                                )
-                                .on_mouse_down(
-                                    MouseButton::Right,
-                                    cx.listener(|this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.search_popup_open = false;
-                                        this.menu_open = false;
-                                        this.node_menu_open = false;
-                                        this.hidden_popup_open = false;
-                                        cx.notify();
-                                    }),
-                                ),
-                        )
-                    }),
+                    ),
             )
-            .child(self.render_search_popup(search_anchor, cx))
-            .child(self.render_menu_context(menu_anchor, cx))
+            .child(self.render_search_popup(cx))
+            .child(self.render_menu_context(cx))
             .child(self.render_hidden_nodes_popup(cx))
-            .child(self.render_node_context_menu(cx))
+            .child(self.render_node_context_menu())
     }
 }
 

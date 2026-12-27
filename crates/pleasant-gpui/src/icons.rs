@@ -656,6 +656,7 @@ define_icons! {
         MINUS => "minus.svg",
         PIN => "pin.svg",
         SQUARE => "square.svg",
-        SEARCH => "search.svg"
+        SEARCH => "search.svg",
+        MULTIPLE_SQUARE => "multiple-square.svg",
     }
 }

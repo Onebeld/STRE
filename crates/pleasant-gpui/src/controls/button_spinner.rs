@@ -25,6 +25,7 @@ use crate::controls::repeat_button::PleasantRepeatButton;
 use crate::icons::PleasantIcon;
 use crate::{impl_corner_radius, impl_disableable, impl_styled};
 use crate::theme::AppTheme;
+use crate::utils::color::ColorExt;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::layout::{h_stack, v_stack};
 use crate::utils::rem_scale::spx;
@@ -148,7 +149,7 @@ impl RenderOnce for PleasantButtonSpinner {
         let border_color = if self.error {
             theme.colors.critical_color()
         } else {
-            theme.colors.control_color()
+            theme.colors.control_color().with_alpha(0.0)
         };
 
         let is_left = self.location == ButtonSpinnerLocation::Left;

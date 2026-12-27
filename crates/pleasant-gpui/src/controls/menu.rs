@@ -23,7 +23,9 @@ use gpui::*;
 use crate::constants::{
     CONTROL_CORNER_RADIUS, NORMAL_TRANSITION,
 };
-use crate::controls::popup::{use_anchor_bounds, PleasantPopup, PopupAlign, PopupPlacement};
+use crate::controls::popup::{
+    use_popup_state, PleasantPopup, PopupAlign, PopupAnchorExt, PopupPlacement,
+};
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::effects::shadow::ShadowPreset;
 use crate::icons::{PleasantIcon, PleasantIconView};
@@ -32,7 +34,7 @@ use crate::state_layer::ControlState;
 use crate::theme::AppTheme;
 use crate::typography::{TextRole, TypographyExt};
 use crate::utils::callbacks::{ActionHandler, SharedActionHandler};
-use crate::utils::color::lerp_color;
+use crate::utils::color::{lerp_color, ColorExt};
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, PointerState, StatefulInteractiveExt};
 use crate::utils::layout::h_stack;
@@ -224,8 +226,7 @@ impl RenderOnce for PleasantMenu {
 
             let (pointer_state, pointer) =
                 use_pointer_state(bar_id.with_suffix("ptr"), item_disabled, window, cx);
-            let (anchor_bounds, anchor_probe) =
-                use_anchor_bounds(bar_id.with_suffix("anchor"), window, cx);
+            let anchor_state = use_popup_state(bar_id.with_suffix("anchor"), window, cx);
 
             let bg = menu_interactive_bg(&bar_id, is_open, pointer, palette.c2, window, cx);
 
@@ -247,8 +248,7 @@ impl RenderOnce for PleasantMenu {
                     CursorStyle::PointingHand
                 })
                 .disabled_style(item_disabled)
-                .child(label)
-                .child(anchor_probe);
+                .child(label);
 
             let has_submenu = !submenu.is_empty();
 
@@ -296,9 +296,9 @@ impl RenderOnce for PleasantMenu {
                 let close_inside = close_all.clone();
                 let popup_id = bar_id.with_suffix("popup");
                 let list_id = bar_id.with_suffix("list");
-                PleasantPopup::new(popup_id)
+                PleasantPopup::with_state(popup_id, &anchor_state)
                     .open(is_open)
-                    .anchor_bounds(anchor_bounds)
+                    .backdrop(false)
                     .placement(PopupPlacement::Bottom)
                     .align(PopupAlign::Start)
                     .match_anchor_width(false)
@@ -315,7 +315,7 @@ impl RenderOnce for PleasantMenu {
                 Empty.into_any_element()
             };
 
-            Some(div().child(button).child(popup))
+            Some(div().child(button.popup_anchor(&anchor_state)).child(popup))
         });
 
         let mut bar = h_stack().gap(spx(2.0)).children(children);
@@ -336,17 +336,14 @@ struct MenuPalette {
 impl MenuPalette {
     fn resolve(cx: &App) -> Self {
         let colors = &cx.global::<AppTheme>().colors;
-        let transparent = Rgba {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-            a: 0.0,
-        };
+        
+        let base = colors.control_color().with_alpha(0.0);
+        
         Self {
-            c2: colors.apply_state(transparent, ControlState::Hover).into(),
-            c3: colors.state_overlay(transparent, ControlState::Pressed),
+            c2: colors.apply_state(base, ControlState::Hover).into(),
+            c3: colors.state_overlay(base, ControlState::Pressed),
             text_enabled: colors.text_color_1(),
-            text_muted: colors.text_color_2(),
+            text_muted: colors.text_color_3(),
             text_disabled: colors.text_color_3(),
         }
     }
@@ -378,7 +375,7 @@ fn menu_interactive_bg(
     if active || pointer.pressed {
         hover_bg
     } else {
-        lerp_color(Hsla::transparent_black(), hover_bg, hover_progress)
+        lerp_color(hover_bg.with_alpha(0.0), hover_bg, hover_progress)
     }
 }
 
@@ -463,8 +460,7 @@ fn render_menu_list_row(
     let has_submenu = !submenu.is_empty();
     let (pointer_state, pointer) =
         use_pointer_state(row_id.with_suffix("ptr"), disabled, window, cx);
-    let (anchor_bounds, anchor_probe) =
-        use_anchor_bounds(row_id.with_suffix("anchor"), window, cx);
+    let sub_anchor_state = use_popup_state(row_id.with_suffix("anchor"), window, cx);
 
     let bg = menu_interactive_bg(&row_id, is_sub_open, pointer, palette.c2, window, cx);
     let fg = palette.text_color(disabled);
@@ -500,9 +496,9 @@ fn render_menu_list_row(
         .rounded(CONTROL_CORNER_RADIUS)
         .bg(bg)
         .text_role(if is_sub_open || checked == Some(true) {
-            TextRole::BodyStrong
+            TextRole::Caption
         } else {
-            TextRole::Body
+            TextRole::Caption
         })
         .text_color(fg)
         .cursor(if disabled {
@@ -517,7 +513,7 @@ fn render_menu_list_row(
             el.child(
                 div()
                     .ml(spx(24.0))
-                    .text_role(TextRole::CaptionStrong)
+                    .text_role(TextRole::Caption)
                     .text_color(if disabled {
                         palette.text_disabled
                     } else {
@@ -536,8 +532,7 @@ fn render_menu_list_row(
                         .rotate_deg(-90.0),
                 ),
             )
-        })
-        .child(anchor_probe);
+        });
 
     if !disabled {
         let sub_hover = open_submenu.clone();
@@ -587,9 +582,9 @@ fn render_menu_list_row(
         let sub_dismiss = open_submenu.clone();
         let close_child = on_close_all.clone();
         let sub_list_id = row_id.with_suffix("sub-list");
-        PleasantPopup::new(row_id.with_suffix("sub-popup"))
+        PleasantPopup::with_state(row_id.with_suffix("sub-popup"), &sub_anchor_state)
             .open(is_sub_open)
-            .anchor_bounds(anchor_bounds)
+            .backdrop(false)
             .placement(PopupPlacement::Right)
             .align(PopupAlign::Start)
             .gap(spx(-2.0))
@@ -622,5 +617,5 @@ fn render_menu_list_row(
         Empty.into_any_element()
     };
 
-    div().child(row).child(sub_popup).into_any_element()
+    div().child(row.popup_anchor(&sub_anchor_state)).child(sub_popup).into_any_element()
 }

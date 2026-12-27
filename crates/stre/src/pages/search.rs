@@ -14,14 +14,16 @@ use pleasant_gpui::constants::{CONTROL_CORNER_RADIUS, ROUNDED_CONTROL_CORNER_RAD
 use pleasant_gpui::controls::button::PleasantButton;
 use pleasant_gpui::controls::check_box::PleasantCheckBox;
 use pleasant_gpui::controls::list_box::PleasantListBox;
-use pleasant_gpui::controls::popup::{PleasantPopup, PopupAlign, PopupPlacement, use_anchor_bounds};
+use pleasant_gpui::controls::popup::{
+    popup_state, PleasantPopup, PopupAlign, PopupAnchorExt, PopupEntityExt, PopupPlacement,
+    PopupState,
+};
 use pleasant_gpui::controls::progress_ring::PleasantProgressRing;
 use pleasant_gpui::controls::scroll_viewer::PleasantScrollViewer;
 use pleasant_gpui::controls::toggle_button::PleasantToggleButton;
 use pleasant_gpui::icons::PleasantIcon;
 use pleasant_gpui::theme::AppTheme;
 use pleasant_gpui::utils::input::{input_state, InputEntityExt};
-use pleasant_gpui::utils::layout::overlay_fill;
 use pleasant_gpui::utils::rem_scale::spx;
 use pleasant_gpui::utils::style::{CornerRadiusExt, ResolvedCorners};
 use rust_i18n::t;
@@ -184,11 +186,11 @@ pub struct SearchPage {
 
     available_types: Vec<InstanceTypeEntry>,
     selected_type_ids: HashSet<u8>,
-    groups_popup_open: bool,
+    groups_popup: Entity<PopupState>,
 
     available_addons: Vec<AddonEntry>,
     selected_addon_ids: HashSet<u32>,
-    addons_popup_open: bool,
+    addons_popup: Entity<PopupState>,
 
     list_model: SearchListModel,
     load_error: Option<SearchListError>,
@@ -256,10 +258,10 @@ impl SearchPage {
             _addons_filter_sub,
             available_types: Vec::new(),
             selected_type_ids: HashSet::new(),
-            groups_popup_open: false,
+            groups_popup: popup_state(cx),
             available_addons: Vec::new(),
             selected_addon_ids: HashSet::new(),
-            addons_popup_open: false,
+            addons_popup: popup_state(cx),
             list_model: SearchListModel::default(),
             load_error: None,
             selected_index: None,
@@ -531,7 +533,7 @@ impl SearchPage {
                         .text_role(TextRole::Caption)
                         .text_color(text_secondary)
                         .child(
-                            AppIcons::GRAPH_HUB
+                            AppIcons::PACKAGE
                                 .view()
                                 .size(spx(14.0))
                                 .text_color(text_secondary),
@@ -546,22 +548,18 @@ impl SearchPage {
         toggle_id: &'static str,
         label: impl Into<SharedString>,
         active: bool,
-        tracker: AnyElement,
+        popup: &Entity<PopupState>,
         on_toggle: impl Fn(bool, &mut Window, &mut App) + 'static,
     ) -> impl IntoElement {
         h_flex()
             .items_center()
             .gap_1()
             .child(
-                div()
-                    .relative()
-                    .child(tracker)
-                    .child(
-                        PleasantToggleButton::new(toggle_id)
-                            .checked(active)
-                            .label(label)
-                            .on_change(on_toggle),
-                    ),
+                PleasantToggleButton::new(toggle_id)
+                    .checked(active)
+                    .label(label)
+                    .on_change(on_toggle)
+                    .popup_anchor(popup),
             )
     }
 
@@ -571,15 +569,12 @@ impl SearchPage {
         content: AnyElement,
         cx: &App,
     ) -> PleasantPopup {
-        PleasantPopup::new(spec.popup_id)
-            .open(spec.open)
-            .anchor_bounds(spec.anchor_bounds)
+        PleasantPopup::with_state(spec.popup_id, spec.popup)
             .placement(PopupPlacement::Bottom)
             .align(PopupAlign::End)
             .match_anchor_width(false)
             .min_w(spx(spec.min_w))
             .max_width(spx(spec.max_w))
-            .on_dismiss(spec.on_dismiss)
             .child(
                 v_flex()
                     .w(spx(spec.body_w))
@@ -615,16 +610,11 @@ impl SearchPage {
             )
     }
 
-    fn render_groups_popup(
-        &self,
-        anchor_bounds: Option<Bounds<Pixels>>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render_groups_popup(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let background_color = cx.global::<AppTheme>().colors.background_color_2();
 
         let query = self.groups_filter_query.trim().to_lowercase();
         let has_selected = self.is_groups_filter_active();
-        let view = cx.entity().downgrade();
 
         let body = PleasantScrollViewer::new("scroll-filter-groups")
             .w_full()
@@ -654,8 +644,7 @@ impl SearchPage {
             background_color,
             FilterPopupShellSpec {
                 popup_id: "popup-filter-groups",
-                open: self.groups_popup_open,
-                anchor_bounds,
+                popup: &self.groups_popup,
                 min_w: 280.0,
                 max_w: 360.0,
                 body_w: 280.0,
@@ -664,12 +653,6 @@ impl SearchPage {
                 select_all_id: "groups-select-all",
                 clear_id: "groups-clear",
                 has_selected,
-                on_dismiss: Box::new(move |_, cx| {
-                    let _ = view.update(cx, |this, cx| {
-                        this.groups_popup_open = false;
-                        cx.notify();
-                    });
-                }),
                 on_select_all: Box::new(cx.listener(|this, _, _, cx| this.select_all_types(cx))),
                 on_clear: Box::new(cx.listener(|this, _, _, cx| this.clear_types(cx))),
             },
@@ -678,12 +661,7 @@ impl SearchPage {
         )
     }
 
-    fn render_addons_popup(
-        &self,
-        anchor_bounds: Option<Bounds<Pixels>>,
-        rem_size: Pixels,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render_addons_popup(&self, rem_size: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
         let (background_color, border_color, header_bg, text_secondary) = {
             let colors = &cx.global::<AppTheme>().colors;
             (
@@ -706,25 +684,20 @@ impl SearchPage {
             })
             .collect();
         let has_selected = self.is_addons_filter_active();
-        let addons_len = filtered.len();
-        let view = cx.entity().downgrade();
 
         let body = v_flex()
             .w_full()
             .rounded(CONTROL_CORNER_RADIUS)
-            .border_1()
-            .border_color(border_color)
             .overflow_hidden()
             .child(
                 h_flex()
-                    .w_full()
                     .h(spx(28.0))
                     .px(spx(8.0))
                     .gap(spx(8.0))
                     .bg(header_bg)
-                    .adapt_corners(table_corners.top_only())
-                    .border_b_1()
-                    .border_color(border_color)
+                    .mx_1()
+                    .mt_1()
+                    .rounded(CONTROL_CORNER_RADIUS)
                     .text_size(spx(11.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(text_secondary)
@@ -750,15 +723,11 @@ impl SearchPage {
                             |(idx, addon)| {
                                 let id = addon.addon_id;
                                 let checked = self.selected_addon_ids.contains(&id);
-                                let is_last = idx + 1 == addons_len;
 
                                 div()
                                     .w_full()
-                                    .px(spx(8.0))
+                                    .px(spx(10.0))
                                     .py(spx(2.0))
-                                    .when(!is_last, |row| {
-                                        row.border_b_1().border_color(border_color)
-                                    })
                                     .child(
                                         PleasantCheckBox::new(("addon-chk", id as usize))
                                             .w_full()
@@ -799,8 +768,7 @@ impl SearchPage {
             background_color,
             FilterPopupShellSpec {
                 popup_id: "popup-filter-addons",
-                open: self.addons_popup_open,
-                anchor_bounds,
+                popup: &self.addons_popup,
                 min_w: 380.0,
                 max_w: 460.0,
                 body_w: 390.0,
@@ -809,12 +777,6 @@ impl SearchPage {
                 select_all_id: "addons-select-all",
                 clear_id: "addons-clear",
                 has_selected,
-                on_dismiss: Box::new(move |_, cx| {
-                    let _ = view.update(cx, |this, cx| {
-                        this.addons_popup_open = false;
-                        cx.notify();
-                    });
-                }),
                 on_select_all: Box::new(cx.listener(|this, _, _, cx| this.select_all_addons(cx))),
                 on_clear: Box::new(cx.listener(|this, _, _, cx| this.clear_addons(cx))),
             },
@@ -827,14 +789,11 @@ impl SearchPage {
         &self,
         bg_card: Rgba,
         foreground_color: Rgba,
-        groups_tracker: AnyElement,
-        addons_tracker: AnyElement,
-        cx: &Context<Self>,
     ) -> impl IntoElement {
         let groups_active = self.is_groups_filter_active();
         let addons_active = self.is_addons_filter_active();
-        let view_groups = cx.entity().downgrade();
-        let view_addons = cx.entity().downgrade();
+        let groups_popup = self.groups_popup.clone();
+        let addons_popup = self.addons_popup.clone();
 
         let items_count = self.list_model.items.len();
 
@@ -861,30 +820,22 @@ impl SearchPage {
                 "btn-filter-groups",
                 t!("tuning-search.filter.groups"),
                 groups_active,
-                groups_tracker,
-                move |_, _, cx| {
-                    let _ = view_groups.update(cx, |this, cx| {
-                        this.groups_popup_open = !this.groups_popup_open;
-                        if this.groups_popup_open {
-                            this.addons_popup_open = false;
-                        }
-                        cx.notify();
-                    });
+                &self.groups_popup,
+                {
+                    move |_, _, cx| {
+                        groups_popup.toggle(cx);
+                    }
                 },
             ))
             .child(Self::render_filter(
                 "btn-filter-addons",
                 t!("tuning-search.filter.addons"),
                 addons_active,
-                addons_tracker,
-                move |_, _, cx| {
-                    let _ = view_addons.update(cx, |this, cx| {
-                        this.addons_popup_open = !this.addons_popup_open;
-                        if this.addons_popup_open {
-                            this.groups_popup_open = false;
-                        }
-                        cx.notify();
-                    });
+                &self.addons_popup,
+                {
+                    move |_, _, cx| {
+                        addons_popup.toggle(cx);
+                    }
                 },
             ))
     }
@@ -1040,6 +991,7 @@ impl SearchPage {
                     .child(
                         PleasantButton::new("btn-open-xml")
                             .label(t!("tuning-search.actions.open-xml"))
+                            .icon(AppIcons::SQUARE_ARROW_UP_RIGHT_EXIT)
                             .disabled(!has_selection)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 if let Some(entry) = this.selected_entry() {
@@ -1050,6 +1002,7 @@ impl SearchPage {
                     .child(
                         PleasantButton::new("btn-export-xml")
                             .label(t!("tuning-search.actions.export-xml"))
+                            .icon(AppIcons::FILE_DOWN)
                             .disabled(!has_selection)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 if let Some(entry) = this.selected_entry() {
@@ -1075,8 +1028,7 @@ impl SearchPage {
 
 struct FilterPopupShellSpec<'a> {
     popup_id: &'static str,
-    open: bool,
-    anchor_bounds: Option<Bounds<Pixels>>,
+    popup: &'a Entity<PopupState>,
     min_w: f32,
     max_w: f32,
     body_w: f32,
@@ -1085,7 +1037,6 @@ struct FilterPopupShellSpec<'a> {
     select_all_id: &'static str,
     clear_id: &'static str,
     has_selected: bool,
-    on_dismiss: Box<dyn Fn(&mut Window, &mut App) + 'static>,
     on_select_all: Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
     on_clear: Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
 }
@@ -1151,13 +1102,7 @@ impl Render for SearchPage {
             )
         };
 
-        let (groups_anchor, groups_tracker) =
-            use_anchor_bounds("anchor-filter-groups", window, cx);
-        let (addons_anchor, addons_tracker) =
-            use_anchor_bounds("anchor-filter-addons", window, cx);
-
         let rem_size = window.rem_size();
-        let any_popup_open = self.groups_popup_open || self.addons_popup_open;
 
         v_flex()
             .gap_1()
@@ -1169,7 +1114,7 @@ impl Render for SearchPage {
                     .min_h_0()
                     .gap_2()
                     .child(self.render_search_bar(bg_card, cx))
-                    .child(self.render_filter_bar(bg_card, text_muted, groups_tracker, addons_tracker, cx))
+                    .child(self.render_filter_bar(bg_card, text_muted))
                     .child(
                         v_flex()
                             .relative()
@@ -1177,19 +1122,11 @@ impl Render for SearchPage {
                             .min_h_0()
                             .gap_2()
                             .child(self.render_results_panel(bg_card, text_secondary, text_muted, cx))
-                            .child(self.render_action_bar(bg_card, cx))
-                            .when(any_popup_open, |this| {
-                                // Block hover/click interception on underlying list items and action buttons while a filter popup is open.
-                                this.child(
-                                    overlay_fill()
-                                        .id("search-popup-shield")
-                                        .occlude(),
-                                )
-                            }),
+                            .child(self.render_action_bar(bg_card, cx)),
                     ),
             )
-            .child(self.render_groups_popup(groups_anchor, cx))
-            .child(self.render_addons_popup(addons_anchor, rem_size, cx))
+            .child(self.render_groups_popup(cx))
+            .child(self.render_addons_popup(rem_size, cx))
     }
 }
 

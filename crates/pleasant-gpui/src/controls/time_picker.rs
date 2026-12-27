@@ -24,7 +24,9 @@ use crate::constants::CONTROL_CORNER_RADIUS;
 use crate::controls::picker_shared::{
     picker_popup_shell, picker_trigger_button, use_picker_state, PickerColumnSpec, PickerTriggerSpec,
 };
-use crate::controls::popup::{use_anchor_bounds, PleasantPopup, PopupAlign, PopupPlacement};
+use crate::controls::popup::{
+    use_popup_state, PleasantPopup, PopupAlign, PopupEntityExt, PopupPlacement,
+};
 use crate::effects::shadow::ShadowPreset;
 use crate::{impl_corner_radius, impl_disableable, impl_styled};
 use crate::utils::callbacks::{SharedValueHandler, ValueHandler};
@@ -118,18 +120,18 @@ impl RenderOnce for PleasantTimePicker {
         let initial_selected = self.selected_time.unwrap_or(self.default_selected_time);
         let (state, snapshot) = use_picker_state(
             &self.id,
-            self.disabled,
             initial_selected,
             PleasantTime::default,
             window,
             cx,
         );
+        let popup_state = use_popup_state(self.id.with_suffix("popup-state"), window, cx);
+        if self.disabled {
+            popup_state.close(cx);
+        }
         let controlled = self.selected_time.is_some();
         let active_time = self.selected_time.unwrap_or(snapshot.selected);
-        let is_open = !self.disabled && snapshot.open;
-
-        let (anchor_bounds, bounds_tracker) =
-            use_anchor_bounds(self.id.with_suffix("anchor"), window, cx);
+        let is_open = !self.disabled && popup_state.is_open(cx);
 
         let am_label: SharedString = localized_date_text("time.am", "AM").into();
         let pm_label: SharedString = localized_date_text("time.pm", "PM").into();
@@ -178,7 +180,8 @@ impl RenderOnce for PleasantTimePicker {
         });
 
         let open_state = state.clone();
-        let mut trigger = picker_trigger_button(
+        let open_popup = popup_state.clone();
+        let trigger = picker_trigger_button(
             PickerTriggerSpec {
                 id: self.id.with_suffix("trigger"),
                 columns: trigger_cols,
@@ -187,50 +190,41 @@ impl RenderOnce for PleasantTimePicker {
                 max_width: spx(456.0),
                 corner_radius: self.corner_radius,
                 disabled: self.disabled,
-                bounds_tracker,
+                style: &self.style,
+                popup: &popup_state,
                 on_click: move |_, cx| {
                     let seed = active_time.unwrap_or_default();
-                    open_state.update(cx, |s, cx| {
-                        s.open = !s.open;
-                        if s.open {
+                    if open_popup.toggle(cx) {
+                        open_state.update(cx, |s, cx| {
                             s.draft = seed;
-                        }
-                        cx.notify();
-                    });
+                            cx.notify();
+                        });
+                    }
                 },
             },
             window,
             cx,
         );
-        trigger.style().refine(&self.style);
 
         let draft = snapshot.draft;
         let clock = self.clock;
         let minute_inc = self.minute_increment.max(1);
         let use_seconds = self.use_seconds;
-        let dismiss_state = state.clone();
         let accept_state = state.clone();
+        let accept_popup = popup_state.clone();
+        let dismiss_popup = popup_state.clone();
         let on_change: Option<SharedValueHandler<Option<PleasantTime>>> =
             self.on_change.map(Rc::from);
 
         let popup_id = self.id.with_suffix("popup");
         let shell_id = self.id.with_suffix("shell");
 
-        let popup = PleasantPopup::new(popup_id)
+        let popup = PleasantPopup::with_state(popup_id, &popup_state)
             .open(is_open)
-            .anchor_bounds(anchor_bounds)
             .placement(PopupPlacement::Bottom)
             .align(PopupAlign::Center)
             .match_anchor_width(false)
             .shadow(ShadowPreset::MEDIUM)
-            .on_dismiss(move |_, cx| {
-                dismiss_state.update(cx, |s, cx| {
-                    if s.open {
-                        s.open = false;
-                        cx.notify();
-                    }
-                });
-            })
             .content_with_height(move |_, window, cx| {
                 let mut cols = Vec::new();
 
@@ -344,7 +338,6 @@ impl RenderOnce for PleasantTimePicker {
                     });
                 }
 
-                let dismiss_footer = state.clone();
                 picker_popup_shell(
                     shell_id,
                     popup_width,
@@ -355,19 +348,16 @@ impl RenderOnce for PleasantTimePicker {
                             if !controlled {
                                 s.selected = Some(val);
                             }
-                            s.open = false;
                             cx.notify();
                             val
                         });
+                        accept_popup.close(cx);
                         if let Some(cb) = &on_change {
                             cb(Some(committed), window, cx);
                         }
                     },
                     move |_, cx| {
-                        dismiss_footer.update(cx, |s, cx| {
-                            s.open = false;
-                            cx.notify();
-                        });
+                        dismiss_popup.close(cx);
                     },
                     window,
                     cx,

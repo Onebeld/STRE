@@ -5,6 +5,7 @@ use gpui::*;
 use gpui_base::Disableable;
 use crate::constants::CONTROL_CORNER_RADIUS;
 use crate::controls::button::app_bar_icon_button;
+use crate::controls::popup::{PopupAnchorExt, PopupState};
 use crate::controls::repeat_button::PleasantRepeatButton;
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::icons::PleasantIcon;
@@ -26,27 +27,21 @@ const STEP_BTN_HEIGHT: f32 = 22.0;
 
 #[derive(Clone, Copy)]
 pub(crate) struct PickerState<T: Copy> {
-    pub open: bool,
     pub selected: Option<T>,
     pub draft: T,
 }
 
 pub(crate) fn use_picker_state<T: Copy + 'static>(
     id: &ElementId,
-    disabled: bool,
     initial_selected: Option<T>,
     default_draft: impl FnOnce() -> T,
     window: &mut Window,
     cx: &mut App,
 ) -> (Entity<PickerState<T>>, PickerState<T>) {
     let state = window.use_keyed_state(id.with_suffix("state"), cx, |_, _| PickerState {
-        open: false,
         selected: initial_selected,
         draft: initial_selected.unwrap_or_else(default_draft),
     });
-    if disabled && state.read(cx).open {
-        state.update(cx, |s, _| s.open = false);
-    }
     let snapshot = *state.read(cx);
     (state, snapshot)
 }
@@ -59,7 +54,7 @@ pub(crate) struct PickerColumnSpec {
     pub on_select: SharedValueHandler<usize>,
 }
 
-pub(crate) struct PickerTriggerSpec<E: IntoElement, F: Fn(&mut Window, &mut App) + 'static> {
+pub(crate) struct PickerTriggerSpec<'a, F: Fn(&mut Window, &mut App) + 'static> {
     pub id: ElementId,
     pub columns: Vec<(SharedString, Option<Rems>)>,
     pub has_value: bool,
@@ -67,7 +62,8 @@ pub(crate) struct PickerTriggerSpec<E: IntoElement, F: Fn(&mut Window, &mut App)
     pub max_width: Rems,
     pub corner_radius: AbsoluteLength,
     pub disabled: bool,
-    pub bounds_tracker: E,
+    pub style: &'a StyleRefinement,
+    pub popup: &'a Entity<PopupState>,
     pub on_click: F,
 }
 
@@ -89,11 +85,11 @@ pub(crate) fn step_picker_index(
     }
 }
 
-pub(crate) fn picker_trigger_button<E: IntoElement, F: Fn(&mut Window, &mut App) + 'static>(
-    spec: PickerTriggerSpec<E, F>,
+pub(crate) fn picker_trigger_button<F: Fn(&mut Window, &mut App) + 'static>(
+    spec: PickerTriggerSpec<'_, F>,
     window: &mut Window,
     cx: &mut App,
-) -> Stateful<Div> {
+) -> impl IntoElement {
     let PickerTriggerSpec {
         id,
         columns,
@@ -102,7 +98,8 @@ pub(crate) fn picker_trigger_button<E: IntoElement, F: Fn(&mut Window, &mut App)
         max_width,
         corner_radius,
         disabled,
-        bounds_tracker,
+        style,
+        popup,
         on_click,
     } = spec;
     let (ptr_state, _ptr, bg) = use_control_bg(&id, disabled, window, cx);
@@ -141,7 +138,7 @@ pub(crate) fn picker_trigger_button<E: IntoElement, F: Fn(&mut Window, &mut App)
         row = row.child(cell);
     }
 
-    div()
+    let mut trigger = div()
         .id(id.clone())
         .relative()
         .flex()
@@ -154,14 +151,15 @@ pub(crate) fn picker_trigger_button<E: IntoElement, F: Fn(&mut Window, &mut App)
         .border_1()
         .border_color(border_color)
         .disabled_style(disabled)
-        .child(bounds_tracker)
         .child(row)
         .when(!disabled, |el| {
             el.cursor_pointer()
                 .track_pointer(&ptr_state)
                 .with_ripple(id.with_suffix("ripple"), RippleConfig::new(c3), window, cx)
                 .on_click(move |_, window, cx| on_click(window, cx))
-        })
+        });
+    trigger.style().refine(style);
+    trigger.popup_anchor(popup)
 }
 
 pub(crate) fn picker_popup_shell(

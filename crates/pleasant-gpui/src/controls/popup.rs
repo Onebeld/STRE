@@ -1,20 +1,25 @@
-//! Deferred positioned overlay popup primitive used by menus, pickers, combo boxes, and tooltips.
+//! Deferred positioned overlay popup primitive, shared [`PopupState`], and automatic modal backdrop.
 //!
 //! # Example
 //!
 //! ```rust,no_run
 //! # use gpui::*;
-//! use pleasant_gpui::controls::popup::{PleasantPopup, PopupAlign, PopupPlacement};
+//! use pleasant_gpui::controls::popup::{
+//!     popup_state, PleasantPopup, PopupAnchorExt, PopupEntityExt, PopupPlacement,
+//! };
 //!
-//! let popup = PleasantPopup::new("my-popup")
-//!     .open(true)
+//! # fn example(cx: &mut App) {
+//! let state = popup_state(cx);
+//! let trigger = div().child("Open").popup_anchor(&state);
+//! let popup = PleasantPopup::with_state("my-popup", &state)
 //!     .placement(PopupPlacement::Bottom)
-//!     .align(PopupAlign::Start)
 //!     .child(div().p_2().child("Popup content"));
-//! # let _ = popup;
+//! # let _ = (trigger, popup);
+//! # }
 //! ```
 
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::*;
@@ -103,6 +108,270 @@ impl ActivePopupRegistry {
     }
 }
 
+/// Shared reactive state backing a [`PleasantPopup`].
+#[derive(Debug, Clone, Default)]
+pub struct PopupState {
+    open: bool,
+    anchor_bounds: Option<Bounds<Pixels>>,
+    pointer_position: Option<Point<Pixels>>,
+    owner_views: Vec<EntityId>,
+}
+
+impl PopupState {
+    /// Creates a closed [`PopupState`].
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Creates a [`PopupState`] with explicit initial `open` status.
+    pub fn with_open(open: bool) -> Self {
+        Self {
+            open,
+            ..Self::default()
+        }
+    }
+
+    /// Returns `true` when the popup is open.
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Returns the last measured anchor bounds, if any.
+    pub fn anchor_bounds(&self) -> Option<Bounds<Pixels>> {
+        self.anchor_bounds
+    }
+
+    /// Returns the last pointer/screen position associated with this popup, if any.
+    pub fn pointer_position(&self) -> Option<Point<Pixels>> {
+        self.pointer_position
+    }
+
+    fn register_view(&mut self, view_id: EntityId) {
+        if !self.owner_views.contains(&view_id) {
+            self.owner_views.push(view_id);
+        }
+    }
+
+    fn notify_owners(&self, cx: &mut Context<Self>) {
+        cx.notify();
+        for &view_id in &self.owner_views {
+            (**cx).notify(view_id);
+        }
+    }
+
+    /// Opens the popup.
+    pub fn open(&mut self, cx: &mut Context<Self>) {
+        if !self.open {
+            self.open = true;
+            self.notify_owners(cx);
+        }
+    }
+
+    /// Opens the popup at a specific window/screen coordinate.
+    pub fn open_at(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.pointer_position != Some(pos) || !self.open {
+            self.pointer_position = Some(pos);
+            self.open = true;
+            self.notify_owners(cx);
+        }
+    }
+
+    /// Opens the popup anchored to explicit window-coordinate bounds.
+    pub fn open_bounds(&mut self, bounds: Bounds<Pixels>, cx: &mut Context<Self>) {
+        if self.anchor_bounds != Some(bounds) || !self.open {
+            self.anchor_bounds = Some(bounds);
+            self.open = true;
+            self.notify_owners(cx);
+        }
+    }
+
+    /// Closes the popup if currently open.
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        if self.open {
+            self.open = false;
+            self.notify_owners(cx);
+        }
+    }
+
+    /// Sets the open flag when it differs from the current state.
+    pub fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.open != open {
+            self.open = open;
+            self.notify_owners(cx);
+        }
+    }
+
+    /// Toggles the open flag and returns the resulting open state.
+    pub fn toggle(&mut self, cx: &mut Context<Self>) -> bool {
+        self.open = !self.open;
+        self.notify_owners(cx);
+        self.open
+    }
+
+    /// Updates the stored pointer position without altering the open flag.
+    pub fn set_pointer_position(&mut self, pos: Option<Point<Pixels>>, cx: &mut Context<Self>) {
+        if self.pointer_position != pos {
+            self.pointer_position = pos;
+            if self.open {
+                self.notify_owners(cx);
+            }
+        }
+    }
+}
+
+/// Creates a new closed [`Entity<PopupState>`].
+pub fn popup_state(cx: &mut App) -> Entity<PopupState> {
+    cx.new(|_| PopupState::new())
+}
+
+/// Returns a keyed [`Entity<PopupState>`] scoped to `id` in `window`.
+pub fn use_popup_state(
+    id: impl Into<ElementId>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<PopupState> {
+    window.use_keyed_state(id.into(), cx, |_, _| PopupState::new())
+}
+
+/// Ergonomic helpers for reading and mutating `Entity<PopupState>`.
+pub trait PopupEntityExt {
+    fn is_open(&self, cx: &App) -> bool;
+    fn anchor_bounds(&self, cx: &App) -> Option<Bounds<Pixels>>;
+    fn pointer_position(&self, cx: &App) -> Option<Point<Pixels>>;
+    fn open(&self, cx: &mut App);
+    fn open_at(&self, pos: Point<Pixels>, cx: &mut App);
+    fn open_bounds(&self, bounds: Bounds<Pixels>, cx: &mut App);
+    fn close(&self, cx: &mut App);
+    fn set_open(&self, open: bool, cx: &mut App);
+    fn toggle(&self, cx: &mut App) -> bool;
+    fn set_pointer_position(&self, pos: Option<Point<Pixels>>, cx: &mut App);
+}
+
+impl PopupEntityExt for Entity<PopupState> {
+    fn is_open(&self, cx: &App) -> bool {
+        self.read(cx).is_open()
+    }
+
+    fn anchor_bounds(&self, cx: &App) -> Option<Bounds<Pixels>> {
+        self.read(cx).anchor_bounds()
+    }
+
+    fn pointer_position(&self, cx: &App) -> Option<Point<Pixels>> {
+        self.read(cx).pointer_position()
+    }
+
+    fn open(&self, cx: &mut App) {
+        self.update(cx, |s, cx| s.open(cx));
+    }
+
+    fn open_at(&self, pos: Point<Pixels>, cx: &mut App) {
+        self.update(cx, |s, cx| s.open_at(pos, cx));
+    }
+
+    fn open_bounds(&self, bounds: Bounds<Pixels>, cx: &mut App) {
+        self.update(cx, |s, cx| s.open_bounds(bounds, cx));
+    }
+
+    fn close(&self, cx: &mut App) {
+        self.update(cx, |s, cx| s.close(cx));
+    }
+
+    fn set_open(&self, open: bool, cx: &mut App) {
+        self.update(cx, |s, cx| s.set_open(open, cx));
+    }
+
+    fn toggle(&self, cx: &mut App) -> bool {
+        self.update(cx, |s, cx| s.toggle(cx))
+    }
+
+    fn set_pointer_position(&self, pos: Option<Point<Pixels>>, cx: &mut App) {
+        self.update(cx, |s, cx| s.set_pointer_position(pos, cx));
+    }
+}
+
+/// Transparent layout wrapper that measures an anchor element's bounds into a [`PopupState`].
+pub struct PopupAnchor {
+    child: AnyElement,
+    state: Entity<PopupState>,
+}
+
+impl PopupAnchor {
+    pub fn new(child: impl IntoElement, state: Entity<PopupState>) -> Self {
+        Self {
+            child: child.into_any_element(),
+            state,
+        }
+    }
+}
+
+impl Element for PopupAnchor {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        self.child.prepaint(window, cx);
+        let view_id = window.current_view();
+        self.state.update(cx, |s, cx| {
+            s.register_view(view_id);
+            if s.anchor_bounds != Some(bounds) {
+                s.anchor_bounds = Some(bounds);
+                if s.open {
+                    s.notify_owners(cx);
+                }
+            }
+        });
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+}
+
+/// Extension trait for attaching [`PopupState`] anchor bounds measurement to any element.
+pub trait PopupAnchorExt: IntoElement + Sized {
+    /// Measures this element's bounds during prepaint and stores them in `state`.
+    fn popup_anchor(self, state: &Entity<PopupState>) -> PopupAnchor {
+        PopupAnchor::new(self, state.clone())
+    }
+}
+
+impl<E: IntoElement> PopupAnchorExt for E {}
+
 type PopupContent = Box<dyn FnOnce(Pixels, &mut Window, &mut App) -> AnyElement>;
 
 /// Placement strategy for [`PleasantPopup`] relative to anchor bounds or pointer position.
@@ -132,7 +401,8 @@ pub enum PopupAlign {
 #[derive(IntoElement)]
 pub struct PleasantPopup {
     id: ElementId,
-    open: bool,
+    state: Option<Entity<PopupState>>,
+    open: Option<bool>,
     anchor_bounds: Option<Bounds<Pixels>>,
     pointer_position: Option<Point<Pixels>>,
     placement: PopupPlacement,
@@ -148,6 +418,7 @@ pub struct PleasantPopup {
     close_duration: Duration,
     slide_distance: f32,
     interactive: bool,
+    backdrop: bool,
     priority: usize,
     max_width: Option<AbsoluteLength>,
     on_dismiss: Option<ActionHandler>,
@@ -160,7 +431,8 @@ impl PleasantPopup {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
-            open: false,
+            state: None,
+            open: None,
             anchor_bounds: None,
             pointer_position: None,
             placement: PopupPlacement::Auto,
@@ -176,6 +448,7 @@ impl PleasantPopup {
             close_duration: DEFAULT_CLOSE_DURATION,
             slide_distance: DEFAULT_SLIDE_DISTANCE,
             interactive: true,
+            backdrop: true,
             priority: 1,
             max_width: None,
             on_dismiss: None,
@@ -184,8 +457,19 @@ impl PleasantPopup {
         }
     }
 
+    /// Creates a [`PleasantPopup`] bound to an existing [`Entity<PopupState>`].
+    pub fn with_state(id: impl Into<ElementId>, state: &Entity<PopupState>) -> Self {
+        Self::new(id).state(state)
+    }
+
+    /// Binds this popup's open flag, anchor/pointer coordinates, and dismissal to `state`.
+    pub fn state(mut self, state: &Entity<PopupState>) -> Self {
+        self.state = Some(state.clone());
+        self
+    }
+
     pub fn open(mut self, open: bool) -> Self {
-        self.open = open;
+        self.open = Some(open);
         self
     }
 
@@ -263,6 +547,12 @@ impl PleasantPopup {
         self
     }
 
+    /// Controls whether an open interactive popup renders a full-window hit-blocking backdrop.
+    pub fn backdrop(mut self, enabled: bool) -> Self {
+        self.backdrop = enabled;
+        self
+    }
+
     pub fn priority(mut self, priority: usize) -> Self {
         self.priority = priority;
         self
@@ -307,10 +597,24 @@ impl_corner_radius!(PleasantPopup);
 
 impl RenderOnce for PleasantPopup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let parent_view_id = window.current_view();
+        let (state_open, state_anchor, state_point) = if let Some(ref state) = self.state {
+            if !state.read(cx).owner_views.contains(&parent_view_id) {
+                state.update(cx, |s, _| s.register_view(parent_view_id));
+            }
+            let s = state.read(cx);
+            (s.open, s.anchor_bounds, s.pointer_position)
+        } else {
+            (false, None, None)
+        };
+
+        let is_open = self.open.unwrap_or(state_open);
+        let pointer_position = self.pointer_position.or(state_point);
+
         let progress = use_bool_transition_from(
             self.id.with_suffix("open"),
             false,
-            self.open,
+            is_open,
             TransitionSpec::new(self.open_duration).with_reverse(self.close_duration),
             window,
             cx,
@@ -319,16 +623,16 @@ impl RenderOnce for PleasantPopup {
         let (bounds_state, bounds_tracker) =
             use_bounds_state(self.id.with_suffix("bounds"), true, window, cx);
 
-        let Some(anchor) = self.anchor_bounds.or_else(|| {
+        let Some(anchor) = self.anchor_bounds.or(state_anchor).or_else(|| {
             (self.placement == PopupPlacement::AtPoint)
-                .then_some(self.pointer_position)
+                .then_some(pointer_position)
                 .flatten()
                 .map(|pos| Bounds::new(pos, Size::default()))
         }) else {
             return Empty.into_any_element();
         };
 
-        if !self.open && progress <= 0.01 {
+        if !is_open && progress <= 0.01 {
             if bounds_state.read(cx).is_some() {
                 bounds_state.update(cx, |s, _| *s = None);
             }
@@ -336,7 +640,7 @@ impl RenderOnce for PleasantPopup {
         }
 
         let window_id = window.window_handle().window_id();
-        if self.open && self.interactive {
+        if is_open && self.interactive {
             ActivePopupRegistry::register(window_id, self.priority, &bounds_state, cx);
         }
 
@@ -427,8 +731,7 @@ impl RenderOnce for PleasantPopup {
                 (point(x, y), px(-slide), px(0.0))
             }
             PopupPlacement::Pointer | PopupPlacement::PointerFixed => {
-                let pos = self
-                    .pointer_position
+                let pos = pointer_position
                     .unwrap_or_else(|| point(anchor.center().x, anchor.bottom()));
                 (
                     point(pos.x, pos.y + px(POINTER_CURSOR_OFFSET * scale) + gap),
@@ -437,8 +740,7 @@ impl RenderOnce for PleasantPopup {
                 )
             }
             PopupPlacement::AtPoint => {
-                let pos = self
-                    .pointer_position
+                let pos = pointer_position
                     .unwrap_or_else(|| point(anchor.left(), anchor.top()));
                 (pos, px(0.0), px(-slide))
             }
@@ -448,7 +750,29 @@ impl RenderOnce for PleasantPopup {
             .content
             .map(|render| render(available_height, window, cx));
 
-        let on_dismiss = self.on_dismiss;
+        let dismiss_cb: Option<Rc<dyn Fn(&mut Window, &mut App)>> = self.on_dismiss.map(Rc::from);
+        let dismiss_state = self.state.clone();
+        let use_backdrop = self.interactive && self.backdrop && is_open;
+        let popup_priority = self.priority;
+
+        let trigger_dismiss = move |pos: Point<Pixels>, window: &mut Window, cx: &mut App| {
+            let inside_child_popup = ActivePopupRegistry::contains_higher_priority(
+                window_id,
+                popup_priority,
+                pos,
+                cx,
+            );
+            if inside_child_popup {
+                return false;
+            }
+            if let Some(ref state) = dismiss_state {
+                state.close(cx);
+            }
+            if let Some(ref cb) = dismiss_cb {
+                cb(window, cx);
+            }
+            true
+        };
 
         let mut surface = div()
             .id(self.id.with_suffix("surface"))
@@ -466,41 +790,64 @@ impl RenderOnce for PleasantPopup {
             .shadow(self.shadow.into_box_shadows_scaled(progress, scale))
             .child(bounds_tracker)
             .when(self.interactive, |this| {
-                let popup_priority = self.priority;
-                this.stop_click_propagation().when(self.open, |this| {
-                    this.occlude().on_mouse_down_out(move |event, window, cx| {
-                        let inside_anchor = anchor.contains(&event.position);
-                        let inside_popup = bounds_state
-                            .read(cx)
-                            .is_some_and(|pb| pb.contains(&event.position));
-                        let inside_child_popup = ActivePopupRegistry::contains_higher_priority(
-                            window_id,
-                            popup_priority,
-                            event.position,
-                            cx,
-                        );
-
-                        if !inside_anchor
-                            && !inside_popup
-                            && !inside_child_popup
-                            && let Some(ref cb) = on_dismiss
-                        {
-                            cb(window, cx);
-                        }
+                let trigger_out = trigger_dismiss.clone();
+                this.stop_click_propagation()
+                    .occlude()
+                    .when(is_open && !use_backdrop, |this| {
+                        this.on_mouse_down_out(move |event, window, cx| {
+                            let inside_anchor = anchor.contains(&event.position);
+                            let inside_popup = bounds_state
+                                .read(cx)
+                                .is_some_and(|pb| pb.contains(&event.position));
+                            if !inside_anchor && !inside_popup {
+                                trigger_out(event.position, window, cx);
+                            }
+                        })
                     })
-                })
             })
             .max_w(effective_max_width)
             .children(body);
 
         surface.style().refine(&self.style);
 
-        deferred(
-            anchored()
-                .position(anchor_pos)
-                .snap_to_window_with_margin(window_margin)
-                .child(surface),
-        )
+        let popup_anchored = anchored()
+            .position(anchor_pos)
+            .snap_to_window_with_margin(window_margin)
+            .child(surface);
+
+        let deferred_child = if use_backdrop {
+            let dismiss_left = trigger_dismiss.clone();
+            let dismiss_right = trigger_dismiss;
+            let backdrop = anchored()
+                .position(point(px(0.0), px(0.0)))
+                .child(
+                    div()
+                        .id(self.id.with_suffix("backdrop"))
+                        .w(viewport.width)
+                        .h(viewport.height)
+                        .occlude()
+                        .on_scroll(|_, _, cx| cx.stop_propagation())
+                        .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                            cx.stop_propagation();
+                            dismiss_left(event.position, window, cx);
+                        })
+                        .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                            cx.stop_propagation();
+                            dismiss_right(event.position, window, cx);
+                        }),
+                );
+
+            div()
+                .absolute()
+                .size_0()
+                .child(backdrop)
+                .child(popup_anchored)
+                .into_any_element()
+        } else {
+            popup_anchored.into_any_element()
+        };
+
+        deferred(deferred_child)
             .with_priority(self.priority)
             .into_any_element()
     }
@@ -541,11 +888,18 @@ pub fn use_bounds_state(
     (state, tracker)
 }
 
-pub fn use_anchor_bounds(
-    id: impl Into<ElementId>,
-    window: &mut Window,
-    cx: &mut App,
-) -> (Option<Bounds<Pixels>>, AnyElement) {
-    let (state, tracker) = use_bounds_state(id, false, window, cx);
-    (*state.read(cx), tracker)
+#[cfg(test)]
+mod tests {
+    use super::PopupState;
+
+    #[test]
+    fn popup_state_defaults_and_initial_open() {
+        let closed = PopupState::new();
+        assert!(!closed.is_open());
+        assert!(closed.anchor_bounds().is_none());
+        assert!(closed.pointer_position().is_none());
+
+        let opened = PopupState::with_open(true);
+        assert!(opened.is_open());
+    }
 }

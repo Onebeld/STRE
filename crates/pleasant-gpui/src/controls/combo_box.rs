@@ -24,7 +24,9 @@ use gpui_base::input::InputState;
 use crate::constants::{CONTROL_CORNER_RADIUS, NORMAL_TRANSITION};
 use crate::controls::list_box::{ItemRenderer, PleasantListBox};
 use crate::controls::list_item::ListItemPreset;
-use crate::controls::popup::{PleasantPopup, use_anchor_bounds};
+use crate::controls::popup::{
+    use_popup_state, PleasantPopup, PopupAnchorExt, PopupEntityExt, PopupState,
+};
 use crate::controls::scroll_bar::{VirtualScrollAlign, VirtualScrollHandle};
 use crate::controls::text_box::PleasantTextBox;
 use crate::effects::ripple::{RippleConfig, RippleExt};
@@ -61,7 +63,6 @@ struct ComboBoxItem {
 
 #[derive(Default)]
 struct ComboBoxState {
-    is_open: bool,
     selected_index: Option<usize>,
     measured_content_width: Option<Pixels>,
     scroll_handle: VirtualScrollHandle,
@@ -270,13 +271,14 @@ fn filter_combo_indices(
 
 fn close_popup(
     state: &Entity<ComboBoxState>,
+    popup_state: &Entity<PopupState>,
     search_input: &Option<Entity<InputState>>,
     window: &mut Window,
     cx: &mut App,
 ) {
+    popup_state.close(cx);
     state.update(cx, |s, cx| {
-        if s.is_open {
-            s.is_open = false;
+        if !s.last_query.is_empty() {
             s.last_query = SharedString::default();
             cx.notify();
         }
@@ -321,17 +323,16 @@ impl RenderOnce for PleasantComboBox {
 
         let (pointer_state, pointer) =
             use_pointer_state(self.id.with_suffix("ptr"), self.disabled, window, cx);
-        let (trigger_bounds, bounds_tracker) =
-            use_anchor_bounds(self.id.with_suffix("bounds"), window, cx);
+        let popup_state = use_popup_state(self.id.with_suffix("popup-state"), window, cx);
 
-        if self.disabled && state.read(cx).is_open {
-            state.update(cx, |s, _| s.is_open = false);
+        if self.disabled {
+            popup_state.close(cx);
         }
 
-        let (is_open, internal_selected, measured_content_width, scroll_handle) = {
+        let is_open = !self.disabled && popup_state.is_open(cx);
+        let (internal_selected, measured_content_width, scroll_handle) = {
             let s = state.read(cx);
             (
-                !self.disabled && s.is_open,
                 s.selected_index,
                 s.measured_content_width,
                 s.scroll_handle.clone(),
@@ -359,9 +360,9 @@ impl RenderOnce for PleasantComboBox {
                 palette,
                 pointer,
                 pointer_state,
-                bounds_tracker,
                 items: &self.items,
                 state: state.clone(),
+                popup: popup_state.clone(),
                 search_input: search_input.clone(),
             },
             window,
@@ -394,7 +395,8 @@ impl RenderOnce for PleasantComboBox {
             px(filtered_count as f32 * scaled_item_h + 8.0 * scale + search_chrome_h)
         };
 
-        let anchor_w = trigger_bounds
+        let anchor_w = popup_state
+            .anchor_bounds(cx)
             .map(|b| b.size.width)
             .unwrap_or_else(|| px(64.0 * scale));
         let max_popup_w = self
@@ -403,6 +405,8 @@ impl RenderOnce for PleasantComboBox {
             .max(anchor_w);
 
         let dismiss_state = state.clone();
+        let dismiss_popup = popup_state.clone();
+        let content_popup = popup_state.clone();
         let dismiss_search = search_input.clone();
         let on_change: Option<crate::utils::callbacks::SharedValueHandler<usize>> =
             self.on_change.map(Rc::from);
@@ -411,14 +415,13 @@ impl RenderOnce for PleasantComboBox {
         let search_id = self.id.with_suffix("search");
         let searchable = self.searchable;
 
-        let popup = PleasantPopup::new(self.id.with_suffix("popup"))
+        let popup = PleasantPopup::with_state(self.id.with_suffix("popup"), &popup_state)
             .open(is_open)
-            .anchor_bounds(trigger_bounds)
             .max_width(max_popup_w)
             .max_height(self.max_drop_down_height)
             .preferred_height(preferred_height)
             .on_dismiss(move |window, cx| {
-                close_popup(&dismiss_state, &dismiss_search, window, cx);
+                close_popup(&dismiss_state, &dismiss_popup, &dismiss_search, window, cx);
             })
             .content_with_height(move |available_height, window, _cx| {
                 render_dropdown_content(
@@ -439,13 +442,14 @@ impl RenderOnce for PleasantComboBox {
                         width_probe,
                         palette,
                         state,
+                        popup: content_popup,
                         on_change,
                     },
                     window,
                 )
             });
 
-        div().child(trigger).child(popup)
+        div().child(trigger.popup_anchor(&popup_state)).child(popup)
     }
 }
 
@@ -577,9 +581,9 @@ struct ComboTriggerConfig<'a> {
     palette: ComboPalette,
     pointer: PointerState,
     pointer_state: Entity<PointerState>,
-    bounds_tracker: AnyElement,
     items: &'a [ComboBoxItem],
     state: Entity<ComboBoxState>,
+    popup: Entity<PopupState>,
     search_input: Option<Entity<InputState>>,
 }
 
@@ -607,6 +611,7 @@ fn render_combo_trigger(
         .map(|item| (item.render)(window, cx));
 
     let toggle_state = cfg.state;
+    let toggle_popup = cfg.popup;
     let toggle_search = cfg.search_input;
     let effective_selected = cfg.effective_selected;
 
@@ -623,7 +628,6 @@ fn render_combo_trigger(
             this.border_1().border_color(cfg.palette.error_border)
         })
         .disabled_style(cfg.disabled)
-        .child(cfg.bounds_tracker)
         .child(
             h_stack()
                 .flex_1()
@@ -648,11 +652,9 @@ fn render_combo_trigger(
             this.cursor_pointer()
                 .track_pointer(&cfg.pointer_state)
                 .on_click(move |_, window, cx| {
-                    let mut opened = false;
+                    let opened = toggle_popup.toggle(cx);
                     toggle_state.update(cx, |s, cx| {
-                        s.is_open = !s.is_open;
-                        opened = s.is_open;
-                        if s.is_open {
+                        if opened {
                             s.measured_content_width = None;
                             if let Some(idx) = effective_selected {
                                 s.scroll_handle.scroll_to_item(idx, VirtualScrollAlign::Center);
@@ -699,6 +701,7 @@ struct DropdownContentConfig {
     width_probe: Option<AnyElement>,
     palette: ComboPalette,
     state: Entity<ComboBoxState>,
+    popup: Entity<PopupState>,
     on_change: Option<crate::utils::callbacks::SharedValueHandler<usize>>,
 }
 
@@ -747,6 +750,7 @@ fn render_dropdown_content(cfg: DropdownContentConfig, window: &Window) -> AnyEl
     } else {
         let list_state = cfg.state.clone();
         let close_state = cfg.state;
+        let close_popup_entity = cfg.popup;
         let close_search = cfg.search_input.clone();
         let filtered_indices = cfg.filtered_indices;
         let on_change = cfg.on_change;
@@ -771,7 +775,7 @@ fn render_dropdown_content(cfg: DropdownContentConfig, window: &Window) -> AnyEl
                 }
             })
             .on_item_click(move |_index, window, cx| {
-                close_popup(&close_state, &close_search, window, cx);
+                close_popup(&close_state, &close_popup_entity, &close_search, window, cx);
             })
             .into_any_element()
     };

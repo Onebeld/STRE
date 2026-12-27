@@ -102,6 +102,7 @@ graph:
   search:
     button: "Поиск"
     title: "Поиск"
+    found: "Найдено: %{search_count}"
     placeholder: "Поиск..."
   menu:
     button: "Меню"

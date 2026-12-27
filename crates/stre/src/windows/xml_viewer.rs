@@ -22,9 +22,6 @@ use pleasant_gpui::controls::chrome::{
 };
 use pleasant_gpui::controls::context_menu::PleasantContextMenu;
 use pleasant_gpui::controls::menu::PleasantMenuItem;
-use pleasant_gpui::controls::popup::{
-    use_anchor_bounds, PleasantPopup, PopupAlign, PopupPlacement,
-};
 use pleasant_gpui::controls::progress_ring::PleasantProgressRing;
 use pleasant_gpui::controls::scroll_bar::pleasant_multiline_scrollbar;
 use pleasant_gpui::controls::text_box::PleasantTextBox;
@@ -41,6 +38,7 @@ use regex::RegexBuilder;
 use rust_i18n::t;
 
 use crate::common::database::open_database;
+use crate::vectors::AppIcons;
 use crate::windows::xml_highlighter::{XmlHighlightTheme, XmlHighlighter};
 
 const MONOSPACE_FONT_FAMILY: &str = if cfg!(target_os = "windows") {
@@ -793,6 +791,7 @@ impl XmlViewerView {
             .item(
                 PleasantMenuItem::item(t!("system.commands.copy"))
                     .shortcut("Ctrl+C")
+                    .icon(AppIcons::CLIPBOARD_COPY.view())
                     .disabled(!has_selection)
                     .on_click(move |_, cx| {
                         let _ = view_copy_sel.update(cx, |this, cx| {
@@ -831,6 +830,7 @@ impl XmlViewerView {
             .item(
                 PleasantMenuItem::item(t!("xml-viewer.search"))
                     .shortcut("Ctrl+F")
+                    .icon(PleasantIcon::SEARCH.view())
                     .disabled(!has_xml)
                     .on_click(move |window, cx| {
                         let _ = view_find.update(cx, |this, cx| {

@@ -25,6 +25,7 @@ use crate::system_accent::SystemAccent;
 use crate::theme::AppTheme;
 use crate::typography::{TextRole, TypographyExt};
 use crate::utils::callbacks::SelectHandler;
+use crate::utils::color::ColorExt;
 use crate::utils::elements::ElementIdExt;
 use crate::utils::interactive::{use_pointer_state, StatefulInteractiveExt};
 use crate::utils::rem_scale::spx;
@@ -161,23 +162,20 @@ impl RenderOnce for PleasantListItem {
 
         let (text_primary, accent_indicator, target_bg, ripple_color): (Hsla, Hsla, Hsla, Hsla) = {
             let colors = &cx.global::<AppTheme>().colors;
-            let transparent = Rgba {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 0.0,
-            };
+            
+            let base = colors.control_color().with_alpha(0.0);
+            
             (
                 colors.text_color_1().into(),
                 cx.global::<SystemAccent>().color.into(),
                 colors
                     .apply_state(
-                        transparent,
+                        base,
                         ControlState::from_interaction(self.selected, pointer),
                     )
                     .into(),
                 colors
-                    .state_overlay(transparent, ControlState::Pressed)
+                    .state_overlay(base, ControlState::Pressed)
                     .into(),
             )
         };

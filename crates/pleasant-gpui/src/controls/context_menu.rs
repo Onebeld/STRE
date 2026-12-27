@@ -22,7 +22,9 @@ use gpui::prelude::FluentBuilder;
 use gpui::*;
 use crate::constants::CONTROL_CORNER_RADIUS;
 use crate::controls::menu::{render_menu_list, PleasantMenuItem};
-use crate::controls::popup::{PleasantPopup, PopupPlacement};
+use crate::controls::popup::{
+    use_popup_state, PleasantPopup, PopupEntityExt, PopupPlacement, PopupState,
+};
 use crate::controls::scroll_viewer::{PleasantScrollViewer, ScrollBarVisibility};
 use crate::effects::shadow::ShadowPreset;
 use crate::{impl_corner_radius, impl_parent_element, impl_styled};
@@ -38,7 +40,8 @@ const CONTEXT_MIN_HEIGHT: f32 = 40.0;
 #[derive(IntoElement)]
 pub struct PleasantContextMenu {
     id: ElementId,
-    open: bool,
+    state: Option<Entity<PopupState>>,
+    open: Option<bool>,
     position: Option<Point<Pixels>>,
     items: Vec<PleasantMenuItem>,
     max_width: AbsoluteLength,
@@ -54,7 +57,8 @@ impl PleasantContextMenu {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
-            open: false,
+            state: None,
+            open: None,
             position: None,
             items: Vec::new(),
             max_width: spx(CONTEXT_MAX_WIDTH).into(),
@@ -67,8 +71,17 @@ impl PleasantContextMenu {
         }
     }
 
+    pub fn with_state(id: impl Into<ElementId>, state: &Entity<PopupState>) -> Self {
+        Self::new(id).state(state)
+    }
+
+    pub fn state(mut self, state: &Entity<PopupState>) -> Self {
+        self.state = Some(state.clone());
+        self
+    }
+
     pub fn open(mut self, open: bool) -> Self {
-        self.open = open;
+        self.open = Some(open);
         self
     }
 
@@ -117,14 +130,25 @@ impl_corner_radius!(PleasantContextMenu);
 impl_styled!(PleasantContextMenu);
 
 impl RenderOnce for PleasantContextMenu {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let on_dismiss: SharedActionHandler = self.on_dismiss.map_or_else(
-            || std::rc::Rc::new(|_: &mut Window, _: &mut App| {}) as SharedActionHandler,
-            std::rc::Rc::from,
-        );
-        let close_for_popup = on_dismiss.clone();
-        let close_for_list = on_dismiss;
-        let open = self.open;
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let on_dismiss = self.on_dismiss.map(std::rc::Rc::<dyn Fn(&mut Window, &mut App)>::from);
+        let dismiss_state = self.state.clone();
+        let close_for_list: SharedActionHandler = {
+            let dismiss_state = dismiss_state.clone();
+            let on_dismiss = on_dismiss.clone();
+            std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                if let Some(ref state) = dismiss_state {
+                    state.close(cx);
+                }
+                if let Some(ref cb) = on_dismiss {
+                    cb(window, cx);
+                }
+            })
+        };
+
+        let open = self
+            .open
+            .unwrap_or_else(|| self.state.as_ref().is_some_and(|s| s.is_open(cx)));
         let items = self.items;
         let max_width = self.max_width;
         let min_height = self.min_height;
@@ -132,8 +156,9 @@ impl RenderOnce for PleasantContextMenu {
         let id = self.id.clone();
 
         let mut popup = PleasantPopup::new(self.id)
-            .open(self.open)
-            .pointer_position(self.position)
+            .when_some(self.state, |p, s| p.state(&s))
+            .when_some(self.open, |p, o| p.open(o))
+            .when_some(self.position, |p, pos| p.pointer_position(Some(pos)))
             .placement(PopupPlacement::AtPoint)
             .match_anchor_width(false)
             .max_width(max_width)
@@ -142,7 +167,9 @@ impl RenderOnce for PleasantContextMenu {
             .shadow(ShadowPreset::MEDIUM)
             .priority(priority)
             .when_some(self.max_height, |p, mh| p.max_height(mh))
-            .on_dismiss(move |window, cx| close_for_popup(window, cx))
+            .when_some(on_dismiss, |p, cb| {
+                p.on_dismiss(move |window, cx| cb(window, cx))
+            })
             .content_with_height(move |available_height, window, cx| {
                 let list_id = id.with_suffix("list");
                 let scroll_id = id.with_suffix("scroll");
@@ -167,12 +194,6 @@ impl RenderOnce for PleasantContextMenu {
         popup.style().refine(&self.style);
         popup
     }
-}
-
-#[derive(Default, Clone, Copy)]
-struct ContextHostState {
-    open: bool,
-    position: Option<Point<Pixels>>,
 }
 
 type MenuItemBuilder = Box<dyn FnOnce(&mut Window, &mut App) -> Vec<PleasantMenuItem>>;
@@ -217,12 +238,10 @@ impl_styled!(ContextMenuHost);
 
 impl RenderOnce for ContextMenuHost {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = window.use_keyed_state(self.id.with_suffix("ctx-state"), cx, |_, _| {
-            ContextHostState::default()
-        });
-        let snapshot = *state.read(cx);
+        let popup_state = use_popup_state(self.id.with_suffix("ctx-state"), window, cx);
+        let is_open = popup_state.is_open(cx);
 
-        let items = if snapshot.open {
+        let items = if is_open {
             if let Some(build) = self.builder.take() {
                 build(window, cx)
             } else {
@@ -232,33 +251,18 @@ impl RenderOnce for ContextMenuHost {
             Vec::new()
         };
 
-        let open_state = state.clone();
-        let dismiss_state = state;
+        let open_popup = popup_state.clone();
 
         let mut host = div()
             .id(self.id.with_suffix("host"))
             .on_mouse_up(MouseButton::Right, move |event, _, cx| {
                 cx.stop_propagation();
-                open_state.update(cx, |s, cx| {
-                    s.open = true;
-                    s.position = Some(event.position);
-                    cx.notify();
-                });
+                open_popup.open_at(event.position, cx);
             })
             .children(self.children)
             .child(
-                PleasantContextMenu::new(self.id.with_suffix("popup"))
-                    .open(snapshot.open)
-                    .position(snapshot.position)
-                    .items(items)
-                    .on_dismiss(move |_, cx| {
-                        dismiss_state.update(cx, |s, cx| {
-                            if s.open {
-                                s.open = false;
-                                cx.notify();
-                            }
-                        });
-                    }),
+                PleasantContextMenu::with_state(self.id.with_suffix("popup"), &popup_state)
+                    .items(items),
             );
 
         host.style().refine(&self.style);

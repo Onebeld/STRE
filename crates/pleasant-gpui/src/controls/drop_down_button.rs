@@ -24,7 +24,9 @@ use gpui::*;
 use crate::constants::{NORMAL_TRANSITION, ROUNDED_CONTROL_CORNER_RADIUS};
 use crate::controls::button::{sized_button_icon, PleasantButtonSize};
 use crate::controls::menu::{render_menu_list, PleasantMenuItem};
-use crate::controls::popup::{use_anchor_bounds, PleasantPopup, PopupAlign, PopupPlacement};
+use crate::controls::popup::{
+    use_popup_state, PleasantPopup, PopupAlign, PopupAnchorExt, PopupEntityExt, PopupPlacement,
+};
 use crate::effects::ripple::{RippleConfig, RippleExt};
 use crate::effects::shadow::ShadowPreset;
 use crate::icons::{PleasantIcon, PleasantIconView};
@@ -146,17 +148,15 @@ impl_corner_radius!(PleasantDropDownButton);
 
 impl RenderOnce for PleasantDropDownButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = window.use_keyed_state(self.id.with_suffix("open"), cx, |_, _| false);
+        let popup_state = use_popup_state(self.id.with_suffix("open"), window, cx);
         let controlled = self.open.is_some();
-        if self.disabled && !controlled && *state.read(cx) {
-            state.update(cx, |open, _| *open = false);
+        if self.disabled && !controlled {
+            popup_state.close(cx);
         }
-        let is_open = !self.disabled && self.open.unwrap_or_else(|| *state.read(cx));
+        let is_open = !self.disabled && self.open.unwrap_or_else(|| popup_state.is_open(cx));
 
         let (pointer_state, pointer) =
             use_pointer_state(self.id.with_suffix("ptr"), self.disabled, window, cx);
-        let (anchor_bounds, bounds_tracker) =
-            use_anchor_bounds(self.id.with_suffix("bounds"), window, cx);
 
         let (bg_normal, bg_hover, ripple_color, border_color, fg_color, chevron_color) = {
             let theme = cx.global::<AppTheme>();
@@ -205,16 +205,11 @@ impl RenderOnce for PleasantDropDownButton {
             self.on_open_change.map(Rc::from);
 
         let set_open = {
-            let state = state.clone();
+            let popup_state = popup_state.clone();
             let on_open_change = on_open_change.clone();
             move |next: bool, window: &mut Window, cx: &mut App| {
                 if !controlled {
-                    state.update(cx, |open, cx| {
-                        if *open != next {
-                            *open = next;
-                            cx.notify();
-                        }
-                    });
+                    popup_state.set_open(next, cx);
                 }
                 if let Some(ref cb) = on_open_change {
                     cb(next, window, cx);
@@ -236,7 +231,6 @@ impl RenderOnce for PleasantDropDownButton {
             .text_color(fg_color)
             .text_size(text_size)
             .disabled_style(self.disabled)
-            .child(bounds_tracker)
             .child(
                 h_stack()
                     .flex_1()
@@ -258,18 +252,20 @@ impl RenderOnce for PleasantDropDownButton {
 
         trigger.style().refine(&self.style);
 
-        let trigger = trigger.when(!self.disabled, |this| {
-            let toggle = set_open.clone();
-            this.cursor_pointer()
-                .track_pointer(&pointer_state)
-                .on_click(move |_, window, cx| toggle(!is_open, window, cx))
-                .with_ripple(
-                    self.id.with_suffix("ripple"),
-                    RippleConfig::new(ripple_color),
-                    window,
-                    cx,
-                )
-        });
+        let trigger = trigger
+            .when(!self.disabled, |this| {
+                let toggle = set_open.clone();
+                this.cursor_pointer()
+                    .track_pointer(&pointer_state)
+                    .on_click(move |_, window, cx| toggle(!is_open, window, cx))
+                    .with_ripple(
+                        self.id.with_suffix("ripple"),
+                        RippleConfig::new(ripple_color),
+                        window,
+                        cx,
+                    )
+            })
+            .popup_anchor(&popup_state);
 
         let dismiss = set_open;
         let flyout = self.flyout;
@@ -281,9 +277,8 @@ impl RenderOnce for PleasantDropDownButton {
             Rc::new(move |window, cx| dismiss(false, window, cx))
         };
 
-        let popup = PleasantPopup::new(popup_id.clone())
+        let popup = PleasantPopup::with_state(popup_id.clone(), &popup_state)
             .open(is_open)
-            .anchor_bounds(anchor_bounds)
             .placement(self.placement)
             .align(self.align)
             .match_anchor_width(!has_menu)

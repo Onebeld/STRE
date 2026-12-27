@@ -552,19 +552,38 @@ impl<T: 'static> Render for ContentDialogView<T> {
             .as_ref()
             .map(|builder| builder(&self.handle, window, cx));
 
+        let viewport = window.viewport_size();
+        let base_rem = window.rem_size();
+        let scaled_rem = base_rem * quantized_scale;
+
+        let margin_x = resolve_definite_length_to_pixels(self.margin, viewport.width, base_rem);
+        let margin_y = resolve_definite_length_to_pixels(self.margin, viewport.height, base_rem);
+        let scaled_avail_w = (viewport.width - margin_x * 2.0).max(px(0.0)) * quantized_scale;
+        let scaled_avail_h = (viewport.height - margin_y * 2.0).max(px(0.0)) * quantized_scale;
+
+        let scaled_corner_radius = scale_absolute_length(self.corner_radius, quantized_scale);
+        let scaled_style = scale_style_refinement(&self.style, quantized_scale);
+
         let mut card = div()
             .id(("content-dialog-card", self.id.0))
             .relative()
+            .flex_shrink_0()
             .opacity(progress)
             .text_role(TextRole::Body)
-            .min_w(self.min_width)
-            .when_some(self.max_width, |this, w| this.max_w(w))
-            .when_some(self.min_height, |this, h| this.min_h(h))
-            .when_some(self.max_height, |this, h| this.max_h(h))
+            .min_w(scale_length(self.min_width, quantized_scale))
+            .when_some(self.max_width, |this, w| {
+                this.max_w(scale_length(w, quantized_scale))
+            })
+            .when_some(self.min_height, |this, h| {
+                this.min_h(scale_length(h, quantized_scale))
+            })
+            .when_some(self.max_height, |this, h| {
+                this.max_h(scale_length(h, quantized_scale))
+            })
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(self.corner_radius)
+            .rounded(scaled_corner_radius)
             .bg(card_bg)
             .border_1()
             .border_color(card_border)
@@ -583,10 +602,10 @@ impl<T: 'static> Render for ContentDialogView<T> {
             )
             .when_some(bottom_element, |this, bottom| {
                 let bottom_corners = ResolvedCorners::from_style_adapted(
-                    &self.style,
-                    self.corner_radius,
+                    &scaled_style,
+                    scaled_corner_radius,
                     px(1.0),
-                    window.rem_size(),
+                    scaled_rem,
                 )
                 .bottom_only();
                 this.child(
@@ -595,14 +614,32 @@ impl<T: 'static> Render for ContentDialogView<T> {
                         .flex_shrink_0()
                         .bg(bottom_bg)
                         .adapt_corners(bottom_corners)
-                        .when_some(self.bottom_panel_height, |panel, h| panel.h(h))
+                        .when_some(self.bottom_panel_height, |panel, h| {
+                            panel.h(scale_length(h, quantized_scale))
+                        })
                         .flex()
                         .items_center()
                         .child(bottom),
                 )
             });
 
-        card.style().refine(&self.style);
+        card.style().refine(&scaled_style);
+
+        let effective_max_w = resolve_opt_length_to_pixels(
+            card.style().max_size.width,
+            viewport.width,
+            scaled_rem,
+        )
+        .map_or(scaled_avail_w, |user_max| scaled_avail_w.min(user_max));
+
+        let effective_max_h = resolve_opt_length_to_pixels(
+            card.style().max_size.height,
+            viewport.height,
+            scaled_rem,
+        )
+        .map_or(scaled_avail_h, |user_max| scaled_avail_h.min(user_max));
+
+        card = card.max_w(effective_max_w).max_h(effective_max_h);
 
         let card_element = RemScale::new(quantized_scale, card);
 
@@ -618,7 +655,6 @@ impl<T: 'static> Render for ContentDialogView<T> {
             .absolute()
             .inset_0()
             .size_full()
-            .p(self.margin)
             .bg(backdrop_color)
             .when(!is_closing, |this| this.occlude().cursor_default())
             .on_scroll(|_, _, cx| cx.stop_propagation())
@@ -655,5 +691,163 @@ impl<T: 'static> Render for ContentDialogView<T> {
             }))
             .child(card_element)
             .into_any_element()
+    }
+}
+
+/// Scales `Pixels` by `scale` while leaving `Rems` untouched (`RemScale` scales `Rems` via `rem_size`).
+fn scale_absolute_length(length: AbsoluteLength, scale: f32) -> AbsoluteLength {
+    match length {
+        AbsoluteLength::Pixels(px_val) => AbsoluteLength::Pixels(px_val * scale),
+        AbsoluteLength::Rems(rem_val) => AbsoluteLength::Rems(rem_val),
+    }
+}
+
+fn scale_definite_length(length: DefiniteLength, scale: f32) -> DefiniteLength {
+    match length {
+        DefiniteLength::Absolute(abs) => DefiniteLength::Absolute(scale_absolute_length(abs, scale)),
+        DefiniteLength::Fraction(frac) => DefiniteLength::Fraction(frac * scale),
+    }
+}
+
+fn scale_length(length: Length, scale: f32) -> Length {
+    match length {
+        Length::Definite(def) => Length::Definite(scale_definite_length(def, scale)),
+        Length::Auto => Length::Auto,
+    }
+}
+
+fn scale_size_lengths(size: &mut SizeRefinement<Length>, scale: f32) {
+    size.width = size.width.map(|l| scale_length(l, scale));
+    size.height = size.height.map(|l| scale_length(l, scale));
+}
+
+fn scale_edges_lengths(edges: &mut EdgesRefinement<Length>, scale: f32) {
+    edges.top = edges.top.map(|l| scale_length(l, scale));
+    edges.right = edges.right.map(|l| scale_length(l, scale));
+    edges.bottom = edges.bottom.map(|l| scale_length(l, scale));
+    edges.left = edges.left.map(|l| scale_length(l, scale));
+}
+
+fn scale_style_refinement(style: &StyleRefinement, scale: f32) -> StyleRefinement {
+    let mut scaled = style.clone();
+    if (scale - 1.0).abs() <= f32::EPSILON {
+        return scaled;
+    }
+
+    scale_size_lengths(&mut scaled.size, scale);
+    scale_size_lengths(&mut scaled.min_size, scale);
+    scale_size_lengths(&mut scaled.max_size, scale);
+    scale_edges_lengths(&mut scaled.inset, scale);
+    scale_edges_lengths(&mut scaled.margin, scale);
+
+    scaled.padding.top = scaled.padding.top.map(|l| scale_definite_length(l, scale));
+    scaled.padding.right = scaled.padding.right.map(|l| scale_definite_length(l, scale));
+    scaled.padding.bottom = scaled.padding.bottom.map(|l| scale_definite_length(l, scale));
+    scaled.padding.left = scaled.padding.left.map(|l| scale_definite_length(l, scale));
+
+    scaled.gap.width = scaled.gap.width.map(|l| scale_definite_length(l, scale));
+    scaled.gap.height = scaled.gap.height.map(|l| scale_definite_length(l, scale));
+
+    scaled.corner_radii.top_left = scaled.corner_radii.top_left.map(|l| scale_absolute_length(l, scale));
+    scaled.corner_radii.top_right = scaled.corner_radii.top_right.map(|l| scale_absolute_length(l, scale));
+    scaled.corner_radii.bottom_right = scaled.corner_radii.bottom_right.map(|l| scale_absolute_length(l, scale));
+    scaled.corner_radii.bottom_left = scaled.corner_radii.bottom_left.map(|l| scale_absolute_length(l, scale));
+
+    scaled.flex_basis = scaled.flex_basis.map(|l| scale_length(l, scale));
+
+    scaled
+}
+
+fn resolve_definite_length_to_pixels(
+    length: DefiniteLength,
+    container_axis: Pixels,
+    rem_size: Pixels,
+) -> Pixels {
+    match length {
+        DefiniteLength::Absolute(abs) => abs.to_pixels(rem_size),
+        DefiniteLength::Fraction(frac) => container_axis * frac,
+    }
+}
+
+fn resolve_opt_length_to_pixels(
+    length: Option<Length>,
+    container_axis: Pixels,
+    rem_size: Pixels,
+) -> Option<Pixels> {
+    match length? {
+        Length::Auto => None,
+        Length::Definite(def) => Some(resolve_definite_length_to_pixels(def, container_axis, rem_size)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{px, relative, size, DefiniteLength, Length, StyleRefinement};
+
+    use super::{
+        resolve_definite_length_to_pixels, resolve_opt_length_to_pixels, scale_length,
+        scale_style_refinement,
+    };
+    use crate::utils::rem_scale::spx;
+
+    #[test]
+    fn scale_helpers_scale_pixels_and_fractions_without_double_scaling_rems() {
+        assert_eq!(scale_length(px(400.0).into(), 1.1), Length::from(px(440.0)));
+        assert_eq!(
+            scale_length(relative(0.5).into(), 1.1),
+            Length::from(relative(0.55))
+        );
+        assert_eq!(scale_length(spx(300.0).into(), 1.1), Length::from(spx(300.0)));
+        assert_eq!(scale_length(Length::Auto, 1.1), Length::Auto);
+    }
+
+    #[test]
+    fn scale_style_refinement_scales_non_rem_constraints() {
+        let mut style = StyleRefinement::default();
+        style.size.width = Some(px(500.0).into());
+        style.max_size.height = Some(px(300.0).into());
+        style.min_size.width = Some(spx(200.0).into());
+        style.padding.top = Some(px(20.0).into());
+
+        let scaled = scale_style_refinement(&style, 1.1);
+        assert_eq!(scaled.size.width, Some(px(550.0).into()));
+        assert_eq!(scaled.max_size.height, Some(px(330.0).into()));
+        assert_eq!(scaled.min_size.width, Some(spx(200.0).into()));
+        assert_eq!(scaled.padding.top, Some(px(22.0).into()));
+    }
+
+    #[test]
+    fn viewport_margin_and_user_max_size_both_expand_with_scale() {
+        let viewport = size(px(900.0), px(620.0));
+        let base_rem = px(16.0);
+        let scale = 1.1;
+        let scaled_rem = base_rem * scale;
+        let margin: DefiniteLength = spx(50.0).into();
+
+        let mx = resolve_definite_length_to_pixels(margin, viewport.width, base_rem);
+        let my = resolve_definite_length_to_pixels(margin, viewport.height, base_rem);
+        let scaled_avail_w = (viewport.width - mx * 2.0).max(px(0.0)) * scale;
+        let scaled_avail_h = (viewport.height - my * 2.0).max(px(0.0)) * scale;
+
+        assert!((f32::from(scaled_avail_w) - 880.0).abs() < 0.01);
+        assert!((f32::from(scaled_avail_h) - 572.0).abs() < 0.01);
+
+        let user_max_h = resolve_opt_length_to_pixels(
+            Some(scale_length(px(400.0).into(), scale)),
+            viewport.height,
+            scaled_rem,
+        )
+        .unwrap();
+        let effective_max_h = scaled_avail_h.min(user_max_h);
+        assert!((f32::from(effective_max_h) - 440.0).abs() < 0.01);
+
+        let user_max_spx = resolve_opt_length_to_pixels(
+            Some(scale_length(spx(700.0).into(), scale)),
+            viewport.height,
+            scaled_rem,
+        )
+        .unwrap();
+        let effective_clamped_h = scaled_avail_h.min(user_max_spx);
+        assert!((f32::from(effective_clamped_h) - 572.0).abs() < 0.01);
     }
 }

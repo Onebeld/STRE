@@ -102,6 +102,7 @@ graph:
   search:
     button: "Search"
     title: "Search"
+    found: "Found: %{search_count}"
     placeholder: "Search..."
   menu:
     button: "Menu"
